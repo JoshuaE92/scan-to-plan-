@@ -18,11 +18,16 @@ Read CLAUDE.md first, then this. Delete or refresh this file as things move on.
 | RoomModelBuilder.swift, WorkspaceARViewController.swift | boxes under ONE root, fixed draw order, SIMULATED label, **Key tab** |
 Mac tests: `tools/run_radiation_selftest.sh` (all pass). Mac tools: `tools/run_survey.sh`, `tools/run_heatmap.sh`, `tools/plot_topdown.py`. Test scan data is in `data/scans/house_test/` (git-ignored; shows a real home, never commit or send to an AI API).
 
+## Built Dec 15 (night), Mac-tested, NOT yet confirmed by eye on the phone
+- **Wall shielding:** `RoomLayout.swift` (room.json -> walls/doors/objects) + `transmission:` hook. Walls = assumed 10 cm concrete, NIST mu (docs/SOURCES.md, "Wall shielding"); doors/windows/openings are gaps. Old saved readings are redone automatically (`survey_version.txt`).
+- **Router:** `Router.swift` (RouteGrid, A* on dose per step, uncertainty penalty, `planMission`). Mac: `tools/run_route.sh <scan_folder>`.
+- **Suggest route:** `RouteLayer.swift` + button in WorkspaceARViewController: violet trail draws itself, white pulses + haptic in the hottest zone (>= 50% of peak), objective sphere, dose label. Tap again = replay.
+- Name clashes: the sample app already has `FloorPlan*` types and RealityKit has `RoomGeometry`, so ours is `RoomLayout`.
+
 ## Next (in this order)
-1. **Wall shielding.** Heat leaks through walls (visible in `data/scans/house_test/heatmap_check.png`). Use `RadiationPhysics.doseRate(... transmission:)`: count the walls the line source→point crosses, transmission = e^(−μx). RoomPlan walls have zero thickness, so material + thickness must be an explicit labeled assumption; get μ from NIST (do not invent it; SOURCES.md has no wall value yet).
-2. **Router:** grid A* on 0.1 m cells built from room.json (walls blocked, door gaps cut open, object footprints blocked). **Step cost = dose for that step** (rate × distance ÷ speed, rate from heatmap.json) plus a tiny distance term; treat high-uncertainty cells as costly. Same grid layout as heatmap.json / ROS OccupancyGrid.
-3. **Suggest route UX (Joshua's spec):** nothing drawn until a **Suggest route** button is tapped. Default mission: entry = where the survey started, objective = nearest free floor to the hottest cell (rule, not AI; the source sits inside an object box you can't stand in), exit = entry. The route **draws itself as a trail**; where it crosses the hottest zone it **pulses/highlights** ("bing bing bing"), then continues to the exit. Dose label = in + time at objective + out; stay limit. Colors must differ from the cyan survey trail. Rename legend "start/end" to "survey start/end".
-4. Layer toggles (room / heat map / readings / route), then tap to change entry or objective. Dragging the path = stretch (docs/IDEAS.md).
+1. Look at it on the phone: heat map, shielding (heat should stop at walls), Suggest route. Tell me what looks wrong.
+2. Layer toggles (room / heat map / readings / route), then tap to change entry or objective. Dragging the path = stretch (docs/IDEAS.md).
+3. Dose limit (100 uSv) and 60 s at objective are planner settings (RouterSettings); the demo source is weak (5 mCi), so doses are tiny and the stay limit is hundreds of minutes. Consider a stronger source for the demo.
 
 ## Gotchas learned
 - **Xcode Run enables Metal API validation**, which aborted inside RealityKit (`MeshShadowGenerateMipmapNode`) and looked like a freeze. Fixed by `enableGPUValidationMode = "1"` in the shared scheme. If the app "freezes" again from Xcode, read the console (Xcode MCP: GetConsoleOutput) first.
