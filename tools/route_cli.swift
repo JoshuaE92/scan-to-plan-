@@ -1,5 +1,5 @@
 // Plans the default mission (survey start -> nearest free floor to the hottest cell -> back) on a scan folder from the Mac.
-//   tools/run_route.sh <scan_folder>
+//   tools/run_route.sh <scan_folder> [entry_x entry_z]     (entry defaults to the survey start)
 // Needs room.json, heatmap.json and readings.csv (run_survey.sh + run_heatmap.sh make the last two). Writes route.csv (x,z).
 import Foundation
 import simd
@@ -7,11 +7,12 @@ import simd
 guard CommandLine.arguments.count >= 2 else { print("usage: run_route.sh <scan_folder>"); exit(2) }
 let folder = URL(fileURLWithPath: CommandLine.arguments[1])
 do {
-    let room = try RoomGeometry.load(from: folder.appendingPathComponent("room.json"))
+    let room = try RoomLayout.load(from: folder.appendingPathComponent("room.json"))
     let heat = try SurveyFiles.readJSON(HeatMapGrid.self, from: folder.appendingPathComponent("heatmap.json"))
     let readings = try SurveyFiles.loadReadings(from: folder.appendingPathComponent("readings.csv"))
     let grid = RouteGrid(heat: heat, room: room)
-    let start = SIMD2(readings[0].position.x, readings[0].position.z)
+    var start = SIMD2(readings[0].position.x, readings[0].position.z)
+    if CommandLine.arguments.count >= 4, let x = Float(CommandLine.arguments[2]), let z = Float(CommandLine.arguments[3]) { start = SIMD2(x, z) }
     guard let plan = grid.planMission(entry: start) else { print("no route found"); exit(1) }
     let csv = "x,z\n" + plan.points.map { "\($0.x),\($0.y)" }.joined(separator: "\n") + "\n"
     try csv.write(to: folder.appendingPathComponent("route.csv"), atomically: true, encoding: .utf8)
