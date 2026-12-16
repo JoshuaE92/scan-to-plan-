@@ -16,7 +16,10 @@ do {
     let path = try SurveyFiles.loadPath(from: folder.appendingPathComponent("scan_path.csv"))
     let source = RadiationSource(id: "s1", isotope: .cs137, activityCi: activity, position: SIMD3(x, y, z))
     let detector = DetectorModel()
-    let readings = SurveySimulator.simulate(path: path, sources: [source], detector: detector, seed: seed)
+    // Walls shield the source (assumed concrete, see RoomGeometry.swift). No room.json = open air.
+    let geometry = try? RoomGeometry.load(from: folder.appendingPathComponent("room.json"))
+    let readings = SurveySimulator.simulate(path: path, sources: [source], detector: detector, seed: seed,
+                                            transmission: { geometry?.transmission(from: $0, to: $1) ?? 1 })
     try SurveyFiles.writeReadings(readings, to: folder.appendingPathComponent("readings.csv"))
     try SurveyFiles.writeJSON([source], to: folder.appendingPathComponent("sources.json"))
     try SurveyFiles.writeJSON(detector, to: folder.appendingPathComponent("detector.json"))

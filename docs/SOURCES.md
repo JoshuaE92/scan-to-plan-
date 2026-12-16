@@ -68,3 +68,11 @@ Status: ✅ opened and confirmed · ⚠️ partly confirmed / page not fully rea
 
 ## G. Earlier candidate ideas (background only)
 Full notes with every URL: `research_notes/DOE problem spaces for METIL/` and `research_notes/METIL data scan/`
+
+## Wall shielding (simulated; added Dec 15)
+| Claim | Source | Status |
+|---|---|---|
+| Ordinary concrete, density 2.300 g/cm3 | NIST X-ray mass attenuation coefficients, Table 2: https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html | ✅ |
+| Concrete, Ordinary mu/rho = 0.08236 cm2/g at 0.6 MeV and 0.07227 at 0.8 MeV (we log-log interpolate to Cs-137's 0.662 MeV: **0.0788 cm2/g**, so mu = 0.0788 x 2.3 = 0.181 /cm = 18.1 /m) | NIST, Concrete Ordinary: https://physics.nist.gov/PhysRefData/XrayMassCoef/ComTab/concrete.html (index: .../tab4.html) | ✅ values read; interpolation is ours |
+| **ASSUMPTION (not from a source):** every wall is 10 cm of concrete-equivalent, so one wall passes e^(-1.81) = 16% of the dose rate. RoomPlan walls have zero thickness, so thickness/material is our labeled choice. Doors, windows and openings are treated as gaps (no shielding). | our choice, shown in the app Key as "assumed" | ❓ by design |
+| This is the narrow-beam attenuation coefficient; it ignores scatter ("buildup"), so real shielding passes somewhat more. Fine for a training simulation. | standard shielding practice | ⚠️ |
