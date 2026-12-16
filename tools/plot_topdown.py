@@ -47,6 +47,37 @@ def footprint(item):
     return corners
 
 
+def print_summary(room):
+    """Text summary of what the scan found, with sizes in meters (compare these against a tape measure)."""
+    def label(item):
+        return next(iter(item["category"]))
+
+    def pos(item):
+        p = item["transform"][12:15]
+        return f"at x={p[0]:+.2f} z={p[2]:+.2f}"
+
+    print(f"walls: {len(room['walls'])}   doors: {len(room['doors'])}   openings: {len(room['openings'])}   "
+          f"windows: {len(room['windows'])}   objects: {len(room['objects'])}")
+    print("rooms:", ", ".join(s["label"] for s in room["sections"]))
+
+    print("\nDOORS / OPENINGS / WINDOWS (width x height)")
+    for kind in ("doors", "openings", "windows"):
+        for it in room[kind]:
+            w, h = it["dimensions"][0], it["dimensions"][1]
+            print(f"  {label(it):<9} {w:.2f} x {h:.2f} m   {pos(it)}")
+
+    print("\nOBJECTS (width x height x depth)")
+    for o in sorted(room["objects"], key=lambda o: label(o)):
+        w, h, d = o["dimensions"]
+        conf = next(iter(o["confidence"]))
+        print(f"  {label(o):<13} {w:.2f} x {h:.2f} x {d:.2f} m   {conf:<6} {pos(o)}")
+
+    slivers = [w for w in room["walls"] if w["dimensions"][0] < 0.3]
+    print(f"\nwall pieces narrower than 0.3 m (likely scan fragments): {len(slivers)}")
+    low = sum(1 for o in room["objects"] if "low" in o["confidence"])
+    print(f"low-confidence objects (check these by eye): {low} of {len(room['objects'])}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scan_dir")
@@ -55,6 +86,7 @@ def main():
 
     scan = Path(args.scan_dir)
     room = json.loads((scan / "room.json").read_text())
+    print_summary(room)
     rows = list(csv.DictReader((scan / "scan_path.csv").open()))
     path_x = [float(r["x"]) for r in rows]
     path_z = [float(r["z"]) for r in rows]
