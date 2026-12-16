@@ -7,7 +7,7 @@ Read CLAUDE.md first, then this. Delete or refresh this file as things move on.
 - **Export ALL** button writes parametric/mesh/model USDZ + `room.json` + `keyframes/` + `keyframes.json` + `scan_path.csv` (KeyframeRecorder).
 - Code is in `RoomPlanExampleApp/` (a clone of holg/RoomPlanExampleApp; its own git repo, branch `scan-to-plan-export-all`; credit + keep its LICENSE).
 
-## Built, Mac-tested, NOT yet confirmed by eye in AR (Checkpoint B steps 1–3)
+## Built, Mac-tested, confirmed by eye in AR (Checkpoint B steps 1–3; heat map and Key tab verified on the phone)
 | File (RoomPlanExampleApp/RoomPlanSimple/) | What |
 |---|---|
 | RadiationModel.swift | Cs-137 dose rate (inverse square, shielding hook), detector model (background + calibration + Poisson counts), seeded RNG |
