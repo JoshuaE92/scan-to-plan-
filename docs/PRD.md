@@ -39,7 +39,7 @@ One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag 
 |---|---|---|
 | M1 | **In-app scan** (RoomPlan) + save | A room is scanned on a LiDAR iPhone and saved as USDZ + labeled data (JSON) |
 | M2 | **Workspace mode** | A saved scan is placed in front of you (scale up/down) on the iPhone 15 Plus; you can walk around it. Later features (tags, layers) live here |
-| M3 | **Simulated readings → heat map** | The app computes readings along the scan path from hidden sources and shows the heat map on the floor |
+| M3 | **Simulated readings → heat map** | The app computes detector **counts** along the scan path from hidden sources, in the same format real survey robots log (`timestamp,x,y,z,counts`, ~1 Hz), and shows the heat map on the floor. A real file (Manchester) loads through the same code |
 | M4 | **Tags** (manual first, then AI) | You can drop a pin on an object; it stays attached when you move or rotate the model |
 | M5 | **Review** | Tags can be kept, edited (label/note) or deleted; AI vs human tags look different |
 | M6 | **Safest path + dose budget** | Pick start and goal → see the path line + label "dose X µSv, ~Y min, stay limit Z min" |

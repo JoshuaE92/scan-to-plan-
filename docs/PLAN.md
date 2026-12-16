@@ -39,7 +39,7 @@ I work 5–7 hr shifts every day. **One small task per day, about 2 hours** (2 i
 
 | Day | The ONE task (~2h) | Done when |
 |---|---|---|
-| Mon Dec 21 | Swift `Simulation`: hidden sources + scan path → readings; show them as colored dots | Dots appear along the path, brighter near a source |
+| Mon Dec 21 | Swift `Simulation`: hidden sources + scan path → **detector counts** (`timestamp,x,y,z,counts`, 1 Hz, Poisson, same format as the Manchester robot data; see ARCHITECTURE "Robot compatibility"); show them as colored dots | Dots appear along the path, brighter near a source; the same code reads `LUNL_radiation_data.txt` after the ROS→app frame conversion |
 | Tue Dec 22 | Swift `HeatMap`: readings → grid → texture on the floor | Floor shows green→red |
 | Wed Dec 23 | **Layer toggles** (room / heat map / readings) | Each switch hides/shows its layer |
 | Thu Dec 24 | Swift `Router`: A* safest path (cut doors out of walls, objects = obstacles), draw the line | Path goes through the door and around the hot spot |

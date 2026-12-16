@@ -48,10 +48,19 @@ t,x,y,z            # seconds, meters
 [{"id":"s1","isotope":"Cs-137","activity_Ci":0.5,"pos":[1.2,0.4,-2.0]}]
 ```
 
-**readings.csv**
+**readings.csv** — same columns and meaning as the real Manchester robot data, so a real survey drops in unchanged
 ```
-t,x,y,z,value,unit      # unit = uSv/h (sim) or cps (Manchester)
+"timestamp","x","y","z","counts"     # one row per 1 s detector dwell; counts = integer detector counts
 ```
+- `counts` is what a real detector outputs (not a dose). The app turns counts into dose rate with a **detector calibration**, the same step a real survey needs.
+- `timestamp`: seconds from scan start in the sim; real data uses ROS nanosecond timestamps. The importer accepts either and rebases to start = 0.
+- `x,y,z`: in the app, meters, y up (the scan frame). Real robot files are ROS frame (z up); the **importer converts** (see "Robot compatibility").
+
+**detector.json** (how counts map to dose; the sim writes it, a real survey needs its own)
+```json
+{"dwell_s":1.0,"background_cps":0.5,"cps_per_uSv_h":3.0,"detector":"simulated CsI(Tl)"}
+```
+If a real file has no calibration, the heat map is shown in **counts per second** (honest, no invented dose).
 
 **heatmap.json**
 ```json
@@ -87,6 +96,25 @@ dose_rate = Γ · A · e^(−μ·x) / r²
 - Convert: 1 rem = 10 mSv = 10,000 µSv.
 - Sum over all sources; add counting noise (Poisson) + a small background.
 - Keep r ≥ 0.3 m to avoid infinity.
+
+**Detector model (what makes the simulated data look like real data):**
+1. expected_cps = background_cps + cps_per_uSv_h × dose_rate(µSv/h) at the detector position
+2. counts = Poisson(expected_cps × dwell_s), an integer, one reading per 1 s dwell
+3. dose estimate used by the heat map = (counts/dwell_s − background_cps) / cps_per_uSv_h
+
+So the app only ever sees `counts` at positions, exactly like a real survey. The hidden `sources.json` is used only to generate counts and to grade the result.
+
+## Robot compatibility (plug and play with real surveys)
+Real survey robots (ROS-based, e.g. the Manchester JSI/LUNL data) log a position + detector counts about once a second and a 2D SLAM map. I mirror those conventions at the edges and keep the app's own frame inside:
+| Item | Real robot / ROS convention | In the app |
+|---|---|---|
+| Readings | `timestamp,x,y,z,counts`, 1 Hz (measured: JSI median gap 1.003 s, integer counts 0–51) | same columns, same rate |
+| Axes | x forward, y left, **z up**, meters (ROS REP 103); sensor ~0.39 m high in the Manchester data | **y up** (ARKit/RoomPlan) |
+| Frame conversion | ROS → app: `(x, y, z)ros → (x, z, −y)` ; app → ROS: `(x, y, z)app → (x, −z, y)` (a proper rotation, no mirroring) | done once in the importer/exporter, never inside the math |
+| Map | ROS map_server: `.pgm` image + `.yaml` (`resolution` m/cell, `origin` of the lower-left cell, `occupied_thresh`, `free_thresh`) | the room is exported to the same pgm+yaml (0.05 m cells) so a robot planner or the real map can be swapped in |
+| Grid | row-major cells, `origin` = lower-left corner, `resolution` in meters (ROS OccupancyGrid) | heatmap.json and the A* grid use the same layout |
+| Path | sequence of timestamped poses | scan_path.csv (same idea) |
+Test of the claim: load `data/manchester/lunl/LUNL_radiation_data.txt` through the importer and get a heat map with no code changes to the heat map or router.
 
 ## Heat map
 - v1: inverse-distance interpolation on a 0.1 m grid (fast, simple).
