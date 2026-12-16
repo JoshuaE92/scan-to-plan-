@@ -42,7 +42,7 @@ One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag 
 | M3 | **Simulated readings → heat map** | The app computes detector **counts** along the scan path from hidden sources, in the same format real survey robots log (`timestamp,x,y,z,counts`, ~1 Hz), and shows the heat map on the floor. A real file (Manchester) loads through the same code |
 | M4 | **Tags** (manual first, then AI) | You can drop a pin on an object; it stays attached when you move or rotate the model |
 | M5 | **Review** | Tags can be kept, edited (label/note) or deleted; AI vs human tags look different |
-| M6 | **Safest path + dose budget** | Pick start and goal → see the path line + label "dose X µSv, ~Y min, stay limit Z min" |
+| M6 | **Safest path + dose budget** | A **Suggest route** button (nothing is drawn until it is tapped). Default mission: entry = where the survey started, objective = nearest free floor to the hottest spot (a rule, not AI), exit = the entry. The route draws itself as a trail and pulses where it crosses the hottest zone, then continues to the exit. Label: "dose X µSv (in + time at objective + out), ~Y min, stay limit Z min". Tap to change entry or objective. Dragging the path = stretch (IDEAS.md) |
 | M8 | **Layer toggles** | Separate on/off for room, heat map, readings, tags, path |
 | M9 | **Save → briefing (tabletop) mode** | The finished plan is saved and reopens small on a table: read-only, slowly auto-spins, pinch to zoom, path + tags + dose visible. Used to brief a crew or a trainee face to face. No card needed |
 
@@ -73,6 +73,9 @@ One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag 
 - **Same room, many people:** Apple supports shared AR sessions between nearby iPhones (I believe ARKit collaborative sessions over Multipeer Connectivity; verify), so everyone sees the same scene in the same spot.
 - **Different places (the big one):** planning an event nobody can be at together. Because a plan is just files (plan.json, tags.json, scan), syncing = sending those files to a shared server. Real use: an on-site/approved server (closed-loop); everyone's app pulls the latest plan and pushes their tags/notes.
 - **Why not built:** time only. The file-based design already supports it; S6 Share plan is the proof.
+
+### Parked ideas
+See `docs/IDEAS.md` (movement planning as a research topic, route playback, height-coded readings, absolute dose bands, wall shielding).
 
 ### Future slide (not built)
 Real detector on a drone/robot · VR training export · custom on-device object detector · government-approved AI cloud (e.g., Claude/GPT in AWS GovCloud, FedRAMP High) · offline/on-site server.

@@ -1,0 +1,24 @@
+# Parked ideas and research topics
+
+Things that came up while building. **Not in scope** (see PRD.md); kept so they aren't lost. Each says why it is parked.
+
+## Research topic: movement / route planning (the strongest one)
+Dose-aware path planning on a *sparse, noisy, estimated* radiation field, for training. Possible questions:
+- Plan with **cost = dose per step** (rate × distance ÷ speed) instead of a tuned weight k. Does it beat shortest-path and distance + k·dose? By how much dose?
+- **Plan under uncertainty:** the heat map is an estimate; far from any reading it is a guess. Treat uncertain cells as costly. How does route quality change with survey coverage?
+- **Grade against the hidden truth:** the simulator knows the true field, so planned-route dose can be compared with the true dose along that route. (A real survey can't do this; a simulator can.)
+- Compare planners (A* vs Dijkstra vs a sampling planner) on the same maps, including real Manchester data.
+Why parked: needs the heat map + router first (Checkpoint B); the research angle is the writeup, not more code.
+
+## Visualization ideas
+- **Auto-play / moving marker** along the *planned route* with a live dose counter (shows time, distance, shielding; the training lesson). Better use of movement than replaying the survey. Cousin of X7 (replay slider). Do with the dose-label step.
+- **Heat map paints in** as the survey "walks" (one-time effect for the demo video).
+- **Height-coded readings:** reading height ∝ dose, so peaks show without relying on color (helps color-blind viewers).
+- **Reveal** the true field and sources after an exercise (grading mode). The answer key stays hidden during it.
+- No robot/dog 3D model: it implies a real robot; a plain marker labeled "survey point" is more honest (the phone stands in).
+
+## Physics / realism
+- **Absolute color bands** from real posting levels (10 CFR 835: radiation area / high radiation area). Verify the numbers in the regulation text before using. Needs a stronger test source, or everything shows as the lowest band. Current bands are *relative to the survey's peak* and the legend says so.
+- **Wall shielding:** walls absorb radiation (NIST attenuation); the hook exists in `RadiationPhysics.doseRate`, the wall-crossing math is not written, so readings currently "leak" through walls.
+- **Detector height:** real ground robots sit ~0.4 m above the floor; the phone is ~1 m.
+- Detector calibration numbers are invented (0.5 background cps, 3 cps per µSv/h); real data needs its own.

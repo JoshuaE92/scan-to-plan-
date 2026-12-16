@@ -82,5 +82,83 @@ let counts = (0..<5000).map { _ in det.sampleCounts(doseRate: truth, using: &rng
 let est = det.doseRateEstimate(counts: Int((Double(counts.reduce(0, +)) / 5000).rounded()))
 check("round trip: counts -> dose within 3% of 5.8 uSv/h", near(est, truth, tol: 0.03), String(format: "truth %.3f estimate %.3f", truth, est))
 
+// --- Survey: path -> readings --------------------------------------------------------
+// A straight 4 m walk along x at 1 m/s, sampled 4 times a second, passing 1 m beside a source
+let walk: [PathPoint] = (0...16).map { i in PathPoint(t: Double(i) * 0.25, position: SIMD3(Float(i) * 0.25, 0, 0)) }
+let rs = SurveySimulator.resample(path: walk, interval: 1.0)
+check("resample: 5 points for a 4 s walk", rs.count == 5, "\(rs.count)")
+check("resample: positions follow the walk (x = 0,1,2,3,4)", rs.map { Int($0.position.x.rounded()) } == [0, 1, 2, 3, 4])
+check("resample: times start at 0", rs.first?.t == 0 && rs.last?.t == 4)
+
+let hot = RadiationSource(id: "s1", isotope: .cs137, activityCi: 0.005, position: SIMD3(2, 0, 1))   // 1 m off the path at x = 2
+let run1 = SurveySimulator.simulate(path: walk, sources: [hot], detector: det, seed: 5)
+let run2 = SurveySimulator.simulate(path: walk, sources: [hot], detector: det, seed: 5)
+check("survey: same seed gives identical readings", run1.map { $0.counts } == run2.map { $0.counts })
+let nearest = run1[2].counts, farthest = max(run1[0].counts, run1[4].counts)
+check("survey: counts are highest at the closest point", nearest > farthest * 2, "closest \(nearest) vs ends \(run1[0].counts), \(run1[4].counts)")
+
+// Files: write readings.csv, read it back
+let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-\(UUID().uuidString)")
+try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+let csvURL = tmp.appendingPathComponent("readings.csv")
+try SurveyFiles.writeReadings(run1, to: csvURL)
+let back = try SurveyFiles.loadReadings(from: csvURL)
+check("readings.csv round trip (count, counts, positions)", back.count == run1.count && back.map { $0.counts } == run1.map { $0.counts } && abs(back[3].position.x - run1[3].position.x) < 1e-3)
+let header = try String(contentsOf: csvURL, encoding: .utf8).split(separator: "\n").first.map(String.init) ?? ""
+check("readings.csv header matches the Manchester columns", header == "\"timestamp\",\"x\",\"y\",\"z\",\"counts\"", header)
+
+// sources.json uses the documented keys
+try SurveyFiles.writeJSON([hot], to: tmp.appendingPathComponent("sources.json"))
+let srcText = try String(contentsOf: tmp.appendingPathComponent("sources.json"), encoding: .utf8)
+check("sources.json uses activity_Ci / pos / Cs-137", srcText.contains("\"activity_Ci\"") && srcText.contains("\"pos\"") && srcText.contains("\"Cs-137\""))
+let srcBack = try SurveyFiles.readJSON([RadiationSource].self, from: tmp.appendingPathComponent("sources.json"))
+check("sources.json round trip", srcBack.count == 1 && srcBack[0].position == hot.position && srcBack[0].activityCi == 0.005)
+try? FileManager.default.removeItem(at: tmp)
+
+// --- Heat map: readings -> whole-floor estimate ---------------------------------------
+let square: [[SIMD2<Float>]] = [[SIMD2(0, 0), SIMD2(4, 0), SIMD2(4, 4), SIMD2(0, 4)]]
+let flat = DetectorModel(dwellSeconds: 1, backgroundCps: 0, cpsPerMicroSvPerHour: 1, name: "test")   // counts == uSv/h
+
+// One reading: every cell inside gets that value
+let one = [Reading(timestamp: 0, position: SIMD3(2, 1, 2), counts: 8)]
+let g1 = HeatMapBuilder.build(readings: one, detector: flat, footprint: square, resolution: 0.5)!
+check("grid size: 4 m / 0.5 m = 8 x 8", g1.width == 8 && g1.height == 8, "\(g1.width) x \(g1.height)")
+check("one reading: all cells equal it", g1.values.allSatisfy { abs($0 - 8) < 1e-4 })
+// the cell whose center is (2.25, 2.25) is 0.35 m from (2, 2): check uncertainty = distance to nearest reading
+let idx = 4 * g1.width + 4      // col 4, row 4 -> center (2.25, 2.25)
+check("uncertainty = distance to nearest reading", abs(g1.uncertainty[idx] - (0.25 * 0.25 * 2).squareRoot()) < 1e-4, "\(g1.uncertainty[idx])")
+
+// Two readings, equal distance from the middle: the middle cell is their average
+let pair = [Reading(timestamp: 0, position: SIMD3(1, 1, 2), counts: 10), Reading(timestamp: 1, position: SIMD3(3, 1, 2), counts: 20)]
+let g2 = HeatMapBuilder.build(readings: pair, detector: flat, footprint: square, resolution: 1.0)!   // 4x4 cells
+let mid = g2.values[2 * g2.width + 1] , mid2 = g2.values[2 * g2.width + 2]    // cells straddling x = 2
+check("midway between readings = the average (15)", abs((mid + mid2) / 2 - 15) < 0.5, "\(mid), \(mid2)")
+check("a cell next to a reading is close to that reading", g2.values[1 * g2.width + 0] < g2.values[1 * g2.width + 3], "left \(g2.values[g2.width]) right \(g2.values[g2.width + 3])")
+
+// Masking: an L-shaped room leaves the notch outside
+let lShape: [[SIMD2<Float>]] = [[SIMD2(0, 0), SIMD2(4, 0), SIMD2(4, 2), SIMD2(2, 2), SIMD2(2, 4), SIMD2(0, 4)]]
+let g3 = HeatMapBuilder.build(readings: one, detector: flat, footprint: lShape, resolution: 1.0)!
+check("L-shaped room: notch cell (3.5, 3.5) is masked out", !g3.inside[3 * g3.width + 3])
+check("L-shaped room: inside cell (0.5, 3.5) is kept", g3.inside[3 * g3.width + 0])
+check("L-shaped room: 12 of 16 cells inside", g3.inside.filter { $0 }.count == 12, "\(g3.inside.filter { $0 }.count)")
+
+// Negative dose estimates (noise below background) are clamped to zero, never negative
+let det2 = DetectorModel()   // background 0.5 cps
+let g4 = HeatMapBuilder.build(readings: [Reading(timestamp: 0, position: SIMD3(2, 1, 2), counts: 0)], detector: det2, footprint: square, resolution: 1.0)!
+check("counts below background never give negative dose", g4.values.allSatisfy { $0 >= 0 })
+
+// Floor outline: corners in the floor's own frame + transform -> (x, z) in the scan frame
+let moved = simd_float4x4(columns: (SIMD4(1, 0, 0, 0), SIMD4(0, 0, -1, 0), SIMD4(0, 1, 0, 0), SIMD4(10, -1, 20, 1)))   // rotates local y onto -z, shifts to (10, -1, 20)
+let fp = HeatMapBuilder.footprint(corners: [SIMD3(0, 0, 0), SIMD3(2, 0, 0), SIMD3(2, 3, 0)], transform: moved)
+check("footprint: transform places corners (x, z)", fp[0] == SIMD2(10, 20) && fp[1] == SIMD2(12, 20) && fp[2] == SIMD2(12, 17), "\(fp)")
+
+// heatmap.json round trip with the documented "origin" key
+let jtmp = FileManager.default.temporaryDirectory.appendingPathComponent("heat-\(UUID().uuidString).json")
+try SurveyFiles.writeJSON(g3, to: jtmp)
+let jtext = try String(contentsOf: jtmp, encoding: .utf8)
+let g3b = try SurveyFiles.readJSON(HeatMapGrid.self, from: jtmp)
+check("heatmap.json has origin/resolution/values and round-trips", jtext.contains("\"origin\"") && jtext.contains("\"resolution\"") && g3b.values == g3.values && g3b.originX == g3.originX && g3b.inside == g3.inside)
+try? FileManager.default.removeItem(at: jtmp)
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
