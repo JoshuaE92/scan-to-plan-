@@ -1,0 +1,121 @@
+# PRD: Scan-to-Plan AR (working name)
+Owner: Joshua Estime · METIL Quickstart Winternship (UCF IST) · v0.4 · Dec 15, 2026
+Demo: **Thu Jan 7, 2027 (recorded video + slides)**
+
+---
+
+## 1. One-liner
+One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag what matters, plan the safest path with a dose budget, and save it as a tabletop AR scene for briefings and training.
+
+## 2. Problem (what DOE presenters said)
+- Old facilities and removal sites are dangerous to enter. DOE wants recon **before** people go in (Y-12; ORETTC is building drone programs and digital twins of old facilities).
+- Scan data stays on the remote controller instead of reaching dispatchers and the team.
+- Removals are hard to plan remotely. In Brazil, a source sat in a building whose opening was built after the device, so they had to work out what could fit through the space.
+- Tabletop exercises have few tools built for their **actual sites**.
+- High turnover (border and customs officers, trainers), so training has to be fast and reusable.
+- Security matters: encrypted, closed-loop systems.
+
+## 3. Users
+| User | Needs |
+|---|---|
+| Planner / team lead | See hazards, plan the entry, check that equipment fits |
+| Field team | Get briefed: where the danger is, which path, how long |
+| Trainer | Reuse a saved site as a training scene |
+
+## 4. Demo story
+"An abandoned radioactive source in an old building has to be removed."
+1. The scan is captured (an iPhone stands in for a drone or robot).
+2. Simulated detector readings along the scan path become a heat map.
+3. The app marks the object nearest each hot spot; the planner taps objects and the AI identifies them with DOE context ("this looks like a blood irradiator, typically Cs-137, removal candidate").
+4. The planner reviews the tags: keeps, fixes or deletes them, and adds notes.
+5. The planner gets the safest route plus a dose budget.
+6. (Stretch X7) The replay slider shows the scan path and readings over time.
+7. The plan is saved as a tabletop AR scene for the crew briefing and reused for training.
+
+## 5. Features
+
+### Must-have (the demo works with only these; the replay slider, formerly M7, moved to stretch X7 to protect the core)
+| # | Feature | Done when |
+|---|---|---|
+| M1 | **In-app scan** (RoomPlan) + save | A room is scanned on a LiDAR iPhone and saved as USDZ + labeled data (JSON) |
+| M2 | **Workspace mode** | A saved scan is placed in front of you (scale up/down) on the iPhone 15 Plus; you can walk around it. Later features (tags, layers) live here |
+| M3 | **Simulated readings → heat map** | The app computes readings along the scan path from hidden sources and shows the heat map on the floor |
+| M4 | **Tags** (manual first, then AI) | You can drop a pin on an object; it stays attached when you move or rotate the model |
+| M5 | **Review** | Tags can be kept, edited (label/note) or deleted; AI vs human tags look different |
+| M6 | **Safest path + dose budget** | Pick start and goal → see the path line + label "dose X µSv, ~Y min, stay limit Z min" |
+| M8 | **Layer toggles** | Separate on/off for room, heat map, readings, tags, path |
+| M9 | **Save → briefing (tabletop) mode** | The finished plan is saved and reopens small on a table: read-only, slowly auto-spins, pinch to zoom, path + tags + dose visible. Used to brief a crew or a trainee face to face. No card needed |
+
+### Should-have
+- S1 **AI identify + context** (the AI's real job, because LiDAR can't tell a barrel from a box):
+  - **Tap to identify:** tap an object → the app sends the matching photo (saved during the scan) to an image-capable LLM → it names it (drum, irradiator, gauge, glovebox…) and adds **DOE context** ("devices like this often hold Cs-137; a removal candidate under ORS priorities"; handling notes). Shown as a *suggestion* for human review.
+  - **Floor-plan helper:** the LLM reads the scan's object list + hot spots + tags and writes the briefing (what's dangerous, what to remove, suggested entry).
+  - Grounded with a small reference sheet (ORS isotopes, common source devices) to reduce made-up answers.
+  - **Auto-identify:** after the scan, the same identify call runs in a loop over every object RoomPlan detected and lists the results as pending suggestions to keep, edit or delete. Objects the scan missed get an "add box" button (X6), then the same identify step.
+  - **What the AI sees:** (1) to name an object: a cropped keyframe photo + the DOE reference sheet → label, confidence, context, handling note; (2) to write the briefing: numbers and text only (hot spots, tagged objects, route dose and time). It never sees raw LiDAR, never picks the route, and never reads radiation. "Which object is near the hot spot" stays a simple rule (not AI).
+- S2 **AI written overview** of the room
+- S3 Flags on **unmeasured suspicious objects**
+- S4 **Doorway fit check**: pick a container size → does it fit through door X (uses RoomPlan door sizes)
+- S5 Show **map uncertainty** (where the map is guessing)
+- S6 (**only after Checkpoint C**; otherwise a slide) **Share plan, round trip**: send the plan to a 2nd phone → they add/edit tags and notes → send it back → my app **merges** their changes (match tags by id; newest edit wins; new tags added; each tag shows who made it). Demo it live on two phones. Pitch: "Google Docs-style shared workspace, turn-based today; live sync is the next step"
+
+### Stretch
+- X1 Manchester real robot data replay (proof on real readings)
+- X2 Life-size alignment in the real room
+- X3 Multi-user viewing
+- X4 Day 1 vs day 7 comparison
+- X6 "Add object" button: drop and size a box for things the scan missed
+- X5 Printed-card AR: only useful with physical props (blocks representing the site, or a printed floor plan)
+- X7 Replay slider (moved from M7: the slider moves a marker along the scan path and reveals readings up to that time)
+- X8 Photoreal backdrop: a textured scan (KIRI, Polycam or similar) lined up behind the boxes, for looks only. Not needed for the planning goal; alignment with the RoomPlan frame is the risk
+
+### Collaboration (future slide, with a clear path)
+- **Same room, many people:** Apple supports shared AR sessions between nearby iPhones (I believe ARKit collaborative sessions over Multipeer Connectivity; verify), so everyone sees the same scene in the same spot.
+- **Different places (the big one):** planning an event nobody can be at together. Because a plan is just files (plan.json, tags.json, scan), syncing = sending those files to a shared server. Real use: an on-site/approved server (closed-loop); everyone's app pulls the latest plan and pushes their tags/notes.
+- **Why not built:** time only. The file-based design already supports it; S6 Share plan is the proof.
+
+### Future slide (not built)
+Real detector on a drone/robot · VR training export · custom on-device object detector · government-approved AI cloud (e.g., Claude/GPT in AWS GovCloud, FedRAMP High) · offline/on-site server.
+
+### Not doing
+Unity · real radiation detection · drone flight · AI threat actors · alarm/onboarding trainer · transport routes · fence/sensor testing.
+
+## 6. Tech stack
+- **iPhone app:** Swift, SwiftUI + RealityKit + ARKit + RoomPlan. Built in Xcode; free Apple ID (reinstall every 7 days). AI writes most of the code.
+- **Scanner:** Apple's RoomPlan, started from the open-source RoomPlanSimple sample app (github.com/holg/RoomPlanExampleApp; credit it and keep its license) and extended: an "Export ALL formats" button writes parametric/mesh/model USDZ + room.json + sizes.txt per scan. Findings from the first scan: mesh and model USDZ are identical, and RoomPlan's "mesh" is its boxes as triangles, not a LiDAR surface. Source of truth for the app = room.json; USDZ optional.
+- **Everything runs inside the app:** readings simulation, heat map, route (A*) and dose budget are written in Swift. The demo never leaves the app.
+- **Python (Mac) = dev tools only:** prototype and check the math, accuracy vs hidden sources, Manchester converter, optional USDZ export.
+- **AI:** one image-capable LLM API (Claude or OpenAI) for tagging + overview. Manual tag button as backup.
+- **3D assets:** Tripo3D / Meshy only if needed (e.g., a drone marker).
+- **Why not Unity:** new to it; its AI plugin is beta/paid; adds a layer on top of Xcode anyway.
+
+## 7. Hardware
+| Device | Used for |
+|---|---|
+| Dad's iPhone (14 Pro, LiDAR) | Capturing scans; testing the scan screen. Needs Developer Mode (restart only, no wipe) |
+| My iPhone 15 Plus (no LiDAR) | Everything else: AR viewing, layers, tags, path, replay, save |
+| MacBook Pro | Xcode, Python |
+
+## 8. Data & validation
+- Room = real LiDAR scan. Radiation = **simulated** with real constants (ORNL dose constants, NIST shielding), inverse-square falloff, detector noise.
+- **Accuracy:** I hid the sources, so I measure map error and whether the hot spot lands on the right object.
+- **Usefulness (optional):** time someone finding the safe path in 2D vs the AR view.
+- **Real-data proof (stretch):** Manchester JSI reactor hall, 5,502 real readings, 92 min, 454 m robot path.
+
+## 9. Competition
+- **UT Austin** digital-twin AR radiation work (sites.utexas.edu/nrg/digital-twin-ar-radiation/), and McGee et al. 2024 on AR radiation visualization styles (users preferred "banded"; arxiv.org/abs/2403.05403)
+- **INL RadSource MR:** headset tool for sealed-source removal planning (walkthroughs, measuring, hazard zones, placing containers, saved sessions). Controlled access; no training/tabletop mentioned.
+- **LLNL TARANTULA** (AR/VR emergency training), **RaFTS** (simulated radiation on real detectors).
+- **Our angle:** phone/drone scan · radiation heat map · AI tagging + human review · every plan becomes a reusable tabletop training scene · cheap, closed-loop.
+
+## 10. Risks
+| Risk | Plan |
+|---|---|
+| Swift is new | Start day 1; AI writes the code; small steps |
+| Limited access to the LiDAR phone | Scan screen first, one batch session, then build from saved scans |
+| AI tag placement off | Human review step; manual tags first |
+| Scope creep | No should-haves until all musts work end to end |
+| Demo day failure | Record the video by Jan 5 |
+
+## 11. Assumptions slide
+Heat map and dose label say **SIMULATED** on screen; numbers are illustrative, not operational · the phone/AI never detects radiation · the accuracy metric measures map interpolation only · walking speed is a setting (default 0.5 m/s, in protective gear) · dose budget framed as ALARA under 10 CFR 835 (5 rem/yr limit; per-task budget set by the planner) · no real DOE/lab spaces scanned · only photo crops from my own demo scans (never real DOE or lab spaces) plus object lists and summary numbers go to the public AI API; real use points the same calls at a government-approved or on-site model · Radiation is simulated with real constants · an iPhone stands in for a drone/robot · AI uses a public API for the demo (government cloud in real use) · the tabletop export is a static snapshot · door sizes depend on scan quality.
