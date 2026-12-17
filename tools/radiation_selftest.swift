@@ -324,6 +324,10 @@ check("blocksRoute saves and loads", TagStore.load(from: ttmp).first?.blocksRout
 let oldJSON = "[{\"id\":\"t1\",\"label\":\"Old\",\"note\":\"\",\"pos\":[1,2,3],\"anchorObjectId\":null,\"source\":\"human\",\"status\":\"kept\",\"author\":\"me\",\"updatedAt\":\"2026-12-16T00:00:00Z\"}]"
 try oldJSON.write(to: ttmp, atomically: true, encoding: .utf8)
 check("a tags.json saved before blocksRoute existed still loads (blocksRoute = false)", TagStore.load(from: ttmp).first?.blocksRoute == false && TagStore.load(from: ttmp).count == 1)
+check("old tags default to a 1.6 m avoid area", TagStore.load(from: ttmp).first?.avoidSize == 1.6)
+var sized = tagA; sized.blocksRoute = true; sized.avoidSize = 3.0
+try TagStore.save([sized], to: ttmp)
+check("avoidSize saves and loads", TagStore.load(from: ttmp).first?.avoidSize == 3.0)
 try? FileManager.default.removeItem(at: ttmp)
 
 var withTag = RoomLayout()
@@ -331,6 +335,11 @@ withTag.addBlocker(at: SIMD2(2.5, 2.5))                          // a tag in the
 let tagGrid = RouteGrid(heat: heat { _, _ in 0.5 }, room: withTag)
 check("a marked obstacle blocks its 0.8 m square (and not beyond it)", !tagGrid.isFree(25, 25) && !tagGrid.isFree(22, 25) && tagGrid.isFree(18, 25))
 let aroundTag = tagGrid.findPath(from: walkFrom, to: walkTo)!
+var bigTag = RoomLayout(); bigTag.addBlocker(at: SIMD2(2.5, 2.5), size: 3.0)
+let bigGrid = RouteGrid(heat: heat { _, _ in 0.5 }, room: bigTag)
+check("a 3 m avoid area blocks 1.5 m each way (x 1.1 to 3.9) but not beyond", !bigGrid.isFree(12, 25) && bigGrid.isFree(8, 25), "")
+let bigPath = bigGrid.findPath(from: walkFrom, to: walkTo)!
+check("bigger avoid area = bigger detour", pathLength(bigPath) > pathLength(tagGrid.findPath(from: walkFrom, to: walkTo)!) + 0.3, "\(pathLength(bigPath))")
 check("the route goes around a marked obstacle and never enters it", pathLength(aroundTag) > 4.05 && aroundTag.allSatisfy { tagGrid.isFree($0.col, $0.row) }, "\(pathLength(aroundTag))")
 
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")

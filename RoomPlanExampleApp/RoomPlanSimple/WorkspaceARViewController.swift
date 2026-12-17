@@ -448,19 +448,27 @@ final class WorkspaceARViewController: UIViewController {
         alert.addTextField { $0.text = tag.label; $0.placeholder = "Label (e.g. Drum, Door 2)"; $0.autocapitalizationType = .sentences }
         alert.addTextField { $0.text = tag.note; $0.placeholder = "Notes"; $0.autocapitalizationType = .sentences }
         // Saves the text fields (and optionally flips "route avoids this"), then redraws and re-plans if a route is showing
-        func apply(_ alert: UIAlertController?, toggleBlock: Bool) {
+        func apply(_ alert: UIAlertController?, toggleBlock: Bool, size: Float? = nil) {
             guard let fields = alert?.textFields, let i = tags.firstIndex(where: { $0.id == tag.id }) else { return }
             tags[i].label = fields[0].text ?? ""
             tags[i].note = fields[1].text ?? ""
-            if toggleBlock { tags[i].blocksRoute.toggle() }
+            if let size { tags[i].blocksRoute = true; tags[i].avoidSize = size }      // turn avoiding on / change its size
+            else if toggleBlock { tags[i].blocksRoute = false }                       // turn it off
             tags[i].updatedAt = ISO8601DateFormatter().string(from: Date())
             saveTags()
-            if toggleBlock, routeAnimation != nil { suggestRouteTapped() }        // the new obstacle changes the route
+            if toggleBlock || size != nil, routeAnimation != nil { suggestRouteTapped() }        // the new obstacle changes the route
         }
         alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak alert] _ in apply(alert, toggleBlock: false) })
-        alert.addAction(UIAlertAction(title: tag.blocksRoute ? "Stop route avoiding this" : "Route avoids this", style: .default) { [weak alert] _ in
-            apply(alert, toggleBlock: true)
-        })
+        // Avoid area sizes. The current one is marked; picking another changes it, "Stop avoiding" turns it off.
+        for (name, size) in [("Small 0.8 m", Float(0.8)), ("Medium 1.6 m", 1.6), ("Large 3 m", 3.0)] {
+            let current = tag.blocksRoute && abs(tag.avoidSize - size) < 0.01
+            alert.addAction(UIAlertAction(title: (current ? "✓ " : "") + "Route avoids this: " + name, style: .default) { [weak alert] _ in
+                apply(alert, toggleBlock: true, size: size)
+            })
+        }
+        if tag.blocksRoute {
+            alert.addAction(UIAlertAction(title: "Stop route avoiding this", style: .default) { [weak alert] _ in apply(alert, toggleBlock: true) })
+        }
         if !isNew {
             alert.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
                 self?.tags.removeAll { $0.id == tag.id }
@@ -497,7 +505,7 @@ final class WorkspaceARViewController: UIViewController {
     private func rebuildTagLayer() {
         guard let roomContent else { return }
         roomContent.findEntity(named: TagLayer.layerName)?.removeFromParent()
-        let layer = TagLayer.make(tags)
+        let layer = TagLayer.make(tags, floorY: RoomModelBuilder.floorY(of: room))
         layer.isEnabled = layerOn["Tags"] ?? true
         roomContent.addChild(layer)
     }

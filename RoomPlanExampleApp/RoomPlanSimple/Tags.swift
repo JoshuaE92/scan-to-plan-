@@ -21,18 +21,19 @@ struct Tag: Codable, Equatable {
     var author: String
     var updatedAt: String               // ISO-8601
     var blocksRoute = false             // true = the router treats this spot as an obstacle (for things the scan missed)
+    var avoidSize: Float = 1.6          // width in meters of the square the route stays out of (0.8 small, 1.6 medium, 3.0 large)
 
     // Matches tags.json in docs/ARCHITECTURE.md: "pos" is [x,y,z]
     enum CodingKeys: String, CodingKey {
-        case id, label, note, source, status, author, updatedAt, blocksRoute
+        case id, label, note, source, status, author, updatedAt, blocksRoute, avoidSize
         case position = "pos"
         case anchorObjectId
     }
 
     init(id: String, label: String, note: String, position: SIMD3<Float>, anchorObjectId: String?,
-         source: String, status: String, author: String, updatedAt: String, blocksRoute: Bool = false) {
+         source: String, status: String, author: String, updatedAt: String, blocksRoute: Bool = false, avoidSize: Float = 1.6) {
         self.id = id; self.label = label; self.note = note; self.position = position; self.anchorObjectId = anchorObjectId
-        self.source = source; self.status = status; self.author = author; self.updatedAt = updatedAt; self.blocksRoute = blocksRoute
+        self.source = source; self.status = status; self.author = author; self.updatedAt = updatedAt; self.blocksRoute = blocksRoute; self.avoidSize = avoidSize
     }
 
     // Written by hand so tags.json files saved before blocksRoute existed still load (the key is optional on read)
@@ -48,6 +49,7 @@ struct Tag: Codable, Equatable {
         author = try c.decode(String.self, forKey: .author)
         updatedAt = try c.decode(String.self, forKey: .updatedAt)
         blocksRoute = try c.decodeIfPresent(Bool.self, forKey: .blocksRoute) ?? false
+        avoidSize = try c.decodeIfPresent(Float.self, forKey: .avoidSize) ?? 1.6
     }
 }
 

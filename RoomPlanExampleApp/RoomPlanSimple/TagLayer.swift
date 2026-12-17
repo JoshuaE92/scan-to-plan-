@@ -16,11 +16,24 @@ enum TagLayer {
     static let layerName = "TagsLayer"
     static let labelName = "tagLabel"
 
-    static func make(_ tags: [Tag]) -> Entity {
+    static func make(_ tags: [Tag], floorY: Float) -> Entity {
         let layer = Entity()
         layer.name = layerName
-        for tag in tags { layer.addChild(pin(for: tag)) }
+        for tag in tags {
+            layer.addChild(pin(for: tag))
+            if tag.blocksRoute { layer.addChild(avoidZone(for: tag, floorY: floorY)) }
+        }
         return layer
+    }
+
+    /// The area the route must stay out of: a flat red square on the floor, tag.avoidSize wide
+    private static func avoidZone(for tag: Tag, floorY: Float) -> Entity {
+        var material = UnlitMaterial(color: blockerColor)
+        material.blending = .transparent(opacity: .init(floatLiteral: 0.35))
+        let zone = ModelEntity(mesh: .generateBox(size: SIMD3(tag.avoidSize, 0.02, tag.avoidSize)), materials: [material])
+        zone.name = "avoid-" + tag.id
+        zone.position = SIMD3(tag.position.x, floorY + 0.05, tag.position.z)
+        return zone
     }
 
     private static func pin(for tag: Tag) -> Entity {

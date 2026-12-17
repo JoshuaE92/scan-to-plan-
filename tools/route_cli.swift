@@ -10,7 +10,13 @@ do {
     let room = try RoomLayout.load(from: folder.appendingPathComponent("room.json"))
     let heat = try SurveyFiles.readJSON(HeatMapGrid.self, from: folder.appendingPathComponent("heatmap.json"))
     let readings = try SurveyFiles.loadReadings(from: folder.appendingPathComponent("readings.csv"))
-    let grid = RouteGrid(heat: heat, room: room)
+    var layout = room
+    // Tags with "route avoids this" become obstacles, same as in the app
+    for tag in TagStore.load(from: folder.appendingPathComponent("tags.json")) where tag.blocksRoute {
+        layout.addBlocker(at: SIMD2(tag.position.x, tag.position.z))
+        print("blocking tag \"\(tag.label)\" at \(tag.position.x), \(tag.position.z)")
+    }
+    let grid = RouteGrid(heat: heat, room: layout)
     var start = SIMD2(readings[0].position.x, readings[0].position.z)
     if CommandLine.arguments.count >= 4, let x = Float(CommandLine.arguments[2]), let z = Float(CommandLine.arguments[3]) { start = SIMD2(x, z) }
     guard let plan = grid.planMission(entry: start) else { print("no route found"); exit(1) }
