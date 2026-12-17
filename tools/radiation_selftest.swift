@@ -352,5 +352,14 @@ try? FileManager.default.removeItem(at: rtmp2)
 check("route.json uses the documented keys", ["\"points\"", "\"total_dose_uSv\"", "\"walk_time_min\"", "\"dose_limit_uSv\"", "\"stay_limit_min\"", "\"avoided_tags\""].allSatisfy { rtext.contains($0) })
 check("route.json round-trips: points are [x, y, z] with y = floor", rback.points.count == plan.points.count && rback.points[0][1] == -1.2 && rback.avoidedTags == ["tabc"] && abs(rback.totalDose - plan.totalDose) < 1e-9)
 
+// Avoid zones keep a clearance: blocked width = size + 2 x 0.4 m
+var clr = tagA; clr.avoidSize = 1.6
+check("blocked width = 1.6 + 0.8 clearance = 2.4 m", abs(clr.blockedWidth - 2.4) < 1e-6)
+var clrRoom = RoomLayout(); clrRoom.addBlocker(at: SIMD2(2.5, 2.5), size: clr.blockedWidth)
+let clrGrid = RouteGrid(heat: heat { _, _ in 0.5 }, room: clrRoom)
+let clrPath = clrGrid.findPath(from: walkFrom, to: walkTo)!
+let nearestToCenter = clrPath.map { max(abs(Float($0.col) * 0.1 + 0.05 - 2.5), abs(Float($0.row) * 0.1 + 0.05 - 2.5)) }.min()!
+check("the route stays at least 0.4 m outside the marked 1.6 m area (>= 1.2 m from its center)", nearestToCenter >= 1.2, "\(nearestToCenter)")
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

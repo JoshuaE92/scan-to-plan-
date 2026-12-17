@@ -26,11 +26,11 @@ enum TagLayer {
         return layer
     }
 
-    /// The area the route must stay out of: a flat red square on the floor, tag.avoidSize wide
+    /// The area the route must stay out of: a flat red square on the floor, tag.blockedWidth wide (the marked area plus clearance)
     private static func avoidZone(for tag: Tag, floorY: Float) -> Entity {
         var material = UnlitMaterial(color: blockerColor)
         material.blending = .transparent(opacity: .init(floatLiteral: 0.35))
-        let zone = ModelEntity(mesh: .generateBox(size: SIMD3(tag.avoidSize, 0.02, tag.avoidSize)), materials: [material])
+        let zone = ModelEntity(mesh: .generateBox(size: SIMD3(tag.blockedWidth, 0.02, tag.blockedWidth)), materials: [material])
         zone.name = "avoid-" + tag.id
         zone.position = SIMD3(tag.position.x, floorY + 0.05, tag.position.z)
         return zone

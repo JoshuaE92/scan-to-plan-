@@ -25,7 +25,7 @@ enum RouteLayer {
               let room = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")),
               let first = survey.readings.first else { return nil }
         var layout = room
-        for tag in tags where tag.blocksRoute { layout.addBlocker(at: SIMD2(tag.position.x, tag.position.z), size: tag.avoidSize) }     // marked obstacles
+        for tag in tags where tag.blocksRoute { layout.addBlocker(at: SIMD2(tag.position.x, tag.position.z), size: tag.blockedWidth) }     // marked obstacles
         let grid = RouteGrid(heat: heat, room: layout)
         guard let plan = grid.planMission(entry: entry ?? SIMD2(first.position.x, first.position.z), objective: objective) else { return nil }
         return (plan, grid)

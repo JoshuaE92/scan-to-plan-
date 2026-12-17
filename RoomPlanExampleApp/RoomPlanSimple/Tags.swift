@@ -21,7 +21,12 @@ struct Tag: Codable, Equatable {
     var author: String
     var updatedAt: String               // ISO-8601
     var blocksRoute = false             // true = the router treats this spot as an obstacle (for things the scan missed)
-    var avoidSize: Float = 1.6          // width in meters of the square the route stays out of (0.8 small, 1.6 medium, 3.0 large)
+    var avoidSize: Float = 1.6          // width in meters of the area you marked (0.8 small, 1.6 medium, 3.0 large)
+
+    /// The route keeps this far clear of the marked area (so it visibly goes AROUND it, not along its edge)
+    static let avoidClearance: Float = 0.4
+    /// Full width the router blocks and the red zone shows: the marked area plus clearance on every side
+    var blockedWidth: Float { avoidSize + 2 * Tag.avoidClearance }
 
     // Matches tags.json in docs/ARCHITECTURE.md: "pos" is [x,y,z]
     enum CodingKeys: String, CodingKey {
