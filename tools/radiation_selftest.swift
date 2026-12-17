@@ -160,12 +160,12 @@ let g3b = try SurveyFiles.readJSON(HeatMapGrid.self, from: jtmp)
 check("heatmap.json has origin/resolution/values and round-trips", jtext.contains("\"origin\"") && jtext.contains("\"resolution\"") && g3b.values == g3.values && g3b.originX == g3.originX && g3b.inside == g3.inside)
 try? FileManager.default.removeItem(at: jtmp)
 
-// ---- Wall shielding (RoomGeometry) ----
+// ---- Wall shielding (RoomLayout) ----
 // Constants come from NIST (docs/SOURCES.md): mu = 0.0788 cm2/g x 2.3 g/cm3 = 18.1 /m; 10 cm wall -> e^-1.81 = 0.163
 check("wall mu = 18.1 /m (NIST concrete at 662 keV)", abs(WallAssumption.muPerMeter - 18.12) < 0.1, "\(WallAssumption.muPerMeter)")
 check("one 10 cm wall passes ~16%", abs(WallAssumption.transmissionPerWall - 0.163) < 0.005, "\(WallAssumption.transmissionPerWall)")
 
-var box = RoomGeometry()
+var box = RoomLayout()
 box.walls = [Segment2D(a: SIMD2(2, -5), b: SIMD2(2, 5)), Segment2D(a: SIMD2(4, -5), b: SIMD2(4, 5))]   // two parallel walls at x=2 and x=4
 check("0 walls between two points on the same side", box.wallsCrossed(from: SIMD2(0, 0), to: SIMD2(1, 3)) == 0)
 check("1 wall crossed", box.wallsCrossed(from: SIMD2(0, 0), to: SIMD2(3, 1)) == 1)
@@ -195,7 +195,7 @@ let roomJSON = """
 """
 let rtmp = FileManager.default.temporaryDirectory.appendingPathComponent("room-\(UUID().uuidString).json")
 try roomJSON.write(to: rtmp, atomically: true, encoding: .utf8)
-let loaded = try RoomGeometry.load(from: rtmp)
+let loaded = try RoomLayout.load(from: rtmp)
 try? FileManager.default.removeItem(at: rtmp)
 check("room.json loads walls, doors, objects", loaded.walls.count == 1 && loaded.gaps.count == 1 && loaded.objects.count == 1)
 check("loaded wall runs x = 3...7 at z = 3", abs(loaded.walls[0].a.x - 3) < 1e-4 && abs(loaded.walls[0].b.x - 7) < 1e-4 && abs(loaded.walls[0].a.y - 3) < 1e-4)
@@ -218,19 +218,19 @@ func pathLength(_ p: [(col: Int, row: Int)]) -> Double {
 }
 let walkFrom = (col: 5, row: 25), walkTo = (col: 45, row: 25)    // 4 m apart, straight line through z = 2.5
 
-let cold = RouteGrid(heat: heat { _, _ in 0.5 }, room: RoomGeometry())
+let cold = RouteGrid(heat: heat { _, _ in 0.5 }, room: RoomLayout())
 let straight = cold.findPath(from: walkFrom, to: walkTo)!
 check("cold room: path is the straight line (4.0 m)", abs(pathLength(straight) - 4.0) < 0.01, "\(pathLength(straight))")
 
 // A hot blob (200 uSv/h within 0.8 m of (2.5, 2.5)) sits on the straight line: the route should go around it
 let blob = heat { x, z in simd_distance(SIMD2(x, z), SIMD2(2.5, 2.5)) < 0.8 ? 200 : 0.5 }
-let hotGrid = RouteGrid(heat: blob, room: RoomGeometry())
+let hotGrid = RouteGrid(heat: blob, room: RoomLayout())
 let around = hotGrid.findPath(from: walkFrom, to: walkTo)!
 let doseAround = hotGrid.dose(of: around).dose, doseStraight = hotGrid.dose(of: straight).dose
 check("hot blob: route goes around it (longer but far less dose)", pathLength(around) > 4.2 && doseAround < doseStraight * 0.2, "len \(pathLength(around)) dose \(doseAround) vs straight \(doseStraight)")
 
 // A wall with one door: the route must use the door
-var walled = RoomGeometry()
+var walled = RoomLayout()
 walled.walls = [Segment2D(a: SIMD2(2.5, 0), b: SIMD2(2.5, 5))]
 walled.passages = [Segment2D(a: SIMD2(2.5, 0.5), b: SIMD2(2.5, 1.5))]       // door near the top (z = 0.5 ... 1.5)
 walled.gaps = walled.passages
@@ -245,7 +245,7 @@ sealed.passages = []
 check("a wall with no door: no route", RouteGrid(heat: heat { _, _ in 0.5 }, room: sealed).findPath(from: walkFrom, to: walkTo) == nil)
 
 // An object blocks its footprint
-var withBox = RoomGeometry()
+var withBox = RoomLayout()
 withBox.objects = [Footprint2D(center: SIMD2(2.5, 2.5), axisX: SIMD2(1, 0), axisZ: SIMD2(0, 1), halfWidth: 0.5, halfDepth: 0.5)]
 let boxGrid = RouteGrid(heat: heat { _, _ in 0.5 }, room: withBox)
 check("object footprint is blocked, outside it is free", !boxGrid.isFree(25, 25) && boxGrid.isFree(25, 35))
@@ -257,18 +257,18 @@ var unc = [Float](repeating: 0, count: 2500)
 for r in 0..<50 { for c in 0..<50 where r >= 20 && r <= 30 && c >= 15 && c <= 35 { unc[r * 50 + c] = 3 } }    // a patch 3 m from any reading on the straight line
 let base = heat { _, _ in 0.5 }
 let uncertain = RouteGrid(heat: HeatMapGrid(originX: 0, originZ: 0, resolution: 0.1, width: 50, height: 50, unit: "uSv/h",
-                                            values: base.values, uncertainty: unc, inside: base.inside), room: RoomGeometry())
+                                            values: base.values, uncertainty: unc, inside: base.inside), room: RoomLayout())
 // (peak of a flat 0.5 map is 0.5, so the penalty is small: make one cell hot to give the penalty scale)
 check("uncertain cell is planned at a higher rate than a sure one", uncertain.plannedRate(25 * 50 + 25) > uncertain.plannedRate(0) + 0.1 - 1e-6 || uncertain.peak < 1, "\(uncertain.plannedRate(25 * 50 + 25)) vs \(uncertain.plannedRate(0))")
 var spiky = base.values; spiky[0] = 100
 let uncertain2 = RouteGrid(heat: HeatMapGrid(originX: 0, originZ: 0, resolution: 0.1, width: 50, height: 50, unit: "uSv/h",
-                                             values: spiky, uncertainty: unc, inside: base.inside), room: RoomGeometry())
+                                             values: spiky, uncertainty: unc, inside: base.inside), room: RoomLayout())
 check("uncertain patch: penalty = 25% of peak (25 uSv/h) on top of the estimate", abs(uncertain2.plannedRate(25 * 50 + 25) - 25.5) < 0.01, "\(uncertain2.plannedRate(25 * 50 + 25))")
 let avoidsUnc = uncertain2.findPath(from: walkFrom, to: walkTo)!
 check("route avoids the uncertain patch (longer than straight)", pathLength(avoidsUnc) > 4.2, "\(pathLength(avoidsUnc))")
 
 // Default mission: hot source inside an object; objective = nearest free reachable cell to the hottest cell
-var mission = RoomGeometry()
+var mission = RoomLayout()
 mission.objects = [Footprint2D(center: SIMD2(3.5, 3.5), axisX: SIMD2(1, 0), axisZ: SIMD2(0, 1), halfWidth: 0.5, halfDepth: 0.5)]
 let src = SIMD2<Float>(3.5, 3.5)
 let missionHeat = heat { x, z in 0.5 + 40 / (1 + 4 * simd_distance(SIMD2(x, z), src) * simd_distance(SIMD2(x, z), src)) }
@@ -281,6 +281,15 @@ check("mission: objective is in the middle of the route", simd_distance(plan.poi
 check("mission: total dose = in + at objective + out", abs(plan.totalDose - (plan.doseIn + plan.doseAtObjective + plan.doseOut)) < 1e-12 && plan.doseIn > 0)
 let expectedStay = (100 - plan.doseIn - plan.doseOut) / plan.rateAtObjective * 60
 check("mission: stay limit = (limit - walking dose) / rate at objective", abs(plan.stayLimitMinutes - expectedStay) < 1e-6, "\(plan.stayLimitMinutes) vs \(expectedStay)")
+
+// Chosen objective replaces the rule (snapped to free floor), and the route still ends at the entry
+let pick = mg.planMission(entry: SIMD2(0.5, 0.5), objective: SIMD2(1.0, 4.0))!
+check("chosen objective is used instead of the hottest spot", simd_distance(pick.objective, SIMD2(1.0, 4.0)) < 0.1 && simd_distance(pick.objective, plan.objective) > 1, "\(pick.objective)")
+let pickInBox = mg.planMission(entry: SIMD2(0.5, 0.5), objective: SIMD2(3.5, 3.5))!      // tap inside the object
+check("a tap inside an object snaps to free floor beside it", mg.isFree(mg.cell(of: pickInBox.objective)!.col, mg.cell(of: pickInBox.objective)!.row) && simd_distance(pickInBox.objective, SIMD2(3.5, 3.5)) < 0.8)
+check("cooler objective = less dose at the objective", pick.rateAtObjective < plan.rateAtObjective, "\(pick.rateAtObjective) vs \(plan.rateAtObjective)")
+let pickEntry = mg.planMission(entry: SIMD2(4.5, 0.5), objective: SIMD2(1.0, 4.0))!
+check("chosen entry: route starts and ends there", simd_distance(pickEntry.points.first!, SIMD2(4.5, 0.5)) < 0.1 && simd_distance(pickEntry.points.last!, pickEntry.points.first!) < 1e-4)
 
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
