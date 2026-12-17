@@ -447,12 +447,19 @@ final class WorkspaceARViewController: UIViewController {
         let alert = UIAlertController(title: isNew ? "New tag" : "Edit tag", message: nil, preferredStyle: .alert)
         alert.addTextField { $0.text = tag.label; $0.placeholder = "Label (e.g. Drum, Door 2)"; $0.autocapitalizationType = .sentences }
         alert.addTextField { $0.text = tag.note; $0.placeholder = "Notes"; $0.autocapitalizationType = .sentences }
-        alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak alert] _ in
-            guard let self, let fields = alert?.textFields, let i = self.tags.firstIndex(where: { $0.id == tag.id }) else { return }
-            self.tags[i].label = fields[0].text ?? ""
-            self.tags[i].note = fields[1].text ?? ""
-            self.tags[i].updatedAt = ISO8601DateFormatter().string(from: Date())
-            self.saveTags()
+        // Saves the text fields (and optionally flips "route avoids this"), then redraws and re-plans if a route is showing
+        func apply(_ alert: UIAlertController?, toggleBlock: Bool) {
+            guard let fields = alert?.textFields, let i = tags.firstIndex(where: { $0.id == tag.id }) else { return }
+            tags[i].label = fields[0].text ?? ""
+            tags[i].note = fields[1].text ?? ""
+            if toggleBlock { tags[i].blocksRoute.toggle() }
+            tags[i].updatedAt = ISO8601DateFormatter().string(from: Date())
+            saveTags()
+            if toggleBlock, routeAnimation != nil { suggestRouteTapped() }        // the new obstacle changes the route
+        }
+        alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak alert] _ in apply(alert, toggleBlock: false) })
+        alert.addAction(UIAlertAction(title: tag.blocksRoute ? "Stop route avoiding this" : "Route avoids this", style: .default) { [weak alert] _ in
+            apply(alert, toggleBlock: true)
         })
         if !isNew {
             alert.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
@@ -585,7 +592,7 @@ final class WorkspaceARViewController: UIViewController {
         routeAnimation?.root.removeFromParent()
         routeLabel.isHidden = true
 
-        guard let (plan, grid) = RouteLayer.plan(scan: scan, survey: survey, entry: chosenEntry, objective: chosenObjective) else {
+        guard let (plan, grid) = RouteLayer.plan(scan: scan, survey: survey, entry: chosenEntry, objective: chosenObjective, tags: tags) else {
             routeLabel.text = "  No route found (the hottest spot can't be reached from the survey start).  "
             routeLabel.isHidden = false
             return

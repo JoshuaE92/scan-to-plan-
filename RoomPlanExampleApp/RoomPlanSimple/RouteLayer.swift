@@ -20,10 +20,12 @@ enum RouteLayer {
     static let hotFraction: Float = 0.5        // "hottest zone" = cells at or above half of the map's peak
 
     /// Plans the default mission for this survey and returns the animation (nil if there is no route).
-    static func plan(scan: ScanFolder, survey: SurveyData, entry: SIMD2<Float>? = nil, objective: SIMD2<Float>? = nil) -> (RoutePlan, RouteGrid)? {
+    static func plan(scan: ScanFolder, survey: SurveyData, entry: SIMD2<Float>? = nil, objective: SIMD2<Float>? = nil, tags: [Tag] = []) -> (RoutePlan, RouteGrid)? {
         guard let heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")),
               let room = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")),
               let first = survey.readings.first else { return nil }
+        var room = room
+        for tag in tags where tag.blocksRoute { room.addBlocker(at: SIMD2(tag.position.x, tag.position.z)) }     // marked obstacles
         let grid = RouteGrid(heat: heat, room: room)
         guard let plan = grid.planMission(entry: entry ?? SIMD2(first.position.x, first.position.z), objective: objective) else { return nil }
         return (plan, grid)

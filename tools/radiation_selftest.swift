@@ -317,5 +317,21 @@ check("pin tap: ray passing 0.1 m from a pin hits, 0.5 m misses",
       RayMath.hitSphere(origin: .zero, direction: SIMD3(1, 0, 0), center: SIMD3(3, 0.1, 0), radius: 0.3) != nil
       && RayMath.hitSphere(origin: .zero, direction: SIMD3(1, 0, 0), center: SIMD3(3, 0.5, 0), radius: 0.3) == nil)
 
+// ---- Tags that block the route ----
+var blocker = tagA; blocker.blocksRoute = true
+try TagStore.save([blocker], to: ttmp)
+check("blocksRoute saves and loads", TagStore.load(from: ttmp).first?.blocksRoute == true)
+let oldJSON = "[{\"id\":\"t1\",\"label\":\"Old\",\"note\":\"\",\"pos\":[1,2,3],\"anchorObjectId\":null,\"source\":\"human\",\"status\":\"kept\",\"author\":\"me\",\"updatedAt\":\"2026-12-16T00:00:00Z\"}]"
+try oldJSON.write(to: ttmp, atomically: true, encoding: .utf8)
+check("a tags.json saved before blocksRoute existed still loads (blocksRoute = false)", TagStore.load(from: ttmp).first?.blocksRoute == false && TagStore.load(from: ttmp).count == 1)
+try? FileManager.default.removeItem(at: ttmp)
+
+var withTag = RoomLayout()
+withTag.addBlocker(at: SIMD2(2.5, 2.5))                          // a tag in the middle of the open 5 x 5 m room
+let tagGrid = RouteGrid(heat: heat { _, _ in 0.5 }, room: withTag)
+check("a marked obstacle blocks its 0.8 m square (and not beyond it)", !tagGrid.isFree(25, 25) && !tagGrid.isFree(22, 25) && tagGrid.isFree(18, 25))
+let aroundTag = tagGrid.findPath(from: walkFrom, to: walkTo)!
+check("the route goes around a marked obstacle and never enters it", pathLength(aroundTag) > 4.05 && aroundTag.allSatisfy { tagGrid.isFree($0.col, $0.row) }, "\(pathLength(aroundTag))")
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

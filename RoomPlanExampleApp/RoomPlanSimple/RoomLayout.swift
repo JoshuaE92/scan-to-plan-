@@ -92,6 +92,11 @@ struct RoomLayout {
         Segment2D(a: center - axis * (width / 2), b: center + axis * (width / 2))
     }
 
+    /// A square obstacle the scan didn't find (a tag with "route avoids this"). `size` = side length in meters.
+    mutating func addBlocker(at p: SIMD2<Float>, size: Float = 0.8) {
+        objects.append(Footprint2D(center: p, axisX: SIMD2(1, 0), axisZ: SIMD2(0, 1), halfWidth: size / 2, halfDepth: size / 2))
+    }
+
     // MARK: - Shielding
 
     /// How many walls the straight line p -> q crosses. A crossing inside a door/window/opening doesn't count.

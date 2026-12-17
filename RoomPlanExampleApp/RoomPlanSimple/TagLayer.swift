@@ -12,6 +12,7 @@ import simd
 
 enum TagLayer {
     static let pinColor = UIColor(red: 1.0, green: 0.55, blue: 0.0, alpha: 1)      // orange: not used by the heat map's low bands or the violet route
+    static let blockerColor = UIColor(red: 0.9, green: 0.1, blue: 0.1, alpha: 1)     // red pin = the route avoids this
     static let layerName = "TagsLayer"
     static let labelName = "tagLabel"
 
@@ -26,7 +27,7 @@ enum TagLayer {
         let pin = Entity()
         pin.name = "tag-" + tag.id
         pin.position = tag.position
-        let material = UnlitMaterial(color: pinColor)
+        let material = UnlitMaterial(color: tag.blocksRoute ? blockerColor : pinColor)
 
         let stem = ModelEntity(mesh: .generateBox(size: SIMD3(0.03, 0.4, 0.03)), materials: [material])
         stem.position = SIMD3(0, 0.2, 0)

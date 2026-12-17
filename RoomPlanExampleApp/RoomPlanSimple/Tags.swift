@@ -20,12 +20,34 @@ struct Tag: Codable, Equatable {
     var status: String                  // "pending" | "kept" | "edited"
     var author: String
     var updatedAt: String               // ISO-8601
+    var blocksRoute = false             // true = the router treats this spot as an obstacle (for things the scan missed)
 
     // Matches tags.json in docs/ARCHITECTURE.md: "pos" is [x,y,z]
     enum CodingKeys: String, CodingKey {
-        case id, label, note, source, status, author, updatedAt
+        case id, label, note, source, status, author, updatedAt, blocksRoute
         case position = "pos"
         case anchorObjectId
+    }
+
+    init(id: String, label: String, note: String, position: SIMD3<Float>, anchorObjectId: String?,
+         source: String, status: String, author: String, updatedAt: String, blocksRoute: Bool = false) {
+        self.id = id; self.label = label; self.note = note; self.position = position; self.anchorObjectId = anchorObjectId
+        self.source = source; self.status = status; self.author = author; self.updatedAt = updatedAt; self.blocksRoute = blocksRoute
+    }
+
+    // Written by hand so tags.json files saved before blocksRoute existed still load (the key is optional on read)
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        label = try c.decode(String.self, forKey: .label)
+        note = try c.decode(String.self, forKey: .note)
+        position = try c.decode(SIMD3<Float>.self, forKey: .position)
+        anchorObjectId = try c.decodeIfPresent(String.self, forKey: .anchorObjectId)
+        source = try c.decode(String.self, forKey: .source)
+        status = try c.decode(String.self, forKey: .status)
+        author = try c.decode(String.self, forKey: .author)
+        updatedAt = try c.decode(String.self, forKey: .updatedAt)
+        blocksRoute = try c.decodeIfPresent(Bool.self, forKey: .blocksRoute) ?? false
     }
 }
 
