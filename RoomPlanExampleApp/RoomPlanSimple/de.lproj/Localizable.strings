@@ -1,0 +1,326 @@
+/*
+  Localizable.strings (German)
+  RoomPlanSimple
+*/
+
+// MARK: - Common
+"common.ok" = "OK";
+"common.cancel" = "Abbrechen";
+"common.done" = "Fertig";
+"common.save" = "Speichern";
+"common.delete" = "Löschen";
+"common.edit" = "Bearbeiten";
+"common.close" = "Schließen";
+"common.share" = "Teilen";
+"common.error" = "Fehler";
+"common.success" = "Erfolg";
+"common.loading" = "Laden...";
+
+// MARK: - Home Screen
+"home.title" = "RoomPlan";
+"home.header" = "3D Raumscanner";
+"home.newScan.title" = "Neuer Scan";
+"home.newScan.subtitle" = "Raum mit LiDAR scannen";
+"home.newScan.noLidar" = "Benötigt LiDAR • Gespeicherte Räume anzeigen";
+"home.savedRooms.title" = "Gespeicherte Räume";
+"home.savedRooms.subtitle" = "Scans anzeigen und verwalten";
+"home.savedRooms.count" = "%d gespeicherte %@";
+"home.savedRooms.room" = "Raum";
+"home.savedRooms.rooms" = "Räume";
+"home.help.title" = "Hilfe & Funktionen";
+"home.help.subtitle" = "Erfahren Sie mehr";
+"home.recentScans" = "Letzte Scans";
+"home.emptyState" = "Noch keine gespeicherten Scans.\nStarten Sie Ihren ersten Scan!";
+"home.features" = "Funktionen";
+
+// MARK: - Features List
+"feature.3dCapture.title" = "3D Raumerfassung";
+"feature.3dCapture.description" = "LiDAR-gestütztes Scannen";
+"feature.wifiHeatmap.title" = "WiFi Heatmap";
+"feature.wifiHeatmap.description" = "Signalstärke im Raum verfolgen";
+"feature.photoCapture.title" = "Fotoaufnahme";
+"feature.photoCapture.description" = "Fotos während des Scannens";
+"feature.export.title" = "Mehrere Exporte";
+"feature.export.description" = "USDZ, OBJ, STL, DXF, SVG";
+"feature.icloud.title" = "iCloud Sync";
+"feature.icloud.description" = "Räume auf allen Geräten";
+
+// MARK: - Scanning
+"scan.title" = "Scannen";
+"scan.preparing" = "Kamera wird vorbereitet...";
+"scan.instructions" = "Richten Sie Ihr Gerät auf den Raum und bewegen Sie sich langsam";
+"scan.wifiTracking" = "WiFi Verfolgung";
+"scan.photosTaken" = "%d Fotos";
+"scan.duration" = "Dauer: %@";
+"scan.done" = "Fertig";
+"scan.cancel" = "Abbrechen";
+"scan.processing" = "Wird verarbeitet...";
+"scan.saving" = "Wird gespeichert...";
+"scan.autoSaved" = "Automatisch gespeichert";
+"scan.saveSuccess" = "Raum erfolgreich gespeichert!";
+"scan.started" = "Scan gestartet";
+"scan.failed" = "Scan fehlgeschlagen";
+"scan.endedWithError" = "Scan mit Fehler beendet";
+"scan.noElementsDetected" = "Keine Elemente erkannt";
+"scan.photoCaptured" = "Foto aufgenommen";
+"scan.roomSaved" = "Raum gespeichert";
+"scan.roomSavedMessage" = "\"%@\" erfolgreich gespeichert.\n\n%@";
+"scan.error.title" = "Scan-Fehler";
+"scan.error.sessionFailed" = "Scan-Sitzung fehlgeschlagen";
+"scan.error.exportFailed" = "Export fehlgeschlagen";
+"scan.error.saveFailed" = "Speichern fehlgeschlagen";
+"scan.error.noData" = "Keine Scan-Daten verfügbar";
+"scan.error.deviceNotSupported" = "Dieses Gerät unterstützt kein Raumscannen";
+"scan.error.completeScanFirst" = "Bitte schließen Sie zuerst einen Scan ab.";
+"scan.error.tryDifferentFormat" = "Versuchen Sie erneut oder wählen Sie ein anderes Format.";
+"scan.error.adequateLighting" = "Stellen Sie ausreichende Beleuchtung sicher.";
+"scan.error.slowerMovements" = "Versuchen Sie, den Raum langsamer zu scannen.";
+"scan.error.requiresLidar" = "RoomPlan erfordert iPhone 12 Pro oder neuer, oder iPad Pro mit LiDAR.";
+
+// MARK: - Saved Rooms
+"savedRooms.title" = "Gespeicherte Räume";
+"savedRooms.empty" = "Keine gespeicherten Räume";
+"savedRooms.deleteConfirm.title" = "Raum löschen?";
+"savedRooms.deleteConfirm.message" = "Möchten Sie \"%@\" wirklich löschen?";
+"savedRooms.deleteConfirm.delete" = "Löschen";
+"savedRooms.deleteSuccess" = "Raum gelöscht";
+"savedRooms.deleteError" = "Löschen fehlgeschlagen";
+"savedRooms.deleteAll.title" = "Alle Räume löschen?";
+"savedRooms.deleteAll.message" = "Möchten Sie wirklich alle %d Räume löschen? Diese Aktion kann nicht rückgängig gemacht werden.";
+"savedRooms.deleteAll.button" = "Alle löschen";
+"savedRooms.walls" = "%d Wände";
+"savedRooms.doors" = "%d Türen";
+"savedRooms.windows" = "%d Fenster";
+"savedRooms.objects" = "%d Objekte";
+"savedRooms.area" = "%.1f m²";
+"savedRooms.dimensions" = "%.1f × %.1f m";
+"savedRooms.roomNamePlaceholder" = "Raumname";
+"savedRooms.saved" = "Gespeichert";
+"savedRooms.savedCount" = "Gespeichert (%d)";
+"savedRooms.selectRooms" = "Auswählen";
+"savedRooms.selectedCount" = "%d ausgewählt";
+"savedRooms.deleteSelected" = "Löschen";
+"savedRooms.exportSelected" = "Exportieren";
+"savedRooms.deleteSelected.title" = "Ausgewählte Räume löschen?";
+"savedRooms.deleteSelected.message" = "Dies löscht permanent %d ausgewählte Raum(räume).";
+
+// MARK: - Room Viewer
+"viewer.title" = "Raumdetails";
+"viewer.mode.info" = "Info";
+"viewer.mode.3d" = "3D Modell";
+"viewer.mode.floorPlan" = "Grundriss";
+"viewer.mode.wifi" = "WiFi Heatmap";
+"viewer.mode.photos" = "Fotos";
+"viewer.export" = "Exportieren";
+"viewer.noFloorPlan" = "Grundriss nicht verfügbar";
+"viewer.no3DModel" = "3D Modell nicht verfügbar";
+"viewer.noWifiData" = "Keine WiFi-Daten für diesen Scan verfügbar";
+"viewer.floorPlanHint" = "Zum Zoomen kneifen • Zum Schwenken ziehen";
+"viewer.model3DHint" = "Ziehen zum Drehen • Kneifen zum Zoomen • Zwei-Finger-Ziehen zum Schwenken";
+"viewer.photosPlaceholder" = "Während des Scannens aufgenommene Fotos";
+"viewer.wifiSamplesCount" = "WiFi-Heatmap: %d Proben gesammelt";
+"viewer.info.name" = "Name";
+"viewer.info.date" = "Datum";
+"viewer.info.dimensions" = "Abmessungen";
+"viewer.info.area" = "Fläche";
+"viewer.info.walls" = "Wände";
+"viewer.info.doors" = "Türen";
+"viewer.info.windows" = "Fenster";
+"viewer.info.objects" = "Objekte";
+
+// MARK: - Export
+"export.title" = "Raum exportieren";
+"export.format" = "Format";
+"export.usdz" = "USDZ (3D Modell)";
+"export.usdz.parametric" = "USDZ Parametrisch";
+"export.usdz.textured" = "USDZ Texturiert";
+"export.usdz.mesh" = "USDZ Mesh";
+"export.obj" = "OBJ (3D Modell)";
+"export.stl" = "STL (3D Druck)";
+"export.dxf" = "DXF (CAD Grundriss)";
+"export.svg" = "SVG (Vektor Grundriss)";
+"export.ifc" = "IFC (BIM Modell)";
+"export.formatDesc.ifc" = "Industry Foundation Classes — offener BIM-Standard";
+"export.png" = "PNG (Grundriss Bild)";
+"export.complete" = "Vollständiger Export (Alle Daten)";
+"export.chooseExport" = "Export auswählen";
+"export.floorPlanImage" = "Grundrissbild";
+"export.both" = "3D Modell und Grundriss";
+"export.processing" = "Wird exportiert...";
+"export.success" = "Erfolgreich exportiert";
+"export.error" = "Export fehlgeschlagen";
+"export.share" = "Teilen %@";
+"export.saveRoom" = "Raum speichern";
+"export.viewFloorPlan" = "Grundriss anzeigen";
+"export.chooseFormat" = "Format auswählen";
+"export.toICloud" = "In iCloud Drive exportieren";
+"export.allToICloud" = "Alle in iCloud Drive exportieren";
+"export.toICloudMessage" = "Alle gespeicherten Räume werden in iCloud Drive kopiert und sind im Finder auf dem Mac sichtbar.\n\nSpeicherort: iCloud Drive → RoomPlanExport";
+"export.copyingToICloud" = "Räume werden in iCloud Drive kopiert";
+"export.iCloudComplete" = "Export abgeschlossen";
+"export.iCloudCompleteMessage" = "%d Räume exportiert nach:\niCloud Drive → RoomPlanExport\n\nDateien werden in Kürze mit Ihrem Mac synchronisiert.";
+"export.tryAgain" = "Erneut versuchen";
+"export.pngImage" = "PNG-Bild";
+"export.svgVector" = "SVG (Vektorgrafik)";
+"export.dxfCad" = "DXF (AutoCAD/CAD)";
+"export.formatDesc.parametric" = "Klare Geometrie mit Möbelformen";
+"export.formatDesc.textured" = "Enthält erfasste Oberflächentexturen";
+"export.formatDesc.mesh" = "Rohe 3D-Mesh-Daten";
+"export.formatDesc.obj" = "Universalformat für Blender, 3DS Max, Maya";
+"export.formatDesc.stl" = "Standardformat für 3D-Druck";
+
+// MARK: - Settings
+"settings.title" = "Einstellungen";
+"settings.scanning" = "Scannen";
+"settings.saving" = "Speichern";
+"settings.language" = "Sprache";
+"settings.about" = "Über";
+"settings.wifiTracking.title" = "WiFi Verfolgung standardmäßig";
+"settings.wifiTracking.subtitle" = "WiFi Signalverfolgung automatisch aktivieren";
+"settings.autoSave.title" = "Automatisches Speichern";
+"settings.autoSave.subtitle" = "Scans automatisch speichern";
+"settings.icloud.title" = "iCloud Sync";
+"settings.icloud.subtitle" = "Räume auf allen Geräten synchronisieren";
+"settings.icloud.unavailable" = "iCloud nicht verfügbar. Melden Sie sich in den Einstellungen an.";
+"settings.icloud.notAvailable.title" = "iCloud nicht verfügbar";
+"settings.icloud.notAvailable.message" = "iCloud ist auf diesem Gerät nicht verfügbar. Bitte melden Sie sich in den Einstellungen bei iCloud an.";
+"settings.appLanguage.title" = "App-Sprache";
+"settings.appLanguage.subtitle" = "Sprache ändern (Neustart erforderlich)";
+"settings.appLanguage.systemDefault" = "Systemstandard";
+"settings.version" = "Version";
+"settings.reset" = "Auf Standard zurücksetzen";
+"settings.reset.confirm.title" = "Einstellungen zurücksetzen";
+"settings.reset.confirm.message" = "Möchten Sie wirklich alle Einstellungen auf die Standardwerte zurücksetzen?";
+"settings.reset.confirm.reset" = "Zurücksetzen";
+"settings.language.restart.title" = "Neustart erforderlich";
+"settings.language.restart.message" = "Bitte starten Sie die App neu, damit die Sprachänderung wirksam wird.";
+"settings.language.restart.restartNow" = "Jetzt neu starten";
+
+// MARK: - Help
+"help.title" = "Hilfe";
+"help.gettingStarted" = "Erste Schritte";
+"help.icloudSetup" = "iCloud Einrichtung";
+"help.scanning" = "Scannen";
+"help.viewing" = "Räume anzeigen";
+"help.exporting" = "Exportieren";
+"help.troubleshooting" = "Fehlerbehebung";
+
+// MARK: - Alerts
+"alert.unsupportedDevice.title" = "Scannen nicht verfügbar";
+"alert.unsupportedDevice.message" = "Dieses Gerät hat keinen LiDAR Scanner für 3D Raumscannen.\n\nSie können trotzdem:\n• Gespeicherte Räume von anderen Geräten anzeigen\n• Über iCloud synchronisierte Räume zugreifen\n• 3D Modelle und Grundrisse durchsuchen";
+"alert.scanningUnavailable" = "Scannen kann nicht gestartet werden";
+
+// MARK: - Permissions
+"NSCameraUsageDescription" = "Diese App benötigt Zugriff auf Ihre Kamera, um den LiDAR Scanner zu verwenden. Dies wird verwendet, um ein Modell Ihres Raumes zu erstellen. Ihre Kamerabilder und LiDAR-Daten werden nur für diesen Zweck verwendet und nicht gespeichert oder geteilt.";
+"NSLocationWhenInUseUsageDescription" = "Standortzugriff ist erforderlich, um die WiFi-Signalstärke während des Raumscannens zu verfolgen. Dies ermöglicht die Kartierung der WiFi-Abdeckung im gesamten gescannten Bereich. Ihre Standortdaten werden nur lokal verwendet und nicht geteilt.";
+
+// MARK: - Floor Plan
+"floorPlan.title" = "Grundriss";
+"floorPlan.dimensions" = "Abmessungen";
+"floorPlan.measurements" = "Messungen anzeigen";
+"floorPlan.view" = "Grundriss anzeigen";
+"floorPlan.notFound" = "Grundriss nicht gefunden";
+"floorPlan.error" = "Grundriss-Generierung fehlgeschlagen";
+
+// MARK: - WiFi Heatmap
+"wifi.title" = "WiFi Heatmap";
+"wifi.signalStrength" = "Signalstärke";
+"wifi.excellent" = "Ausgezeichnet";
+"wifi.good" = "Gut";
+"wifi.fair" = "Mittel";
+"wifi.poor" = "Schwach";
+"wifi.noData" = "Keine WiFi Daten";
+"wifi.trackingTitle" = "WiFi-Signalverfolgung";
+"wifi.trackingMessage" = "Um die WiFi-Signalstärke während des Scannens zu verfolgen, benötigt diese App Standortberechtigung. Diese Daten werden lokal gespeichert und nicht geteilt.";
+"wifi.enable" = "Aktivieren";
+"wifi.samples" = "%d Proben";
+
+// MARK: - Onboarding
+"onboarding.welcome" = "Willkommen bei RoomPlan";
+"onboarding.feature1.title" = "Räume in 3D scannen";
+"onboarding.feature1.description" = "Verwenden Sie den LiDAR Scanner für präzise 3D Modelle";
+"onboarding.feature2.title" = "WiFi Abdeckung verfolgen";
+"onboarding.feature2.description" = "WiFi-Signalstärke kartieren";
+"onboarding.feature3.title" = "Exportieren & Teilen";
+"onboarding.feature3.description" = "In mehrere Formate exportieren";
+"onboarding.getStarted" = "Los geht's";
+"onboarding.skip" = "Überspringen";
+
+// MARK: - Statistics
+"stats.empty" = "Leerer Scan";
+"stats.wallCount" = "Anzahl Wände";
+"stats.doorCount" = "Anzahl Türen";
+"stats.windowCount" = "Anzahl Fenster";
+"stats.objectCount" = "Anzahl Objekte";
+"stats.floorArea" = "Bodenfläche";
+"stats.roomDimensions" = "Raumabmessungen";
+
+// MARK: - Room Types
+"roomType.kitchen" = "Küche";
+"roomType.bedroom" = "Schlafzimmer";
+"roomType.bathroom" = "Badezimmer";
+"roomType.livingRoom" = "Wohnzimmer";
+"roomType.diningRoom" = "Esszimmer";
+"roomType.office" = "Büro";
+"roomType.unknown" = "Unbekannt";
+
+// MARK: - Hilfe Inhalt
+"help.tips" = "Profi-Tipps";
+"help.gettingStarted.content" = "Diese App nutzt den LiDAR-Scanner Ihres Geräts, um präzise 3D-Modelle von Räumen zu erstellen.\n\nVoraussetzungen zum Scannen:\n• iPhone 12 Pro oder neuer\n• iPad Pro (2020 oder neuer)\n• iOS 16.0 oder neuer\n\nHinweis: Sie können gespeicherte Räume auf jedem Gerät anzeigen, auch ohne LiDAR! Verwenden Sie iCloud, um Räume geräteübergreifend zu synchronisieren.";
+"help.icloudSetup.content" = "Aktivieren Sie die iCloud-Synchronisierung, um auf Ihre gespeicherten Räume auf allen Geräten zuzugreifen - auch auf solchen ohne LiDAR!\n\nSo aktivieren Sie:\n1. Gehen Sie zu den Einstellungen (Zahnrad-Symbol)\n2. Schalten Sie \"iCloud Sync\" EIN\n3. Ihre Räume werden automatisch synchronisiert\n\nVoraussetzungen:\n• Bei iCloud in den iOS-Einstellungen angemeldet\n• iCloud Drive aktiviert\n• Internetverbindung\n\nVorteile:\n• Zugriff auf Scans von Geräten ohne LiDAR\n• Automatische Sicherung Ihrer Scans\n• Räume über iPhone und iPad teilen\n• 3D-Modelle überall anzeigen";
+"help.scanning.content" = "1. Tippen Sie auf \"Neuer Scan\" auf dem Startbildschirm\n2. Richten Sie Ihr Gerät auf eine Ecke des Raumes\n3. Bewegen Sie sich langsam entlang jeder Wand und halten Sie die Wand im Blick\n4. Scannen Sie alle Wände, Fenster, Türen und Öffnungen\n5. Erfassen Sie Möbel und Objekte, die Sie aufnehmen möchten\n6. Beobachten Sie die Vorschau unten, um Ihren Fortschritt zu sehen\n7. Tippen Sie auf \"Fertig\", wenn der Raum vollständig aussieht\n\nTipps für beste Ergebnisse:\n• Halten Sie Ihr Gerät aufrecht\n• Bewegen Sie sich langsam und gleichmäßig\n• Sorgen Sie für gute Beleuchtung\n• Scannen Sie jede Wand mindestens einmal\n• Kommen Sie nah an Details heran, die Sie erfassen möchten";
+"help.exporting.content" = "Nach Abschluss eines Scans können Sie ihn in mehreren Formaten exportieren:\n\n3D-Modellformate:\n• USDZ - Optimal für Apple-Geräte, AR Quick Look\n• OBJ - Universelles 3D-Format für Modellierungssoftware\n• STL - Für 3D-Druckanwendungen\n\nGrundrisformat:\n• PNG - Bild zum schnellen Teilen\n• SVG - Vektorformat für Grafikdesign\n• DXF - CAD-Format für Architekten/Designer\n\nZum Exportieren:\n1. Schließen Sie Ihren Scan ab oder öffnen Sie einen gespeicherten Raum\n2. Tippen Sie auf die Export-Schaltfläche\n3. Wählen Sie Ihr Format\n4. Teilen via AirDrop, E-Mail oder in Dateien speichern\n\nAlle Messungen sind in den exportierten Dateien enthalten.";
+"help.feature.3d.title" = "3D-Raumerfassung";
+"help.feature.3d.description" = "Erstellen Sie präzise 3D-Modelle mit LiDAR-Technologie. Die App erkennt automatisch Wände, Fenster, Türen und Möbel.";
+"help.feature.wifi.title" = "WiFi-Heatmap";
+"help.feature.wifi.description" = "Aktivieren Sie während des Scannens die WiFi-Verfolgung, um eine Signalstärke-Heatmap zu erstellen. Perfekt für die Router-Platzierung. Erfordert Standortberechtigung.";
+"help.feature.photo.title" = "Fotoaufnahme";
+"help.feature.photo.description" = "Machen Sie während des Scannens Fotos, um den Raum zu dokumentieren. Fotos werden mit Ihrem Scan gespeichert und im Grundriss angezeigt.";
+"help.feature.export.title" = "Mehrere Exportformate";
+"help.feature.export.description" = "Exportieren Sie Ihre Scans in verschiedenen Formaten:\n• USDZ - 3D-Modell für AR/Vorschau\n• OBJ - 3D-Modell für CAD-Software\n• STL - 3D-Modell für 3D-Druck\n• DXF - Grundriss für CAD\n• SVG - Grundriss als Vektor\n• PNG - Grundriss als Bild";
+"help.feature.icloud.title" = "iCloud Sync (Optional)";
+"help.feature.icloud.description" = "In den Einstellungen aktivieren, um Ihre Scans auf allen Geräten zu synchronisieren. Wenn aktiviert, werden Scans in iCloud Drive gespeichert und sind auf allen Geräten verfügbar, die mit Ihrer Apple-ID angemeldet sind.";
+"help.tip.lighting.title" = "Beleuchtung ist entscheidend";
+"help.tip.lighting.description" = "Scannen Sie bei guten Lichtverhältnissen. Natürliches Tageslicht oder helle Innenbeleuchtung funktioniert am besten. Vermeiden Sie sehr dunkle oder sehr helle Bereiche.";
+"help.tip.slow.title" = "Langsam und Stetig";
+"help.tip.slow.description" = "Bewegen Sie sich langsam und gleichmäßig. Schnelle Bewegungen oder Zittern können die Scanqualität beeinträchtigen. Nehmen Sie sich Zeit für beste Ergebnisse.";
+"help.tip.retry.title" = "Mehrfach Scannen";
+"help.tip.retry.description" = "Wenn Sie mit dem ersten Scan nicht zufrieden sind, versuchen Sie es erneut! Jeder Raum ist anders und manchmal braucht es ein paar Versuche, um ihn perfekt zu bekommen.";
+"help.tip.save.title" = "Alles Speichern";
+"help.tip.save.description" = "Aktivieren Sie die automatische Speicherung in den Einstellungen, damit Sie nie einen Scan verlieren. Sie können unerwünschte Scans jederzeit später löschen.";
+"help.tip.measure.title" = "Messungen Überprüfen";
+"help.tip.measure.description" = "Tippen Sie nach dem Scannen auf Grundriss anzeigen und überprüfen Sie, ob die Messungen korrekt aussehen. Die App zeigt Abmessungen in Metern oder Fuß an.";
+"help.trouble.notStarting.title" = "Scan Startet Nicht";
+"help.trouble.notStarting.description" = "Stellen Sie sicher, dass Sie ein LiDAR-fähiges Gerät haben (iPhone 12 Pro oder neuer, iPad Pro 2020+). Überprüfen Sie, ob Kameraberechtigungen in Einstellungen → Datenschutz → Kamera erteilt wurden.";
+"help.trouble.poorQuality.title" = "Schlechte Scanqualität";
+"help.trouble.poorQuality.description" = "Versuchen Sie diese Lösungen:\n• Verbessern Sie die Raumbeleuchtung\n• Bewegen Sie sich langsamer\n• Kommen Sie näher an Wände und Objekte\n• Scannen Sie jede Wand mehrmals\n• Entfernen Sie Hindernisse vom Kameraobjektiv";
+"help.trouble.disappeared.title" = "Scans Verschwunden";
+"help.trouble.disappeared.description" = "Wenn Scans nach dem App-Update fehlen:\n• Überprüfen Sie Einstellungen → iCloud Sync\n• Scans werden jetzt im Application Support gespeichert\n• Alte Scans können im Dokumentenordner sein";
+"help.trouble.wifi.title" = "WiFi-Heatmap Funktioniert Nicht";
+"help.trouble.wifi.description" = "WiFi-Verfolgung erfordert:\n• Standortberechtigung (Einstellungen → Datenschutz → Standort)\n• WiFi auf dem Gerät aktiviert\n• Mit einem WiFi-Netzwerk verbunden\n• EIN auf dem Scan-Bildschirm oder in den Einstellungen umschalten";
+
+// MARK: - Object Types
+"object.bed" = "Bett";
+"object.toilet" = "Toilette";
+"object.bathtub" = "Badewanne";
+"object.sink" = "Waschbecken";
+"object.refrigerator" = "Kühlschrank";
+"object.fridge" = "Kühlschrank";
+"object.stove" = "Herd";
+"object.oven" = "Ofen";
+"object.dishwasher" = "Geschirrspüler";
+"object.sofa" = "Sofa";
+"object.television" = "Fernseher";
+"object.tv" = "TV";
+"object.fireplace" = "Kamin";
+"object.table" = "Tisch";
+"object.chair" = "Stuhl";
+"object.storage" = "Schrank";
+"object.washerDryer" = "Waschmaschine/Trockner";
+"object.washer" = "Waschmaschine";
+"object.stairs" = "Treppe";
+"object.unknown" = "Objekt";
+"object.unknownObject" = "Unbekanntes Objekt";
+
+// MARK: - Floor Plan Export
+"floorPlan.export" = "Grundriss exportieren";

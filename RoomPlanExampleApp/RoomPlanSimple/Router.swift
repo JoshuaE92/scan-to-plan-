@@ -1,0 +1,292 @@
+/*
+Scan-to-Plan addition (not part of the original sample).
+
+The router: grid A* that finds the walk with the LEAST DOSE, not the shortest walk.
+Pure Foundation + simd, so it is tested on the Mac like the heat map.
+
+Grid = the same layout as heatmap.json (0.1 m cells, row-major, origin = lower corner of cell (0,0)).
+Blocked cells: outside the floor outline, on a wall (except where a door/opening cuts the wall open),
+or inside an object's footprint (objects are obstacles, even though real ones are sometimes low or soft).
+
+Step cost  = dose taken on that step + a tiny distance term
+Dose       = dose rate (from the heat map) x time of the step, time = distance / walking speed
+Uncertain  = far from any reading the heat map is a guess, so those cells are charged a pessimistic rate.
+Everything is SIMULATED; numbers are illustrative, not operational.
+*/
+
+import Foundation
+import simd
+
+struct RouterSettings {
+    var walkingSpeed = 0.5                 // m/s, in protective gear (PRD default)
+    var distanceCostPerMeter = 1e-5        // uSv-equivalent per meter: a tie-breaker, so equal-dose routes pick the shorter one
+    /// Cells farther than `uncertaintyStart` m from any reading are charged extra rate, up to
+    /// `uncertaintyFractionOfPeak` x the hottest cell's rate once they are `uncertaintyStart + uncertaintyRamp` m away.
+    var uncertaintyStart: Float = 0.5
+    var uncertaintyRamp: Float = 2.0
+    var uncertaintyFractionOfPeak: Float = 0.25
+    var robotMargin: Float = 0.05          // m of clearance around objects
+    var timeAtObjectSeconds = 60.0         // how long the crew works at the objective (planner setting, assumed)
+    var doseLimitMicroSv = 100.0           // per-task budget (route.json example; a planner sets the real one)
+}
+
+struct RoutePlan {
+    let points: [SIMD2<Float>]             // (x, z) cell centers, entry -> objective -> exit
+    let objectiveIndex: Int                // index in `points` where the objective is
+    let entry: SIMD2<Float>
+    let objective: SIMD2<Float>
+    let hottest: SIMD2<Float>
+    let doseIn: Double                     // uSv, entry -> objective
+    let doseOut: Double                    // uSv, objective -> exit
+    let doseAtObjective: Double            // uSv while working there
+    let walkSeconds: Double                // in + out
+    let lengthMeters: Double
+    let rateAtObjective: Double            // uSv/h
+    let stayLimitMinutes: Double           // how long you could stay before the budget runs out
+    var totalDose: Double { doseIn + doseAtObjective + doseOut }
+}
+
+struct RouteGrid {
+    let heat: HeatMapGrid
+    let blocked: [Bool]
+    let settings: RouterSettings
+    let peak: Float
+
+    var width: Int { heat.width }
+    var height: Int { heat.height }
+
+    // MARK: - Build the grid
+
+    init(heat: HeatMapGrid, room: RoomLayout, settings: RouterSettings = RouterSettings()) {
+        self.heat = heat
+        self.settings = settings
+        self.peak = zip(heat.values, heat.inside).filter { $0.1 }.map { $0.0 }.max() ?? 0
+
+        var blocked = heat.inside.map { !$0 }
+        let res = heat.resolution
+        for row in 0..<heat.height {
+            for col in 0..<heat.width {
+                let i = row * heat.width + col
+                if blocked[i] { continue }
+                let c = heat.cellCenter(col: col, row: row)
+                // Wall: the cell center is within 0.75 cells of a wall line (0.75 so a diagonal step can't squeeze through).
+                // Doors and openings cut the wall open there.
+                let onWall = room.walls.contains { RouteGrid.distance(from: c, to: $0) < res * 0.75 }
+                if onWall && !RoomLayout.near(c, in: room.passages, within: 0.3) { blocked[i] = true; continue }
+                if room.objects.contains(where: { $0.contains(c, margin: settings.robotMargin) }) { blocked[i] = true }
+            }
+        }
+        self.blocked = blocked
+    }
+
+    static func distance(from p: SIMD2<Float>, to s: Segment2D) -> Float {
+        let ab = s.b - s.a
+        let len2 = simd_dot(ab, ab)
+        let t = len2 > 0 ? min(max(simd_dot(p - s.a, ab) / len2, 0), 1) : 0
+        return simd_distance(p, s.a + ab * t)
+    }
+
+    // MARK: - Cells
+
+    func cell(of p: SIMD2<Float>) -> (col: Int, row: Int)? {
+        let col = Int(((p.x - heat.originX) / heat.resolution).rounded(.down))
+        let row = Int(((p.y - heat.originZ) / heat.resolution).rounded(.down))
+        guard col >= 0, col < width, row >= 0, row < height else { return nil }
+        return (col, row)
+    }
+
+    func isFree(_ col: Int, _ row: Int) -> Bool {
+        col >= 0 && col < width && row >= 0 && row < height && !blocked[row * width + col]
+    }
+
+    /// The free cell closest to p (searches outward ring by ring; nil if the grid has no free cell)
+    func nearestFreeCell(to p: SIMD2<Float>) -> (col: Int, row: Int)? {
+        let start = cell(of: p) ?? (min(max(Int((p.x - heat.originX) / heat.resolution), 0), width - 1),
+                                    min(max(Int((p.y - heat.originZ) / heat.resolution), 0), height - 1))
+        var best: (col: Int, row: Int)?
+        var bestD = Float.greatestFiniteMagnitude
+        for radius in 0...max(width, height) {
+            if best != nil, Float(radius - 1) * heat.resolution > bestD { break }
+            for row in (start.row - radius)...(start.row + radius) {
+                for col in (start.col - radius)...(start.col + radius) {
+                    guard max(abs(col - start.col), abs(row - start.row)) == radius, isFree(col, row) else { continue }
+                    let d = simd_distance(heat.cellCenter(col: col, row: row), p)
+                    if d < bestD { bestD = d; best = (col, row) }
+                }
+            }
+        }
+        return best
+    }
+
+    // MARK: - Cost
+
+    /// Dose rate (uSv/h) the planner assumes for a cell: the estimate plus a penalty where the map is a guess
+    func plannedRate(_ index: Int) -> Double {
+        let s = settings
+        let unc = heat.uncertainty[index]
+        let ramp = min(max((unc - s.uncertaintyStart) / s.uncertaintyRamp, 0), 1)
+        return Double(heat.values[index] + s.uncertaintyFractionOfPeak * peak * ramp)
+    }
+
+    private func stepCost(from a: Int, to b: Int, distance: Float) -> Double {
+        let hours = Double(distance) / settings.walkingSpeed / 3600
+        return 0.5 * (plannedRate(a) + plannedRate(b)) * hours + settings.distanceCostPerMeter * Double(distance)
+    }
+
+    // MARK: - A*
+
+    private static let moves: [(dc: Int, dr: Int, length: Float)] = {
+        var m: [(Int, Int, Float)] = []
+        for dr in -1...1 { for dc in -1...1 where dc != 0 || dr != 0 { m.append((dc, dr, (dc != 0 && dr != 0) ? Float(2).squareRoot() : 1)) } }
+        return m
+    }()
+
+    /// Cheapest-dose path between two free cells (8 directions, no cutting corners). nil if not connected.
+    func findPath(from start: (col: Int, row: Int), to goal: (col: Int, row: Int)) -> [(col: Int, row: Int)]? {
+        guard isFree(start.col, start.row), isFree(goal.col, goal.row) else { return nil }
+        let startI = start.row * width + start.col, goalI = goal.row * width + goal.col
+        var g = [Double](repeating: .infinity, count: width * height)
+        var cameFrom = [Int](repeating: -1, count: width * height)
+        var closed = [Bool](repeating: false, count: width * height)
+        var open = MinHeap()
+        g[startI] = 0
+        open.push(priority: heuristic(startI, goalI), index: startI)
+
+        while let (_, current) = open.pop() {
+            if closed[current] { continue }
+            closed[current] = true
+            if current == goalI { break }
+            let col = current % width, row = current / width
+            for m in RouteGrid.moves {
+                let nc = col + m.dc, nr = row + m.dr
+                guard isFree(nc, nr) else { continue }
+                if m.dc != 0 && m.dr != 0 && (!isFree(col + m.dc, row) || !isFree(col, row + m.dr)) { continue }   // no squeezing past a corner
+                let n = nr * width + nc
+                if closed[n] { continue }
+                let cost = g[current] + stepCost(from: current, to: n, distance: m.length * heat.resolution)
+                if cost < g[n] {
+                    g[n] = cost
+                    cameFrom[n] = current
+                    open.push(priority: cost + heuristic(n, goalI), index: n)
+                }
+            }
+        }
+        guard g[goalI] < .infinity else { return nil }
+        var path: [(col: Int, row: Int)] = []
+        var i = goalI
+        while i != -1 { path.append((i % width, i / width)); i = cameFrom[i] }
+        return path.reversed()
+    }
+
+    /// Straight-line distance x the distance term: never more than the real remaining cost (dose is never negative), so A* stays exact
+    private func heuristic(_ a: Int, _ b: Int) -> Double {
+        let dc = Double(a % width - b % width), dr = Double(a / width - b / width)
+        return (dc * dc + dr * dr).squareRoot() * Double(heat.resolution) * settings.distanceCostPerMeter
+    }
+
+    /// Cells you can walk to from `start` (flood fill, same rules as A*)
+    func reachable(from start: (col: Int, row: Int)) -> [Bool] {
+        var seen = [Bool](repeating: false, count: width * height)
+        guard isFree(start.col, start.row) else { return seen }
+        var stack = [start.row * width + start.col]
+        seen[stack[0]] = true
+        while let current = stack.popLast() {
+            let col = current % width, row = current / width
+            for m in RouteGrid.moves {
+                let nc = col + m.dc, nr = row + m.dr
+                guard isFree(nc, nr), !seen[nr * width + nc] else { continue }
+                if m.dc != 0 && m.dr != 0 && (!isFree(col + m.dc, row) || !isFree(col, row + m.dr)) { continue }
+                seen[nr * width + nc] = true
+                stack.append(nr * width + nc)
+            }
+        }
+        return seen
+    }
+
+    // MARK: - The default mission
+
+    /// entry -> objective -> exit (exit = entry).
+    /// Objective = the free, reachable cell nearest to the hottest cell (a RULE, not AI: the source usually sits inside an object you can't stand in).
+    /// A chosen `objective` (from a tap) replaces the rule; it is snapped to the nearest walkable cell.
+    func planMission(entry: SIMD2<Float>, objective chosen: SIMD2<Float>? = nil, exit: SIMD2<Float>? = nil) -> RoutePlan? {
+        guard let hotIndex = (0..<heat.values.count).filter({ heat.inside[$0] }).max(by: { heat.values[$0] < heat.values[$1] }),
+              let entryCell = nearestFreeCell(to: entry) else { return nil }
+        let exitCell = exit.flatMap { nearestFreeCell(to: $0) } ?? entryCell
+        let hottest = heat.cellCenter(col: hotIndex % width, row: hotIndex / width)
+
+        let canReach = reachable(from: entryCell)
+        var objectiveCell: (col: Int, row: Int)?
+        var bestD = Float.greatestFiniteMagnitude
+        let pickedCell = chosen.flatMap { nearestFreeCell(to: $0) }
+        if let pickedCell { objectiveCell = pickedCell }                                          // the user's pick wins
+        for i in 0..<canReach.count where canReach[i] && pickedCell == nil {
+            let d = simd_distance(heat.cellCenter(col: i % width, row: i / width), hottest)
+            if d < bestD { bestD = d; objectiveCell = (i % width, i / width) }
+        }
+        guard let objCell = objectiveCell,
+              let inPath = findPath(from: entryCell, to: objCell),
+              let outPath = findPath(from: objCell, to: exitCell) else { return nil }
+
+        let points = (inPath + outPath.dropFirst()).map { heat.cellCenter(col: $0.col, row: $0.row) }
+        let (doseIn, lenIn) = dose(of: inPath)
+        let (doseOut, lenOut) = dose(of: outPath)
+        let rate = Double(heat.values[objCell.row * width + objCell.col])
+        let atObjective = rate * settings.timeAtObjectSeconds / 3600
+        let remaining = settings.doseLimitMicroSv - doseIn - doseOut
+        let stay = rate > 1e-9 ? max(remaining, 0) / rate * 60 : .infinity
+        return RoutePlan(points: points, objectiveIndex: inPath.count - 1,
+                         entry: heat.cellCenter(col: entryCell.col, row: entryCell.row),
+                         objective: heat.cellCenter(col: objCell.col, row: objCell.row), hottest: hottest,
+                         doseIn: doseIn, doseOut: doseOut, doseAtObjective: atObjective,
+                         walkSeconds: (lenIn + lenOut) / settings.walkingSpeed, lengthMeters: lenIn + lenOut,
+                         rateAtObjective: rate, stayLimitMinutes: stay)
+    }
+
+    /// Dose (uSv) and length (m) of walking a path, using the heat map estimate (not the pessimistic planning rate)
+    func dose(of path: [(col: Int, row: Int)]) -> (dose: Double, length: Double) {
+        var total = 0.0, length = 0.0
+        for k in 1..<max(path.count, 1) {
+            let a = path[k - 1], b = path[k]
+            let d = Double(heat.resolution) * ((a.col != b.col && a.row != b.row) ? 2.0.squareRoot() : 1)
+            let rate = 0.5 * Double(heat.values[a.row * width + a.col] + heat.values[b.row * width + b.col])
+            total += rate * d / settings.walkingSpeed / 3600
+            length += d
+        }
+        return (total, length)
+    }
+}
+
+/// A small priority queue (smallest priority first) for A*
+struct MinHeap {
+    private var items: [(priority: Double, index: Int)] = []
+
+    mutating func push(priority: Double, index: Int) {
+        items.append((priority, index))
+        var i = items.count - 1
+        while i > 0 {
+            let parent = (i - 1) / 2
+            if items[parent].priority <= items[i].priority { break }
+            items.swapAt(parent, i)
+            i = parent
+        }
+    }
+
+    mutating func pop() -> (Double, Int)? {
+        guard let top = items.first else { return nil }
+        let last = items.removeLast()
+        if !items.isEmpty {
+            items[0] = last
+            var i = 0
+            while true {
+                let l = 2 * i + 1, r = l + 1
+                var smallest = i
+                if l < items.count && items[l].priority < items[smallest].priority { smallest = l }
+                if r < items.count && items[r].priority < items[smallest].priority { smallest = r }
+                if smallest == i { break }
+                items.swapAt(smallest, i)
+                i = smallest
+            }
+        }
+        return (top.priority, top.index)
+    }
+}

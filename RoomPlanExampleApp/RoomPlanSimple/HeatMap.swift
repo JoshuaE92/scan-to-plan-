@@ -1,0 +1,145 @@
+/*
+Scan-to-Plan addition (not part of the original sample).
+
+Simulated radiation, step 3: turn the readings (a line of measurements along the walk) into an
+estimate for the WHOLE floor. Pure Foundation + simd, so it is tested on the Mac.
+
+Method (v1, docs/ARCHITECTURE.md): inverse-distance weighting on a 0.1 m grid.
+Each cell = average of all readings' dose estimates, weighted by 1 / distance^2.
+Cells outside the room's floor outline are masked out.
+For every cell we also keep its UNCERTAINTY = distance to the nearest reading. Far from any
+reading the value is a guess, and the map shows that.
+
+Grid layout follows the ROS OccupancyGrid convention: row-major, origin = lower corner of cell (0,0),
+resolution in meters. Here the two ground axes are x and z (y is up).
+*/
+
+import Foundation
+import simd
+
+struct HeatMapGrid: Codable {
+    let originX: Float            // meters, scan frame: lower-x edge of column 0
+    let originZ: Float            // meters, scan frame: lower-z edge of row 0
+    let resolution: Float         // meters per cell
+    let width: Int                // cells along x
+    let height: Int               // cells along z
+    let unit: String
+    let values: [Float]           // estimated dose rate (uSv/h), index = row * width + col
+    let uncertainty: [Float]      // distance (m) to the nearest reading
+    let inside: [Bool]            // is the cell center inside the room?
+
+    // Matches heatmap.json in docs/ARCHITECTURE.md: {"origin":[x0,z0],"resolution","width","height","unit","values","uncertainty"}
+    enum CodingKeys: String, CodingKey {
+        case origin, resolution, width, height, unit, values, uncertainty, inside
+    }
+
+    init(originX: Float, originZ: Float, resolution: Float, width: Int, height: Int,
+         unit: String, values: [Float], uncertainty: [Float], inside: [Bool]) {
+        self.originX = originX; self.originZ = originZ; self.resolution = resolution
+        self.width = width; self.height = height; self.unit = unit
+        self.values = values; self.uncertainty = uncertainty; self.inside = inside
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let origin = try c.decode([Float].self, forKey: .origin)
+        originX = origin[0]; originZ = origin[1]
+        resolution = try c.decode(Float.self, forKey: .resolution)
+        width = try c.decode(Int.self, forKey: .width)
+        height = try c.decode(Int.self, forKey: .height)
+        unit = try c.decode(String.self, forKey: .unit)
+        values = try c.decode([Float].self, forKey: .values)
+        uncertainty = try c.decode([Float].self, forKey: .uncertainty)
+        inside = try c.decode([Bool].self, forKey: .inside)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode([originX, originZ], forKey: .origin)
+        try c.encode(resolution, forKey: .resolution)
+        try c.encode(width, forKey: .width)
+        try c.encode(height, forKey: .height)
+        try c.encode(unit, forKey: .unit)
+        try c.encode(values, forKey: .values)
+        try c.encode(uncertainty, forKey: .uncertainty)
+        try c.encode(inside, forKey: .inside)
+    }
+
+    func cellCenter(col: Int, row: Int) -> SIMD2<Float> {
+        SIMD2(originX + (Float(col) + 0.5) * resolution, originZ + (Float(row) + 0.5) * resolution)
+    }
+}
+
+enum HeatMapBuilder {
+
+    /// - footprint: the room's floor outline(s) as polygons in (x, z) meters, scan frame
+    static func build(
+        readings: [Reading],
+        detector: DetectorModel,
+        footprint: [[SIMD2<Float>]],
+        resolution: Float = 0.1
+    ) -> HeatMapGrid? {
+        let corners = footprint.flatMap { $0 }
+        guard !readings.isEmpty, let first = corners.first else { return nil }
+
+        var lo = first, hi = first
+        for c in corners { lo = simd_min(lo, c); hi = simd_max(hi, c) }
+        let width = max(1, Int(((hi.x - lo.x) / resolution).rounded(.up)))
+        let height = max(1, Int(((hi.y - lo.y) / resolution).rounded(.up)))
+
+        let doses = readings.map { Float(max(detector.doseRateEstimate(counts: $0.counts), 0)) }   // noise can dip below 0
+        let rx = readings.map { $0.position.x }
+        let rz = readings.map { $0.position.z }
+
+        var values = [Float](repeating: 0, count: width * height)
+        var uncertainty = [Float](repeating: 0, count: width * height)
+        var inside = [Bool](repeating: false, count: width * height)
+
+        for row in 0..<height {
+            for col in 0..<width {
+                let center = SIMD2(lo.x + (Float(col) + 0.5) * resolution, lo.y + (Float(row) + 0.5) * resolution)
+                guard footprint.contains(where: { pointInPolygon(center, $0) }) else { continue }
+
+                var weightSum: Float = 0, weighted: Float = 0, nearest2 = Float.greatestFiniteMagnitude
+                for i in 0..<readings.count {
+                    let dx = center.x - rx[i], dz = center.y - rz[i]
+                    let d2 = dx * dx + dz * dz
+                    nearest2 = min(nearest2, d2)
+                    let w = 1 / (d2 + 0.0025)          // + (5 cm)^2 so a reading right on a cell center can't divide by zero
+                    weightSum += w
+                    weighted += w * doses[i]
+                }
+                let index = row * width + col
+                values[index] = weighted / weightSum
+                uncertainty[index] = nearest2.squareRoot()
+                inside[index] = true
+            }
+        }
+        return HeatMapGrid(originX: lo.x, originZ: lo.y, resolution: resolution, width: width, height: height,
+                           unit: "uSv/h", values: values, uncertainty: uncertainty, inside: inside)
+    }
+
+    /// Ray casting: is the point inside the polygon? (works for concave outlines like a house)
+    static func pointInPolygon(_ p: SIMD2<Float>, _ polygon: [SIMD2<Float>]) -> Bool {
+        guard polygon.count >= 3 else { return false }
+        var isInside = false
+        var j = polygon.count - 1
+        for i in 0..<polygon.count {
+            let a = polygon[i], b = polygon[j]
+            if (a.y > p.y) != (b.y > p.y), p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+                isInside.toggle()
+            }
+            j = i
+        }
+        return isInside
+    }
+
+    /// A RoomPlan floor gives its outline corners in the floor's own 2D frame; the transform puts them into the scan frame.
+    /// Returns the outline as (x, z) points.
+    static func footprint(corners: [SIMD3<Float>], transform: simd_float4x4) -> [SIMD2<Float>] {
+        corners.map { c in
+            let world = transform * SIMD4<Float>(c.x, c.y, c.z, 1)
+            return SIMD2(world.x, world.z)
+        }
+    }
+}

@@ -1,0 +1,501 @@
+/*
+Scan-to-Plan addition (not part of the original sample).
+
+Workspace, steps 3-5: show a saved scan as boxes in AR.
+  - tap a floor or table to place it (starts at 1:10 scale so a house fits on a table)
+  - pinch to scale, twist with two fingers to rotate, drag to move
+  - walk around it
+Works on phones without LiDAR (plain ARKit plane detection).
+*/
+
+import UIKit
+import RealityKit
+import ARKit
+import RoomPlan
+
+final class WorkspaceARViewController: UIViewController {
+
+    private let scan: ScanFolder
+    private let room: CapturedRoom
+    private let arView = ARView(frame: .zero)
+    private let hintLabel = UILabel()
+    private let simulatedLabel = UILabel()
+    private let legendBox = UIView()
+    private let keyButton = UIButton(type: .system)
+    private var hasLegend = false
+    private var legendOpen = false
+    private var placedAnchor: AnchorEntity?
+    private let routeButton = UIButton(type: .system)
+    private let routeLabel = UILabel()
+    private var survey: SurveyData?
+    private var roomContent: Entity?
+    private var routeAnimation: RouteLayer.Animation?
+    private let startButton = UIButton(type: .system)
+    private let objectiveButton = UIButton(type: .system)
+    private enum PickMode { case none, start, objective }
+    private var pickMode = PickMode.none
+    private var chosenEntry: SIMD2<Float>?          // (x, z) in the scan frame; nil = where the survey started
+    private var chosenObjective: SIMD2<Float>?      // nil = free floor nearest the hottest spot
+    private let layerStack = UIStackView()
+    /// The layer toggles. Defaults keep the view clean: the raw dots and the walk trail start OFF.
+    private var layerOn: [String: Bool] = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Route": true]
+    private let layerNames = ["Room", "Heat map", "Readings", "Walk path", "Route"]
+    private static let surveyLayerNames: [String: String] = ["Heat map": "HeatMapLayer", "Readings": "ReadingsLayer",
+                                                              "Walk path": "SurveyTrail", "Route": "RouteLayer"]
+
+    init(scan: ScanFolder, room: CapturedRoom) {
+        self.scan = scan
+        self.room = room
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    // MARK: - Lifecycle
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = scan.name
+        view.backgroundColor = .black
+
+        // Turn off the fancy rendering effects. The big scan crashed the GPU with
+        // "meshShadowCalculateMip: missing Threadgroup Memory binding" (a RealityKit shadow shader),
+        // and a planning view doesn't need shadows, blur or environment lighting anyway.
+        arView.renderOptions.insert(.disableGroundingShadows)
+        arView.renderOptions.insert(.disableMotionBlur)
+        arView.renderOptions.insert(.disableDepthOfField)
+        arView.renderOptions.insert(.disableAREnvironmentLighting)
+
+        arView.frame = view.bounds
+        arView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(arView)
+
+        let coaching = ARCoachingOverlayView()
+        coaching.session = arView.session
+        coaching.goal = .horizontalPlane
+        coaching.activatesAutomatically = true
+        coaching.frame = view.bounds
+        coaching.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(coaching)
+
+        setupHint()
+        setupSimulatedLabel()
+        setupLegendBox()
+        setupRouteUI()
+        setupLayerToggles()
+        updateHint(placed: false)
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Re-place", style: .plain, target: self, action: #selector(replaceTapped))
+
+        arView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap(_:))))
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        let configuration = ARWorldTrackingConfiguration()
+        configuration.planeDetection = [.horizontal]
+        arView.session.run(configuration)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        arView.session.pause()
+    }
+
+    // MARK: - Placing
+
+    @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
+        guard placedAnchor == nil else {            // after placing, touches are scale/rotate/move gestures...
+            if pickMode != .none { pickFloorPoint(at: gesture.location(in: arView)) }     // ...unless picking a start/objective
+            return
+        }
+
+        let point = gesture.location(in: arView)
+        guard let hit = arView.raycast(from: point, allowing: .estimatedPlane, alignment: .horizontal).first else {
+            hintLabel.text = "  No surface found there. Move the phone slowly over the floor or a table, then tap.  "
+            return
+        }
+
+        let root = makeRoot()
+        let anchor = AnchorEntity(raycastResult: hit)
+        anchor.addChild(root)
+        arView.scene.addAnchor(anchor)
+        arView.installGestures([.translation, .rotation, .scale], for: root)
+
+        placedAnchor = anchor
+        simulatedLabel.isHidden = false
+        keyButton.isHidden = !hasLegend
+        legendBox.isHidden = !(hasLegend && legendOpen)
+        routeButton.isHidden = survey == nil
+        startButton.isHidden = survey == nil
+        objectiveButton.isHidden = survey == nil
+        layerStack.isHidden = false
+        applyLayers()
+        updateHint(placed: true)
+    }
+
+    private func makeRoot() -> ModelEntity {
+        let content = RoomModelBuilder.build(from: room)
+
+        // Simulated survey readings as colored dots. They go inside "RoomContent" (the entity that holds the
+        // walls) so they share the exact same frame as the room.
+        if let survey = SurveyLayer.loadOrCreate(scan: scan, room: room),
+           let roomContent = content.findEntity(named: "RoomContent") {
+            if let heat = HeatMapProvider.layer(scan: scan, room: room, survey: survey) { roomContent.addChild(heat) }
+            if let trail = SurveyLayer.makeTrail(survey.readings) { roomContent.addChild(trail) }
+            roomContent.addChild(SurveyLayer.makeDots(survey))
+            fillLegend(SurveyLayer.legend(for: survey))
+            self.survey = survey
+            self.roomContent = roomContent
+            self.routeAnimation = nil
+            simulatedLabel.text = "  SIMULATED radiation readings (\(survey.readings.count))  "
+        } else {
+            simulatedLabel.text = "  No scan_path.csv in this scan: no simulated survey  "
+            hasLegend = false
+        }
+
+        let root = ModelEntity()
+        root.name = "WorkspaceRoot"
+        root.addChild(content)
+        root.scale = SIMD3<Float>(repeating: 0.1)   // 1:10, a ~10 m house becomes ~1 m wide
+
+        // Gestures need a collision shape to know what was touched: use the room's bounding box
+        let bounds = content.visualBounds(relativeTo: root)
+        let shape = ShapeResource.generateBox(size: bounds.extents).offsetBy(translation: bounds.center)
+        root.collision = CollisionComponent(shapes: [shape])
+        return root
+    }
+
+    @objc private func replaceTapped() {
+        if let anchor = placedAnchor {
+            arView.scene.removeAnchor(anchor)
+            placedAnchor = nil
+        }
+        simulatedLabel.isHidden = true
+        keyButton.isHidden = true
+        legendBox.isHidden = true
+        routeAnimation?.stop()
+        routeAnimation = nil
+        routeButton.isHidden = true
+        startButton.isHidden = true
+        objectiveButton.isHidden = true
+        pickMode = .none
+        chosenEntry = nil
+        chosenObjective = nil
+        routeLabel.isHidden = true
+        layerStack.isHidden = true
+        updateHint(placed: false)
+    }
+
+    // MARK: - Labels
+
+    private func setupSimulatedLabel() {
+        simulatedLabel.textColor = .white
+        simulatedLabel.backgroundColor = UIColor.systemRed.withAlphaComponent(0.85)
+        simulatedLabel.font = .preferredFont(forTextStyle: .footnote).withWeight(.bold)
+        simulatedLabel.layer.cornerRadius = 8
+        simulatedLabel.clipsToBounds = true
+        simulatedLabel.isHidden = true
+        simulatedLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(simulatedLabel)
+        NSLayoutConstraint.activate([
+            simulatedLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            simulatedLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+        ])
+    }
+
+    // MARK: - Legend
+
+    /// The key is a tab: a small "Key" button that opens and closes the legend (closed by default)
+    private func setupLegendBox() {
+        var config = UIButton.Configuration.filled()
+        config.title = "Key  ▸"
+        config.baseBackgroundColor = UIColor.black.withAlphaComponent(0.65)
+        config.baseForegroundColor = .white
+        config.cornerStyle = .capsule
+        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
+        keyButton.configuration = config
+        keyButton.isHidden = true
+        keyButton.addTarget(self, action: #selector(keyTapped), for: .touchUpInside)
+        keyButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(keyButton)
+
+        legendBox.backgroundColor = UIColor.black.withAlphaComponent(0.65)
+        legendBox.layer.cornerRadius = 10
+        legendBox.isHidden = true
+        legendBox.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(legendBox)
+
+        NSLayoutConstraint.activate([
+            keyButton.topAnchor.constraint(equalTo: simulatedLabel.bottomAnchor, constant: 8),
+            keyButton.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            legendBox.topAnchor.constraint(equalTo: keyButton.bottomAnchor, constant: 6),
+            legendBox.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+        ])
+    }
+
+    @objc private func keyTapped() {
+        legendOpen.toggle()
+        legendBox.isHidden = !legendOpen
+        keyButton.configuration?.title = legendOpen ? "Key  ▾" : "Key  ▸"
+    }
+
+    private func fillLegend(_ legend: SurveyLayer.Legend) {
+        legendBox.subviews.forEach { $0.removeFromSuperview() }
+
+        func label(_ text: String, bold: Bool = false, color: UIColor = .white) -> UILabel {
+            let l = UILabel()
+            l.text = text
+            l.textColor = color
+            l.numberOfLines = 0
+            l.font = bold ? UIFont.systemFont(ofSize: 12, weight: .bold) : UIFont.systemFont(ofSize: 11)
+            return l
+        }
+        func row(color: UIColor, text: String, round: Bool = false, line: Bool = false) -> UIStackView {
+            let swatch = UIView()
+            swatch.backgroundColor = color
+            swatch.layer.cornerRadius = round ? 6 : 2
+            swatch.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                swatch.widthAnchor.constraint(equalToConstant: line ? 22 : 12),
+                swatch.heightAnchor.constraint(equalToConstant: line ? 4 : 12),
+            ])
+            let holder = UIView()                      // keeps swatches in a fixed-width column
+            holder.translatesAutoresizingMaskIntoConstraints = false
+            holder.addSubview(swatch)
+            swatch.centerYAnchor.constraint(equalTo: holder.centerYAnchor).isActive = true
+            swatch.leadingAnchor.constraint(equalTo: holder.leadingAnchor).isActive = true
+            holder.widthAnchor.constraint(equalToConstant: 26).isActive = true
+            holder.heightAnchor.constraint(equalToConstant: 14).isActive = true
+            let stack = UIStackView(arrangedSubviews: [holder, label(text)])
+            stack.spacing = 6
+            stack.alignment = .center
+            return stack
+        }
+
+        var rows: [UIView] = [label("Radiation, SIMULATED", bold: true),
+                              label("dose rate estimated from counts", color: UIColor.white.withAlphaComponent(0.7))]
+        rows += legend.rows.map { row(color: $0.color, text: $0.text) }
+        let peakText = String(format: legend.peakDoseRate >= 10 ? "%.0f" : (legend.peakDoseRate >= 1 ? "%.1f" : "%.2f"), legend.peakDoseRate)
+        rows.append(label("Colors are relative to this survey's hottest reading (\(peakText) µSv/h). Green does not mean safe.",
+                          color: UIColor.white.withAlphaComponent(0.7)))
+        rows.append(label("Floor color is an estimate between the readings. Faded floor = far from any reading, less certain.",
+                          color: UIColor.white.withAlphaComponent(0.7)))
+        rows.append(label("Walk path", bold: true))
+        rows.append(row(color: SurveyLayer.trailColor, text: "path the phone walked", line: true))
+        rows.append(row(color: SurveyLayer.startColor, text: "survey start", round: true))
+        rows.append(row(color: SurveyLayer.endColor, text: "survey end", round: true))
+        rows.append(label("Suggested route (tap Suggest route)", bold: true))
+        rows.append(row(color: RouteLayer.routeColor, text: "route in and out, least dose", line: true))
+        rows.append(row(color: RouteLayer.pulseColor, text: "pulses where it crosses the hottest zone", round: true))
+        rows.append(row(color: RouteLayer.routeColor, text: "objective: free floor nearest the hottest spot", round: true))
+        rows.append(label("Walls are assumed 10 cm concrete (RoomPlan walls have no thickness), so heat is blocked by walls. Doors are open gaps.",
+                          color: UIColor.white.withAlphaComponent(0.7)))
+
+        let stack = UIStackView(arrangedSubviews: rows)
+        stack.axis = .vertical
+        stack.spacing = 4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        legendBox.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: legendBox.topAnchor, constant: 8),
+            stack.bottomAnchor.constraint(equalTo: legendBox.bottomAnchor, constant: -8),
+            stack.leadingAnchor.constraint(equalTo: legendBox.leadingAnchor, constant: 10),
+            stack.trailingAnchor.constraint(equalTo: legendBox.trailingAnchor, constant: -10),
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 190),
+        ])
+        hasLegend = true
+    }
+
+    // MARK: - Layer toggles
+
+    private func setupLayerToggles() {
+        layerStack.axis = .vertical
+        layerStack.spacing = 6
+        layerStack.alignment = .trailing
+        layerStack.isHidden = true
+        layerStack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(layerStack)
+        for name in layerNames {
+            let button = UIButton(type: .system)
+            button.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                self.layerOn[name] = !(self.layerOn[name] ?? true)
+                self.applyLayers()
+            }, for: .touchUpInside)
+            layerStack.addArrangedSubview(button)
+        }
+        NSLayoutConstraint.activate([
+            layerStack.topAnchor.constraint(equalTo: simulatedLabel.bottomAnchor, constant: 8),
+            layerStack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+        ])
+        applyLayers()
+    }
+
+    /// Shows/hides each layer to match the toggles and restyles the buttons (filled = on)
+    private func applyLayers() {
+        for (name, view) in zip(layerNames, layerStack.arrangedSubviews) {
+            guard let button = view as? UIButton else { continue }
+            let on = layerOn[name] ?? true
+            var config = on ? UIButton.Configuration.filled() : UIButton.Configuration.tinted()
+            config.title = name
+            config.baseBackgroundColor = on ? UIColor.black.withAlphaComponent(0.7) : UIColor.black.withAlphaComponent(0.5)
+            config.baseForegroundColor = on ? .white : UIColor.white.withAlphaComponent(0.5)
+            config.cornerStyle = .capsule
+            config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10)
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .systemFont(ofSize: 12, weight: .semibold); return a }
+            button.configuration = config
+        }
+        guard let content = roomContent else { return }
+        let layerEntityNames = Set(Self.surveyLayerNames.values)
+        for child in content.children {
+            if layerEntityNames.contains(child.name) { continue }
+            child.isEnabled = layerOn["Room"] ?? true          // everything else in the room content is the scan's boxes
+        }
+        for (toggle, entityName) in Self.surveyLayerNames {
+            content.findEntity(named: entityName)?.isEnabled = layerOn[toggle] ?? true
+        }
+    }
+
+    // MARK: - Suggest route
+
+    private func setupRouteUI() {
+        var config = UIButton.Configuration.filled()
+        config.title = "Suggest route"
+        config.baseBackgroundColor = RouteLayer.routeColor
+        config.baseForegroundColor = .white
+        config.cornerStyle = .capsule
+        routeButton.configuration = config
+        routeButton.isHidden = true
+        routeButton.addTarget(self, action: #selector(suggestRouteTapped), for: .touchUpInside)
+        routeButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(routeButton)
+
+        for (button, title, action) in [(startButton, "Set start", #selector(setStartTapped)), (objectiveButton, "Set objective", #selector(setObjectiveTapped))] {
+            var c = UIButton.Configuration.tinted()
+            c.title = title
+            c.baseBackgroundColor = RouteLayer.routeColor
+            c.baseForegroundColor = .white
+            c.cornerStyle = .capsule
+            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .systemFont(ofSize: 13, weight: .semibold); return a }
+            button.configuration = c
+            button.isHidden = true
+            button.addTarget(self, action: action, for: .touchUpInside)
+            button.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(button)
+        }
+        NSLayoutConstraint.activate([
+            startButton.trailingAnchor.constraint(equalTo: routeButton.leadingAnchor, constant: -8),
+            startButton.centerYAnchor.constraint(equalTo: routeButton.centerYAnchor),
+            objectiveButton.leadingAnchor.constraint(equalTo: routeButton.trailingAnchor, constant: 8),
+            objectiveButton.centerYAnchor.constraint(equalTo: routeButton.centerYAnchor),
+        ])
+
+        routeLabel.numberOfLines = 0
+        routeLabel.textAlignment = .center
+        routeLabel.textColor = .white
+        routeLabel.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
+        routeLabel.backgroundColor = UIColor.black.withAlphaComponent(0.7)
+        routeLabel.layer.cornerRadius = 10
+        routeLabel.clipsToBounds = true
+        routeLabel.isHidden = true
+        routeLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(routeLabel)
+
+        NSLayoutConstraint.activate([
+            routeButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            routeButton.bottomAnchor.constraint(equalTo: hintLabel.topAnchor, constant: -10),
+            routeLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            routeLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+            routeLabel.bottomAnchor.constraint(equalTo: routeButton.topAnchor, constant: -8),
+        ])
+    }
+
+    @objc private func setStartTapped() { beginPick(.start) }
+    @objc private func setObjectiveTapped() { beginPick(.objective) }
+
+    private func beginPick(_ mode: PickMode) {
+        pickMode = (pickMode == mode) ? .none : mode        // tapping the button again cancels
+        startButton.configuration?.baseBackgroundColor = pickMode == .start ? .systemOrange : RouteLayer.routeColor
+        objectiveButton.configuration?.baseBackgroundColor = pickMode == .objective ? .systemOrange : RouteLayer.routeColor
+        hintLabel.text = pickMode == .none ? "  Pinch to scale, twist with two fingers to rotate, drag to move. Walk around it.  "
+            : "  Tap the floor of the model to set the \(pickMode == .start ? "start" : "objective").  "
+    }
+
+    /// Turns a screen tap into a spot on the model's floor: a ray from the camera through the tap, cut with
+    /// the floor level of the model (not the real table), then converted into the scan's own coordinates.
+    private func pickFloorPoint(at screenPoint: CGPoint) {
+        guard let roomContent, let ray = arView.ray(through: screenPoint) else { return }
+        let floorWorld = roomContent.convert(position: SIMD3(0, RoomModelBuilder.floorY(of: room), 0), to: nil)
+        guard abs(ray.direction.y) > 1e-4 else { return }
+        let t = (floorWorld.y - ray.origin.y) / ray.direction.y
+        guard t > 0 else { return }
+        let local = roomContent.convert(position: ray.origin + ray.direction * t, from: nil)
+        let spot = SIMD2(local.x, local.z)
+        if pickMode == .start { chosenEntry = spot } else { chosenObjective = spot }
+        pickMode = .none
+        startButton.configuration?.baseBackgroundColor = RouteLayer.routeColor
+        objectiveButton.configuration?.baseBackgroundColor = RouteLayer.routeColor
+        hintLabel.text = "  Pinch to scale, twist with two fingers to rotate, drag to move. Walk around it.  "
+        suggestRouteTapped()                                 // re-plan and redraw with the new point
+    }
+
+    /// Plans (the router, Router.swift) and draws the route. Tapping again replays it.
+    @objc private func suggestRouteTapped() {
+        guard let survey, let roomContent else { return }
+        routeAnimation?.stop()
+        routeAnimation?.root.removeFromParent()
+        routeLabel.isHidden = true
+
+        guard let (plan, grid) = RouteLayer.plan(scan: scan, survey: survey, entry: chosenEntry, objective: chosenObjective) else {
+            routeLabel.text = "  No route found (the hottest spot can't be reached from the survey start).  "
+            routeLabel.isHidden = false
+            return
+        }
+        let animation = RouteLayer.Animation(plan: plan, grid: grid.heat, floorY: RoomModelBuilder.floorY(of: room))
+        let text = RouteLayer.summary(plan, settings: grid.settings)
+        animation.onFinish = { [weak self] in
+            self?.routeLabel.text = "  " + text.replacingOccurrences(of: "\n", with: "\n  ") + "  "
+            self?.routeLabel.isHidden = false
+            self?.routeButton.configuration?.title = "Replay route"
+            self?.routeButton.isEnabled = true
+        }
+        routeButton.isEnabled = false          // not while it is drawing
+        roomContent.addChild(animation.root)
+        animation.root.isEnabled = layerOn["Route"] ?? true
+        routeAnimation = animation
+        animation.play()
+    }
+
+    // MARK: - Hint label
+
+    private func setupHint() {
+        hintLabel.numberOfLines = 0
+        hintLabel.textAlignment = .center
+        hintLabel.textColor = .white
+        hintLabel.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+        hintLabel.font = .preferredFont(forTextStyle: .callout)
+        hintLabel.layer.cornerRadius = 10
+        hintLabel.clipsToBounds = true
+        hintLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(hintLabel)
+        NSLayoutConstraint.activate([
+            hintLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            hintLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            hintLabel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
+        ])
+    }
+
+    private func updateHint(placed: Bool) {
+        hintLabel.text = placed
+            ? "  Pinch to scale, twist with two fingers to rotate, drag to move. Walk around it.  "
+            : "  Move the phone slowly to find a floor or table, then tap to place the model.  "
+    }
+}
+
+private extension UIFont {
+    func withWeight(_ weight: UIFont.Weight) -> UIFont {
+        UIFont.systemFont(ofSize: pointSize, weight: weight)
+    }
+}
