@@ -291,5 +291,31 @@ check("cooler objective = less dose at the objective", pick.rateAtObjective < pl
 let pickEntry = mg.planMission(entry: SIMD2(4.5, 0.5), objective: SIMD2(1.0, 4.0))!
 check("chosen entry: route starts and ends there", simd_distance(pickEntry.points.first!, SIMD2(4.5, 0.5)) < 0.1 && simd_distance(pickEntry.points.last!, pickEntry.points.first!) < 1e-4)
 
+// ---- Tags and ray math ----
+let tagA = TagStore.newTag(at: SIMD3(1, 0.5, -2), anchorObjectId: "OBJ-1")
+var tagB = TagStore.newTag(at: SIMD3(0, 0, 0), anchorObjectId: nil)
+tagB.label = "Drum"; tagB.note = "likely source"
+let ttmp = FileManager.default.temporaryDirectory.appendingPathComponent("tags-\(UUID().uuidString).json")
+try TagStore.save([tagA, tagB], to: ttmp)
+let ttext = try String(contentsOf: ttmp, encoding: .utf8)
+check("tags.json round-trips (fields, floor tag has no anchor)", TagStore.load(from: ttmp) == [tagA, tagB])
+check("tags.json uses the documented keys (pos, anchorObjectId, source)", ttext.contains("\"pos\"") && ttext.contains("\"anchorObjectId\"") && ttext.contains("\"source\" : \"human\""))
+check("missing tags.json = no tags", TagStore.load(from: URL(fileURLWithPath: "/nonexistent/tags.json")).isEmpty)
+try? FileManager.default.removeItem(at: ttmp)
+
+// A 2 x 1 x 1 m box centered at (5, 0.5, 0), turned 90 degrees about y (so its 2 m width points along z)
+let turned = simd_float4x4(columns: (SIMD4(0, 0, -1, 0), SIMD4(0, 1, 0, 0), SIMD4(1, 0, 0, 0), SIMD4(5, 0.5, 0, 1)))
+let size3 = SIMD3<Float>(2, 1, 1)
+let hitFront = RayMath.hitBox(origin: SIMD3(0, 0.5, 0), direction: SIMD3(1, 0, 0), boxToWorld: turned, size: size3)
+check("ray along +x hits the box's near face at 4.5 m (its depth faces x)", hitFront != nil && abs(hitFront! - 4.5) < 1e-4, "\(String(describing: hitFront))")
+check("ray 1.2 m off to the side misses (box is 2 m wide along z, so 1.0 each way)", RayMath.hitBox(origin: SIMD3(0, 0.5, 1.2), direction: SIMD3(1, 0, 0), boxToWorld: turned, size: size3) == nil)
+check("ray 0.9 m to the side still hits (inside the 2 m width)", RayMath.hitBox(origin: SIMD3(0, 0.5, 0.9), direction: SIMD3(1, 0, 0), boxToWorld: turned, size: size3) != nil)
+check("ray pointing away misses", RayMath.hitBox(origin: SIMD3(0, 0.5, 0), direction: SIMD3(-1, 0, 0), boxToWorld: turned, size: size3) == nil)
+let hitTop = RayMath.hitBox(origin: SIMD3(5, 3, 0), direction: SIMD3(0, -1, 0), boxToWorld: turned, size: size3)
+check("ray from above hits the top at height 1.0 (distance 2.0)", hitTop != nil && abs(hitTop! - 2.0) < 1e-4, "\(String(describing: hitTop))")
+check("pin tap: ray passing 0.1 m from a pin hits, 0.5 m misses",
+      RayMath.hitSphere(origin: .zero, direction: SIMD3(1, 0, 0), center: SIMD3(3, 0.1, 0), radius: 0.3) != nil
+      && RayMath.hitSphere(origin: .zero, direction: SIMD3(1, 0, 0), center: SIMD3(3, 0.5, 0), radius: 0.3) == nil)
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

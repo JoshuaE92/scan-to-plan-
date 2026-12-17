@@ -36,12 +36,15 @@ final class WorkspaceARViewController: UIViewController {
     private var pickMode = PickMode.none
     private var chosenEntry: SIMD2<Float>?          // (x, z) in the scan frame; nil = where the survey started
     private var chosenObjective: SIMD2<Float>?      // nil = free floor nearest the hottest spot
+    private let tagButton = UIButton(type: .system)
+    private var tags: [Tag] = []
+    private var addTagMode = false
     private let layerStack = UIStackView()
     /// The layer toggles. Defaults keep the view clean: the raw dots and the walk trail start OFF.
-    private var layerOn: [String: Bool] = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Route": true]
-    private let layerNames = ["Room", "Heat map", "Readings", "Walk path", "Route"]
+    private var layerOn: [String: Bool] = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Route": true, "Tags": true]
+    private let layerNames = ["Room", "Heat map", "Readings", "Walk path", "Route", "Tags"]
     private static let surveyLayerNames: [String: String] = ["Heat map": "HeatMapLayer", "Readings": "ReadingsLayer",
-                                                              "Walk path": "SurveyTrail", "Route": "RouteLayer"]
+                                                              "Walk path": "SurveyTrail", "Route": "RouteLayer", "Tags": TagLayer.layerName]
 
     init(scan: ScanFolder, room: CapturedRoom) {
         self.scan = scan
@@ -107,7 +110,10 @@ final class WorkspaceARViewController: UIViewController {
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
         guard placedAnchor == nil else {            // after placing, touches are scale/rotate/move gestures...
-            if pickMode != .none { pickFloorPoint(at: gesture.location(in: arView)) }     // ...unless picking a start/objective
+            let point = gesture.location(in: arView)
+            if pickMode != .none { pickFloorPoint(at: point) }                            // ...unless picking a start/objective
+            else if addTagMode { addTag(at: point) }                                      // ...or adding a tag
+            else { editTagIfTapped(at: point) }                                           // ...or tapping an existing pin
             return
         }
 
@@ -131,6 +137,7 @@ final class WorkspaceARViewController: UIViewController {
         startButton.isHidden = survey == nil
         objectiveButton.isHidden = survey == nil
         layerStack.isHidden = false
+        tagButton.isHidden = false
         applyLayers()
         updateHint(placed: true)
     }
@@ -149,6 +156,8 @@ final class WorkspaceARViewController: UIViewController {
             self.survey = survey
             self.roomContent = roomContent
             self.routeAnimation = nil
+            self.tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
+            rebuildTagLayer()
             simulatedLabel.text = "  SIMULATED radiation readings (\(survey.readings.count))  "
         } else {
             simulatedLabel.text = "  No scan_path.csv in this scan: no simulated survey  "
@@ -185,6 +194,8 @@ final class WorkspaceARViewController: UIViewController {
         chosenObjective = nil
         routeLabel.isHidden = true
         layerStack.isHidden = true
+        tagButton.isHidden = true
+        addTagMode = false
         updateHint(placed: false)
     }
 
@@ -330,6 +341,20 @@ final class WorkspaceARViewController: UIViewController {
             layerStack.topAnchor.constraint(equalTo: simulatedLabel.bottomAnchor, constant: 8),
             layerStack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
         ])
+        var tagConfig = UIButton.Configuration.filled()
+        tagConfig.title = "＋ Tag"
+        tagConfig.baseBackgroundColor = TagLayer.pinColor
+        tagConfig.baseForegroundColor = .white
+        tagConfig.cornerStyle = .capsule
+        tagButton.configuration = tagConfig
+        tagButton.isHidden = true
+        tagButton.addTarget(self, action: #selector(addTagTapped), for: .touchUpInside)
+        tagButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(tagButton)
+        NSLayoutConstraint.activate([
+            tagButton.topAnchor.constraint(equalTo: layerStack.bottomAnchor, constant: 10),
+            tagButton.trailingAnchor.constraint(equalTo: layerStack.trailingAnchor),
+        ])
         applyLayers()
     }
 
@@ -356,6 +381,98 @@ final class WorkspaceARViewController: UIViewController {
         for (toggle, entityName) in Self.surveyLayerNames {
             content.findEntity(named: entityName)?.isEnabled = layerOn[toggle] ?? true
         }
+    }
+
+    // MARK: - Tags
+
+    @objc private func addTagTapped() {
+        addTagMode.toggle()
+        pickMode = .none
+        tagButton.configuration?.baseBackgroundColor = addTagMode ? .systemGreen : TagLayer.pinColor
+        tagButton.configuration?.title = addTagMode ? "Tap the model…" : "＋ Tag"
+        hintLabel.text = addTagMode ? "  Tap an object (or the floor) to drop a pin.  "
+                                    : "  Pinch to scale, twist with two fingers to rotate, drag to move. Walk around it.  "
+    }
+
+    /// A ray from the camera through the screen point, in the room's own coordinates (meters, scan frame)
+    private func roomRay(at screenPoint: CGPoint) -> (origin: SIMD3<Float>, direction: SIMD3<Float>)? {
+        guard let roomContent, let ray = arView.ray(through: screenPoint) else { return nil }
+        let o = roomContent.convert(position: ray.origin, from: nil)
+        let d = roomContent.convert(direction: ray.direction, from: nil)
+        return (o, d)
+    }
+
+    /// Tap on an object: the pin goes on the surface the ray hits first. Missed every object: it goes on the floor.
+    private func addTag(at screenPoint: CGPoint) {
+        guard let (o, d) = roomRay(at: screenPoint) else { return }
+        var best: (t: Float, objectId: String)?
+        for object in room.objects {
+            if let t = RayMath.hitBox(origin: o, direction: d, boxToWorld: object.transform, size: object.dimensions), t < (best?.t ?? .infinity) {
+                best = (t, object.identifier.uuidString)
+            }
+        }
+        var position: SIMD3<Float>
+        var anchor: String?
+        if let best {
+            position = o + d * best.t
+            anchor = best.objectId
+        } else {
+            let floorY = RoomModelBuilder.floorY(of: room)
+            guard abs(d.y) > 1e-6, (floorY - o.y) / d.y > 0 else { return }
+            position = o + d * ((floorY - o.y) / d.y)
+        }
+        let tag = TagStore.newTag(at: position, anchorObjectId: anchor)
+        tags.append(tag)
+        saveTags()
+        addTagTapped()                                        // leave add mode (one pin per tap on the button)
+        edit(tag, isNew: true)
+    }
+
+    private func editTagIfTapped(at screenPoint: CGPoint) {
+        guard let (o, d) = roomRay(at: screenPoint) else { return }
+        let hit = tags.compactMap { tag -> (Float, Tag)? in
+            // the ball sits 0.45 m above the tag's point; accept taps near the whole pin
+            let center = tag.position + SIMD3(0, 0.35, 0)
+            return RayMath.hitSphere(origin: o, direction: d, center: center, radius: 0.4).map { ($0, tag) }
+        }.min { $0.0 < $1.0 }
+        if let (_, tag) = hit { edit(tag, isNew: false) }
+    }
+
+    private func edit(_ tag: Tag, isNew: Bool) {
+        let alert = UIAlertController(title: isNew ? "New tag" : "Edit tag", message: nil, preferredStyle: .alert)
+        alert.addTextField { $0.text = tag.label; $0.placeholder = "Label (e.g. Drum, Door 2)"; $0.autocapitalizationType = .sentences }
+        alert.addTextField { $0.text = tag.note; $0.placeholder = "Notes"; $0.autocapitalizationType = .sentences }
+        alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak alert] _ in
+            guard let self, let fields = alert?.textFields, let i = self.tags.firstIndex(where: { $0.id == tag.id }) else { return }
+            self.tags[i].label = fields[0].text ?? ""
+            self.tags[i].note = fields[1].text ?? ""
+            self.tags[i].updatedAt = ISO8601DateFormatter().string(from: Date())
+            self.saveTags()
+        })
+        if !isNew {
+            alert.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
+                self?.tags.removeAll { $0.id == tag.id }
+                self?.saveTags()
+            })
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
+            if isNew { self?.tags.removeAll { $0.id == tag.id }; self?.saveTags() }       // cancelling a new tag throws it away
+        })
+        present(alert, animated: true)
+    }
+
+    private func saveTags() {
+        do { try TagStore.save(tags, to: scan.url.appendingPathComponent("tags.json")) }
+        catch { print("⚠️ Could not save tags.json: \(error)") }
+        rebuildTagLayer()
+    }
+
+    private func rebuildTagLayer() {
+        guard let roomContent else { return }
+        roomContent.findEntity(named: TagLayer.layerName)?.removeFromParent()
+        let layer = TagLayer.make(tags)
+        layer.isEnabled = layerOn["Tags"] ?? true
+        roomContent.addChild(layer)
     }
 
     // MARK: - Suggest route

@@ -1,0 +1,82 @@
+/*
+Scan-to-Plan addition (not part of the original sample).
+
+Manual tags: a pin you place on an object (or on the floor), with a label and notes.
+Saved next to the scan as tags.json (format in docs/ARCHITECTURE.md), so tags survive an app restart.
+The same fields will hold AI suggestions later ("source": "ai", "status": "pending"); for now everything is human.
+Pure Foundation + simd, so the math and the file format are tested on the Mac.
+*/
+
+import Foundation
+import simd
+
+struct Tag: Codable, Equatable {
+    var id: String
+    var label: String
+    var note: String
+    var position: SIMD3<Float>          // meters, scan frame (on the object's surface, or the floor)
+    var anchorObjectId: String?         // RoomPlan object it sits on; nil = floor/wall
+    var source: String                  // "human" now, "ai" later
+    var status: String                  // "pending" | "kept" | "edited"
+    var author: String
+    var updatedAt: String               // ISO-8601
+
+    // Matches tags.json in docs/ARCHITECTURE.md: "pos" is [x,y,z]
+    enum CodingKeys: String, CodingKey {
+        case id, label, note, source, status, author, updatedAt
+        case position = "pos"
+        case anchorObjectId
+    }
+}
+
+enum TagStore {
+    static func load(from url: URL) -> [Tag] {
+        (try? JSONDecoder().decode([Tag].self, from: Data(contentsOf: url))) ?? []
+    }
+
+    static func save(_ tags: [Tag], to url: URL) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(tags).write(to: url, options: .atomic)
+    }
+
+    static func newTag(at position: SIMD3<Float>, anchorObjectId: String?, now: Date = Date()) -> Tag {
+        Tag(id: "t" + UUID().uuidString.prefix(8).lowercased(), label: "New tag", note: "", position: position,
+            anchorObjectId: anchorObjectId, source: "human", status: "kept", author: "me",
+            updatedAt: ISO8601DateFormatter().string(from: now))
+    }
+}
+
+enum RayMath {
+
+    /// Where a ray first hits a box (distance along the ray), or nil.
+    /// `boxToWorld` is the box's transform (RoomPlan gives each object one); `size` is its full width/height/depth.
+    /// Trick: move the ray into the box's own frame, where the box is a plain axis-aligned block centered at 0.
+    static func hitBox(origin: SIMD3<Float>, direction: SIMD3<Float>, boxToWorld: simd_float4x4, size: SIMD3<Float>) -> Float? {
+        let inverse = boxToWorld.inverse
+        let o4 = inverse * SIMD4(origin, 1), d4 = inverse * SIMD4(direction, 0)
+        let o = SIMD3(o4.x, o4.y, o4.z), d = SIMD3(d4.x, d4.y, d4.z)
+        let half = size / 2
+        var tNear: Float = 0, tFar = Float.greatestFiniteMagnitude
+        for axis in 0..<3 {                                   // "slab" test: the ray must be inside all three slabs at once
+            if abs(d[axis]) < 1e-9 {
+                if abs(o[axis]) > half[axis] { return nil }   // parallel to this slab and outside it
+            } else {
+                var t1 = (-half[axis] - o[axis]) / d[axis], t2 = (half[axis] - o[axis]) / d[axis]
+                if t1 > t2 { swap(&t1, &t2) }
+                tNear = max(tNear, t1)
+                tFar = min(tFar, t2)
+                if tNear > tFar { return nil }
+            }
+        }
+        return tNear                                          // directions are unscaled by the transform, so this is the same distance in world units
+    }
+
+    /// Distance along the ray to the point closest to `center`, if the ray passes within `radius` of it (for tapping a pin)
+    static func hitSphere(origin: SIMD3<Float>, direction: SIMD3<Float>, center: SIMD3<Float>, radius: Float) -> Float? {
+        let d = simd_normalize(direction)
+        let t = simd_dot(center - origin, d)
+        guard t > 0 else { return nil }
+        return simd_length(origin + d * t - center) <= radius ? t : nil
+    }
+}
