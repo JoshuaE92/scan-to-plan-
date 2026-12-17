@@ -13,6 +13,7 @@ import simd
 enum TagLayer {
     static let pinColor = UIColor(red: 1.0, green: 0.55, blue: 0.0, alpha: 1)      // orange: not used by the heat map's low bands or the violet route
     static let layerName = "TagsLayer"
+    static let labelName = "tagLabel"
 
     static func make(_ tags: [Tag]) -> Entity {
         let layer = Entity()
@@ -35,12 +36,21 @@ enum TagLayer {
         pin.addChild(ball)
 
         if !tag.label.isEmpty {
-            let text = MeshResource.generateText(tag.label, extrusionDepth: 0.01, font: .systemFont(ofSize: 0.16, weight: .bold),
+            // "holder" is what turns to face the camera (WorkspaceARViewController.faceLabels); the text and its
+            // dark backing plate are children, so they turn together around the label's center.
+            let holder = Entity()
+            holder.name = labelName
+            holder.position = SIMD3(0, 0.68, 0)
+            let text = MeshResource.generateText(tag.label, extrusionDepth: 0.01, font: .systemFont(ofSize: 0.2, weight: .bold),
                                                  containerFrame: .zero, alignment: .center, lineBreakMode: .byTruncatingTail)
+            let bounds = text.bounds
             let label = ModelEntity(mesh: text, materials: [UnlitMaterial(color: .white)])
-            let width = text.bounds.extents.x
-            label.position = SIMD3(-width / 2, 0.65, 0)          // centered above the ball
-            pin.addChild(label)
+            label.position = SIMD3(-bounds.center.x, -bounds.center.y, 0.02)
+            let plate = ModelEntity(mesh: .generateBox(size: SIMD3(bounds.extents.x + 0.1, bounds.extents.y + 0.08, 0.01)),
+                                    materials: [UnlitMaterial(color: UIColor.black.withAlphaComponent(0.75))])
+            holder.addChild(plate)
+            holder.addChild(label)
+            pin.addChild(holder)
         }
         return pin
     }

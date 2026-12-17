@@ -12,6 +12,7 @@ import UIKit
 import RealityKit
 import ARKit
 import RoomPlan
+import Combine
 
 final class WorkspaceARViewController: UIViewController {
 
@@ -37,6 +38,7 @@ final class WorkspaceARViewController: UIViewController {
     private var chosenEntry: SIMD2<Float>?          // (x, z) in the scan frame; nil = where the survey started
     private var chosenObjective: SIMD2<Float>?      // nil = free floor nearest the hottest spot
     private let tagButton = UIButton(type: .system)
+    private var updateSubscription: Cancellable?
     private var tags: [Tag] = []
     private var addTagMode = false
     private let layerStack = UIStackView()
@@ -92,6 +94,9 @@ final class WorkspaceARViewController: UIViewController {
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Re-place", style: .plain, target: self, action: #selector(replaceTapped))
 
         arView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap(_:))))
+
+        // Every frame: turn the tag labels to face the camera so they read from any side
+        updateSubscription = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] _ in self?.faceLabels() }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -459,6 +464,21 @@ final class WorkspaceARViewController: UIViewController {
             if isNew { self?.tags.removeAll { $0.id == tag.id }; self?.saveTags() }       // cancelling a new tag throws it away
         })
         present(alert, animated: true)
+    }
+
+    /// Turns each tag label to face the camera, around the vertical axis only (so it stays upright).
+    /// (RealityKit has a BillboardComponent, but only on iOS 18+; this works on 17 too.)
+    private func faceLabels() {
+        guard let layer = roomContent?.findEntity(named: TagLayer.layerName), layer.isEnabled else { return }
+        let camera = arView.cameraTransform.translation
+        for pin in layer.children {
+            guard let holder = pin.findEntity(named: TagLayer.labelName) else { continue }
+            let toCamera = camera - holder.position(relativeTo: nil)
+            let flat = SIMD2(toCamera.x, toCamera.z)
+            guard simd_length(flat) > 1e-5 else { continue }
+            // a rotation about y that turns the label's front (+z) toward the camera
+            holder.setOrientation(simd_quatf(angle: atan2(flat.x, flat.y), axis: SIMD3(0, 1, 0)), relativeTo: nil)
+        }
     }
 
     private func saveTags() {
