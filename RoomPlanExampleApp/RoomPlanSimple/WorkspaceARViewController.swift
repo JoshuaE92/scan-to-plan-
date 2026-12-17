@@ -106,7 +106,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         setupRouteUI()
         setupLayerToggles()
         updateHint(placed: false)
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Re-place", style: .plain, target: self, action: #selector(replaceTapped))
+        navigationItem.rightBarButtonItems = [
+            UIBarButtonItem(title: "Re-place", style: .plain, target: self, action: #selector(replaceTapped)),
+            UIBarButtonItem(title: "Walk", style: .plain, target: self, action: #selector(walkTapped))   // EXPERIMENT: Walkthrough
+        ]
 
         arView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap(_:))))
 
@@ -217,6 +220,11 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         let shape = ShapeResource.generateBox(size: bounds.extents).offsetBy(translation: bounds.center)
         root.collision = CollisionComponent(shapes: [shape])
         return root
+    }
+
+    /// EXPERIMENT: step inside the same room (Walkthrough). Back returns here; nothing here is changed.
+    @objc private func walkTapped() {
+        navigationController?.pushViewController(WalkthroughViewController(scan: scan, room: room), animated: true)
     }
 
     @objc private func replaceTapped() {
