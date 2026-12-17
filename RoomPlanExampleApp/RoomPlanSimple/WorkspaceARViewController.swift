@@ -606,6 +606,11 @@ final class WorkspaceARViewController: UIViewController {
             return
         }
         let animation = RouteLayer.Animation(plan: plan, grid: grid.heat, floorY: RoomModelBuilder.floorY(of: room))
+        // Save what was planned, so it can be looked at (and reused) later
+        let file = RouteFile(plan: plan, settings: grid.settings, floorY: RoomModelBuilder.floorY(of: room),
+                             avoidedTags: tags.filter { $0.blocksRoute }.map { $0.id })
+        do { try SurveyFiles.writeJSON(file, to: scan.url.appendingPathComponent("route.json")) }
+        catch { print("⚠️ Could not save route.json: \(error)") }
         let text = RouteLayer.summary(plan, settings: grid.settings)
         animation.onFinish = { [weak self] in
             self?.routeLabel.text = "  " + text.replacingOccurrences(of: "\n", with: "\n  ") + "  "

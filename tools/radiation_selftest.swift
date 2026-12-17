@@ -342,5 +342,15 @@ let bigPath = bigGrid.findPath(from: walkFrom, to: walkTo)!
 check("bigger avoid area = bigger detour", pathLength(bigPath) > pathLength(tagGrid.findPath(from: walkFrom, to: walkTo)!) + 0.3, "\(pathLength(bigPath))")
 check("the route goes around a marked obstacle and never enters it", pathLength(aroundTag) > 4.05 && aroundTag.allSatisfy { tagGrid.isFree($0.col, $0.row) }, "\(pathLength(aroundTag))")
 
+// ---- route.json ----
+let rf = RouteFile(plan: plan, settings: RouterSettings(), floorY: -1.2, avoidedTags: ["tabc"])
+let rtmp2 = FileManager.default.temporaryDirectory.appendingPathComponent("route-\(UUID().uuidString).json")
+try SurveyFiles.writeJSON(rf, to: rtmp2)
+let rtext = try String(contentsOf: rtmp2, encoding: .utf8)
+let rback = try SurveyFiles.readJSON(RouteFile.self, from: rtmp2)
+try? FileManager.default.removeItem(at: rtmp2)
+check("route.json uses the documented keys", ["\"points\"", "\"total_dose_uSv\"", "\"walk_time_min\"", "\"dose_limit_uSv\"", "\"stay_limit_min\"", "\"avoided_tags\""].allSatisfy { rtext.contains($0) })
+check("route.json round-trips: points are [x, y, z] with y = floor", rback.points.count == plan.points.count && rback.points[0][1] == -1.2 && rback.avoidedTags == ["tabc"] && abs(rback.totalDose - plan.totalDose) < 1e-9)
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

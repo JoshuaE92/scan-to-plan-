@@ -290,3 +290,40 @@ struct MinHeap {
         return (top.priority, top.index)
     }
 }
+
+/// route.json (docs/ARCHITECTURE.md), plus a few extra fields so a saved route can be understood later:
+/// where it started, the objective, and which tags it was avoiding. Everything is SIMULATED.
+struct RouteFile: Codable {
+    let points: [[Float]]                 // [x, y, z] per point, scan frame, y = floor level
+    let totalDose: Double                 // uSv, in + time at objective + out
+    let walkTimeMin: Double
+    let doseLimit: Double
+    let stayLimitMin: Double?             // nil = no limit (no dose at the objective)
+    let entry: [Float]                    // [x, z]
+    let objective: [Float]                // [x, z]
+    let avoidedTags: [String]             // ids of tags with "route avoids this" that were in force
+    let simulated: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case points
+        case totalDose = "total_dose_uSv"
+        case walkTimeMin = "walk_time_min"
+        case doseLimit = "dose_limit_uSv"
+        case stayLimitMin = "stay_limit_min"
+        case entry, objective
+        case avoidedTags = "avoided_tags"
+        case simulated
+    }
+
+    init(plan: RoutePlan, settings: RouterSettings, floorY: Float, avoidedTags: [String]) {
+        points = plan.points.map { [$0.x, floorY, $0.y] }
+        totalDose = plan.totalDose
+        walkTimeMin = plan.walkSeconds / 60
+        doseLimit = settings.doseLimitMicroSv
+        stayLimitMin = plan.stayLimitMinutes.isFinite ? plan.stayLimitMinutes : nil
+        entry = [plan.entry.x, plan.entry.y]
+        objective = [plan.objective.x, plan.objective.y]
+        self.avoidedTags = avoidedTags
+        simulated = true
+    }
+}
