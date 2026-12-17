@@ -44,6 +44,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var currentGrid: RouteGrid?
     private var editedAnchors: [SIMD2<Float>]?          // points the person dragged the route through (nil = the automatic route)
     private var editedObjectiveAnchor = 1
+    private var editedFollowsDrawing = false            // true = the route was drawn: follow the drawn line, retrace it on the way back
     private var dragAnchor: Int?                        // which anchor is being dragged right now
     private var lastDragCell: (Int, Int)?
     private var rootGestures: [EntityGestureRecognizer] = []
@@ -194,9 +195,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             if let saved = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json")), saved.edited {
                 editedAnchors = saved.anchors.map { SIMD2($0[0], $0[1]) }
                 editedObjectiveAnchor = saved.objectiveAnchor
+                editedFollowsDrawing = saved.followsDrawing ?? false
                 routeButton.configuration?.title = "Show saved route"
             } else {
-                editedAnchors = nil
+                editedAnchors = nil; editedFollowsDrawing = false
             }
             rebuildTagLayer()
             simulatedLabel.text = "  SIMULATED radiation readings (\(survey.readings.count))  "
@@ -619,6 +621,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     private func beginPick(_ mode: PickMode) {
         editedAnchors = nil                                 // a new start or objective = a fresh automatic route
+        editedFollowsDrawing = false
         pickMode = (pickMode == mode) ? .none : mode        // tapping the button again cancels
         startButton.configuration?.baseBackgroundColor = pickMode == .start ? .systemOrange : RouteLayer.routeColor
         objectiveButton.configuration?.baseBackgroundColor = pickMode == .objective ? .systemOrange : RouteLayer.routeColor
@@ -649,7 +652,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         guard let survey else { return }
         routeLabel.isHidden = true
         guard let (plan, grid) = RouteLayer.plan(scan: scan, survey: survey, entry: chosenEntry, objective: chosenObjective, tags: tags,
-                                                 anchors: editedAnchors, objectiveAnchor: editedObjectiveAnchor) else {
+                                                 anchors: editedAnchors, objectiveAnchor: editedObjectiveAnchor, followStraight: editedFollowsDrawing) else {
             clearRouteDrawing()
             routeLabel.text = "  No route found (the hottest spot can't be reached from the survey start).  "
             routeLabel.isHidden = false
@@ -674,7 +677,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         let floorY = RoomModelBuilder.floorY(of: room)
 
         let file = RouteFile(plan: plan, settings: grid.settings, floorY: floorY,
-                             avoidedTags: tags.filter { $0.blocksRoute }.map { $0.id }, edited: editedAnchors != nil)
+                             avoidedTags: tags.filter { $0.blocksRoute }.map { $0.id }, edited: editedAnchors != nil, followsDrawing: editedFollowsDrawing)
         do { try SurveyFiles.writeJSON(file, to: scan.url.appendingPathComponent("route.json")) }
         catch { print("⚠️ Could not save route.json: \(error)") }
 
@@ -756,7 +759,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
               let (_, grid) = RouteLayer.plan(scan: scan, survey: survey, tags: tags) else { drawTapped(); return }
         let key = grid.cleanSketch(stroke)
         guard key.count >= 2 else { drawTapped(); return }
-        editedAnchors = key + [key[0]]                       // walk the drawn path, then back to where it started
+        editedAnchors = key + key.dropLast().reversed()      // walk the drawn path, then retrace it back (never a new path that crosses it)
+        editedFollowsDrawing = true
         editedObjectiveAnchor = key.count - 1
         drawTapped()                                         // leave draw mode (turns the model's gestures back on)
         suggestRouteTapped()
@@ -821,7 +825,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             lastDragCell = cell
             anchors[k] = spot
             editedAnchors = anchors
-            if let plan = grid.planThrough(anchors: anchors, objectiveAnchor: editedObjectiveAnchor) {
+            if let plan = grid.planThrough(anchors: anchors, objectiveAnchor: editedObjectiveAnchor, followStraight: editedFollowsDrawing) {
                 showRoute(plan, grid, animate: false)
                 // keep the label out of the way while dragging
             }

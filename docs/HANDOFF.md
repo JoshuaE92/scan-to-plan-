@@ -1,38 +1,46 @@
-# Handoff: where the build stands (written Dec 15, night)
+# Handoff: where the build stands (refreshed Dec 17)
 
-Read CLAUDE.md first, then this. Delete or refresh this file as things move on.
+Read CLAUDE.md first, then this. Refresh or delete this file as things move on.
 
-## Done and working on a phone
-- **Checkpoint A:** a saved scan opens in AR (Workspace button on Home → Import scan → tap a scan → tap a floor to place; pinch / twist / drag; Re-place).
-- **Export ALL** button writes parametric/mesh/model USDZ + `room.json` + `keyframes/` + `keyframes.json` + `scan_path.csv` (KeyframeRecorder).
-- Code is in `RoomPlanExampleApp/` (a clone of holg/RoomPlanExampleApp; its own git repo, branch `scan-to-plan-export-all`; credit + keep its LICENSE).
+## Done and working on Joshua's phone (iPhone 15 Plus, iOS 17.1)
+- **Checkpoint A:** saved scan opens in AR (Workspace → Import scan → tap a scan → tap a floor to place; pinch / twist / drag; Re-place).
+- **Checkpoint B (by eye on the phone):** simulated survey readings, floor heat map with **wall shielding**, Key tab, **Suggest route** (animated violet trail, white pulse in the hottest zone, objective sphere, round-trip dose label), **layer toggles** (Room / Heat map / Readings / Walk path / Route / Tags), **Set start / Set objective** (tap the model floor).
+- **Manual tags** (no AI): `+ Tag`, tap an object or the floor, edit label and notes, saved as `tags.json`. Labels turn to face the camera. A tag can say **Route avoids this** (small 0.8 / medium 1.6 / large 3 m, plus 0.4 m clearance; red pin + red floor zone) for things the scan missed.
+- **route.json** is saved every time a route is planned (ARCHITECTURE format + anchors, objective_anchor, edited, follows_drawing, avoided_tags).
+- **Reshape the route:** press-and-hold a white handle, drag. Dragging onto a blocked spot = "I can pass here" (cut through). Edits save and come back ("Show saved route").
+- **Draw route:** `✎ Draw route`, drag a finger on the floor. The stroke is simplified (drops wobble), points on boxes snap to free floor, and the route **follows the drawn line** (A* only where the line hits a wall/box). First point = entry, last = objective, and the way back **retraces the drawn path in reverse** (Dec 17: the old "find the cheapest way back" crossed the drawing and confused).
 
-## Built, Mac-tested, confirmed by eye in AR (Checkpoint B steps 1–3; heat map and Key tab verified on the phone)
-| File (RoomPlanExampleApp/RoomPlanSimple/) | What |
-|---|---|
-| RadiationModel.swift | Cs-137 dose rate (inverse square, shielding hook), detector model (background + calibration + Poisson counts), seeded RNG |
-| SurveySimulator.swift | scan_path.csv → readings (`"timestamp","x","y","z","counts"`, 1 Hz, Manchester format); readings/sources/detector JSON |
-| HeatMap.swift | inverse-distance heat map on a 0.1 m grid, masked to the floor outline, per-cell uncertainty; heatmap.json |
-| SurveyLayer.swift | hidden source on best storage object, dots, cyan walk trail, legend data |
-| HeatMapLayer.swift | floor tiles in AR (faded = far from any reading) |
-| RoomModelBuilder.swift, WorkspaceARViewController.swift | boxes under ONE root, fixed draw order, SIMULATED label, **Key tab** |
-Mac tests: `tools/run_radiation_selftest.sh` (all pass). Mac tools: `tools/run_survey.sh`, `tools/run_heatmap.sh`, `tools/plot_topdown.py`. Test scan data is in `data/scans/house_test/` (git-ignored; shows a real home, never commit or send to an AI API).
+## Not yet confirmed by eye on the phone
+Drag handles, Draw route and its retrace (built Dec 16–17, Mac-tested only). The model slowly **drifts** in AR after re-placing a lot (likely ARKit plane tracking; idea: pin to a fully detected plane, add a "hold still" message). Ask Joshua whether it drifts while walking or after Re-place.
 
-## Built Dec 15 (night), Mac-tested, NOT yet confirmed by eye on the phone
-- **Wall shielding:** `RoomLayout.swift` (room.json -> walls/doors/objects) + `transmission:` hook. Walls = assumed 10 cm concrete, NIST mu (docs/SOURCES.md, "Wall shielding"); doors/windows/openings are gaps. Old saved readings are redone automatically (`survey_version.txt`).
-- **Router:** `Router.swift` (RouteGrid, A* on dose per step, uncertainty penalty, `planMission`). Mac: `tools/run_route.sh <scan_folder>`.
-- **Suggest route:** `RouteLayer.swift` + button in WorkspaceARViewController: violet trail draws itself, white pulses + haptic in the hottest zone (>= 50% of peak), objective sphere, dose label. Tap again = replay.
-- Name clashes: the sample app already has `FloorPlan*` types and RealityKit has `RoomGeometry`, so ours is `RoomLayout`.
+## Next (in this order; PRD M6 + PLAN)
+1. Check the drawing/retrace/handles on the phone; fix what he reports.
+2. Draw route, part 2 (docs/IDEAS.md): entry and exit can differ (the way in may not be the way out); objective set somewhere ALONG a drawn path, not only at the end.
+3. AR drift fix (above).
+4. Record the fallback video of everything working (PLAN Dec 27).
+5. Checkpoint C (Jan 3): AI identify (tap an object → keyframe crop + DOE context → image LLM → suggestion to accept/reject). Tags already have `source` / `status` fields for it; needs an API key kept out of git.
 
-## Next (in this order)
-1. Look at it on the phone: heat map, shielding (heat should stop at walls), Suggest route. Tell me what looks wrong.
-2. Layer toggles (room / heat map / readings / route), then tap to change entry or objective. Dragging the path = stretch (docs/IDEAS.md).
-3. Dose limit (100 uSv) and 60 s at objective are planner settings (RouterSettings); the demo source is weak (5 mCi), so doses are tiny and the stay limit is hundreds of minutes. Consider a stronger source for the demo.
+## Where things are (one repo now)
+- The app lives in `RoomPlanExampleApp/` **inside this repo** (it was a nested clone of holg/RoomPlanExampleApp; its old git history is saved at `~/Projects/scan-to-plan-app-history.git`, outside the repo). Keep `RoomPlanExampleApp/LICENSE/`. Push goes to `JoshuaE92/scan-to-plan-` only.
+- App files we wrote (RoomPlanExampleApp/RoomPlanSimple/): RadiationModel, SurveySimulator, HeatMap, **RoomLayout** (room.json → walls/doors/objects, shielding), **Router** (A*, planThrough, sketch clean-up, RouteFile), SurveyLayer, HeatMapLayer, RouteLayer (trail, handles), **Tags**, TagLayer, RoomModelBuilder, WorkspaceARViewController.
+- Names we can't use: `FloorPlan*` (the sample has them), `RoomGeometry` (RealityKit).
+- Mac tests: `tools/run_radiation_selftest.sh` (all pass). Mac tools: `run_survey.sh`, `run_heatmap.sh`, `run_route.sh <scan> [x z]` (reads tags.json too), `plot_topdown.py`.
+- Wall shielding = assumed 10 cm concrete (NIST), labeled in the Key and docs/SOURCES.md.
+
+## Run it on the phone (works even when Xcode's Run button is stale)
+Xcode MCP's RunProject kept building old file contents. This works every time (phone unlocked, UDID from `xcrun devicectl list devices`):
+```
+xcodebuild -project RoomPlanSimple.xcodeproj -scheme RoomPlanSimple -destination 'id=<UDID>' -derivedDataPath <dir> build
+xcrun devicectl device install app --device <UDID> <dir>/Build/Products/Debug-iphoneos/RoomPlanSimple.app
+xcrun devicectl device process launch --device <UDID> com.josh.RoomPlanSimple
+```
+See what Joshua saved (read-only copy of the app's files): `xcrun devicectl device copy from --device <UDID> --domain-type appDataContainer --domain-identifier com.josh.RoomPlanSimple --source Documents --destination <dir>` (tags.json, route.json, heatmap.json per scan).
 
 ## Gotchas learned
-- **Xcode Run enables Metal API validation**, which aborted inside RealityKit (`MeshShadowGenerateMipmapNode`) and looked like a freeze. Fixed by `enableGPUValidationMode = "1"` in the shared scheme. If the app "freezes" again from Xcode, read the console (Xcode MCP: GetConsoleOutput) first.
-- **New Swift files must be added to `project.pbxproj` by hand** (the project lists files explicitly; IDs `CC00000{1,2}DEADBEEF000000NN`, last used 49). `xcodebuild -project RoomPlanSimple.xcodeproj -scheme RoomPlanSimple -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build` compiles it.
-- **Never commit Joshua's signing edits** in `project.pbxproj` (CODE_SIGN_*, DEVELOPMENT_TEAM, PRODUCT_BUNDLE_IDENTIFIER) or `RoomPlanSimple.entitlements`. Commit only the hunks for our files (`git diff -U0`, filter hunks, `git apply --cached --unidiff-zero`).
-- Translucent surfaces need a fixed draw order (ModelSortGroup) or colors shift as you walk; coplanar boxes (doors in walls) need different thicknesses or they flicker.
-- Weekly usage is limited: keep sessions short, start fresh sessions for new milestones.
-- No Claude co-author trailers in commit messages (Joshua's rule).
+- **iOS 17.1 phone:** ModelSortGroup and material.faceCulling are iOS 18+, so they are guarded; meshes carry both windings instead. No BillboardComponent (iOS 18), so tag labels are turned toward the camera by hand every frame.
+- **New Swift files must be added to `project.pbxproj` by hand** (IDs `CC00000{1,2}DEADBEEF000000NN`, last used 54).
+- **Never commit Joshua's signing edits** (DEVELOPMENT_TEAM, PRODUCT_BUNDLE_IDENTIFIER, `RoomPlanSimple.entitlements`, and the deployment target 17.1). They show as modified in git; stage only our hunks / files by name, never `git add .` or `-A` on RoomPlanExampleApp. (Committed values are holg's originals.)
+- **Do not chain build + commit with `;`**: a failed build once got pushed. Use `&&`.
+- zsh does not word-split unquoted variables (`$e`), so pass arguments explicitly.
+- Translucent surfaces need a fixed draw order (iOS 18); coplanar boxes need different thicknesses.
+- Weekly usage is limited: keep sessions short. No Claude co-author trailers in commits (Joshua's rule).

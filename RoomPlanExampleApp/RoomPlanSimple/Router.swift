@@ -238,19 +238,30 @@ struct RouteGrid {
     /// Between two anchors it uses the cheapest-dose path (A*). If an anchor sits where the scan says "blocked",
     /// or no path exists, and `allowCutThrough` is true, that stretch is a straight line: the person who is
     /// standing in the room said "we can pass here", and that call is theirs.
-    func planThrough(anchors: [SIMD2<Float>], objectiveAnchor: Int, hottest: SIMD2<Float>? = nil, allowCutThrough: Bool = true) -> RoutePlan? {
+    /// `followStraight` = the points came from a drawing the person trusts: between two points, walk the straight line
+    /// they drew if it is clear, and only fall back to the cheapest-dose path (A*) where the line would hit a wall or box.
+    func planThrough(anchors: [SIMD2<Float>], objectiveAnchor: Int, hottest: SIMD2<Float>? = nil, allowCutThrough: Bool = true,
+                     followStraight: Bool = false) -> RoutePlan? {
         guard anchors.count >= 2, objectiveAnchor >= 0, objectiveAnchor < anchors.count else { return nil }
         let cells = anchors.map { clampedCell(of: $0) }
         var all: [(col: Int, row: Int)] = [cells[0]]
         var anchorIndex = [0]
+        var walked: [String: [(col: Int, row: Int)]] = [:]
         for k in 0..<(cells.count - 1) {
             let a = cells[k], b = cells[k + 1]
             var segment: [(col: Int, row: Int)]?
-            if isFree(a.col, a.row) && isFree(b.col, b.row) { segment = findPath(from: a, to: b) }
+            // Walking a stretch you already walked, the other way (a retrace): use exactly the same cells, reversed
+            if let earlier = walked["\(b.col),\(b.row)>\(a.col),\(a.row)"] { segment = earlier.reversed() }
+            if segment == nil, followStraight, isFree(a.col, a.row), isFree(b.col, b.row) {
+                let line = straightLine(from: a, to: b)
+                if line.allSatisfy({ isFree($0.col, $0.row) }) { segment = line }          // the drawn line is clear: keep it
+            }
+            if segment == nil && isFree(a.col, a.row) && isFree(b.col, b.row) { segment = findPath(from: a, to: b) }
             if segment == nil {
                 guard allowCutThrough else { return nil }
                 segment = straightLine(from: a, to: b)
             }
+            walked["\(a.col),\(a.row)>\(b.col),\(b.row)"] = segment!
             all += segment!.dropFirst()
             anchorIndex.append(all.count - 1)
         }
@@ -385,6 +396,7 @@ struct RouteFile: Codable {
     let anchors: [[Float]]                // [x, z] of every point the route visits (entry, dragged points, objective, exit)
     let objectiveAnchor: Int              // which anchor is the objective
     let edited: Bool                      // true = the person dragged the route by hand
+    let followsDrawing: Bool?             // true = the route was drawn: it follows the drawn line instead of re-optimizing
     let simulated: Bool
 
     enum CodingKeys: String, CodingKey {
@@ -395,11 +407,11 @@ struct RouteFile: Codable {
         case stayLimitMin = "stay_limit_min"
         case entry, objective
         case avoidedTags = "avoided_tags"
-        case anchors, objectiveAnchor = "objective_anchor", edited
+        case anchors, objectiveAnchor = "objective_anchor", edited, followsDrawing = "follows_drawing"
         case simulated
     }
 
-    init(plan: RoutePlan, settings: RouterSettings, floorY: Float, avoidedTags: [String], edited: Bool = false) {
+    init(plan: RoutePlan, settings: RouterSettings, floorY: Float, avoidedTags: [String], edited: Bool = false, followsDrawing: Bool = false) {
         points = plan.points.map { [$0.x, floorY, $0.y] }
         totalDose = plan.totalDose
         walkTimeMin = plan.walkSeconds / 60
@@ -411,6 +423,7 @@ struct RouteFile: Codable {
         anchors = plan.anchors.map { [$0.x, $0.y] }
         objectiveAnchor = plan.objectiveAnchor
         self.edited = edited
+        self.followsDrawing = followsDrawing
         simulated = true
     }
 }

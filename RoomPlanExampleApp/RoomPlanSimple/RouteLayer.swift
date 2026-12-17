@@ -21,7 +21,7 @@ enum RouteLayer {
 
     /// Plans the default mission for this survey and returns the animation (nil if there is no route).
     static func plan(scan: ScanFolder, survey: SurveyData, entry: SIMD2<Float>? = nil, objective: SIMD2<Float>? = nil, tags: [Tag] = [],
-                     anchors: [SIMD2<Float>]? = nil, objectiveAnchor: Int = 1) -> (RoutePlan, RouteGrid)? {
+                     anchors: [SIMD2<Float>]? = nil, objectiveAnchor: Int = 1, followStraight: Bool = false) -> (RoutePlan, RouteGrid)? {
         guard let heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")),
               let room = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")),
               let first = survey.readings.first else { return nil }
@@ -29,7 +29,7 @@ enum RouteLayer {
         for tag in tags where tag.blocksRoute { layout.addBlocker(at: SIMD2(tag.position.x, tag.position.z), size: tag.blockedWidth) }     // marked obstacles
         let grid = RouteGrid(heat: heat, room: layout)
         if let anchors {                                       // a route the person has dragged: plan through their points
-            guard let plan = grid.planThrough(anchors: anchors, objectiveAnchor: objectiveAnchor) else { return nil }
+            guard let plan = grid.planThrough(anchors: anchors, objectiveAnchor: objectiveAnchor, followStraight: followStraight) else { return nil }
             return (plan, grid)
         }
         guard let plan = grid.planMission(entry: entry ?? SIMD2(first.position.x, first.position.z), objective: objective) else { return nil }

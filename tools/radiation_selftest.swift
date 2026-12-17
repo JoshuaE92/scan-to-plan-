@@ -406,5 +406,24 @@ let drawnPlan = sketchGrid.planThrough(anchors: drawn + [drawn[0]], objectiveAnc
 check("drawn route: starts at the first point, objective = last point, ends back at the start",
       simd_distance(drawnPlan.points.first!, SIMD2(0.5, 0.5)) < 0.1 && simd_distance(drawnPlan.points[drawnPlan.objectiveIndex], SIMD2(4.0, 4.0)) < 0.1 && simd_distance(drawnPlan.points.last!, SIMD2(0.5, 0.5)) < 0.1)
 
+// ---- Trust the drawing: follow the drawn line, retrace on the way back ----
+// A hot blob sits on the drawn line. The automatic planner goes around it; a drawn route keeps the person's line.
+let blobGrid = RouteGrid(heat: blob, room: RoomLayout())
+let drawnLine: [SIMD2<Float>] = [SIMD2(0.55, 2.55), SIMD2(4.55, 2.55)]
+let auto = blobGrid.planThrough(anchors: drawnLine + [drawnLine[0]], objectiveAnchor: 1)!
+let kept = blobGrid.planThrough(anchors: drawnLine + [drawnLine[0]], objectiveAnchor: 1, followStraight: true)!
+check("auto: re-optimizes around the hot blob (not on the drawn line)", auto.points.contains { abs($0.y - 2.55) > 0.5 })
+check("drawn: keeps the drawn straight line through the blob", kept.points.allSatisfy { abs($0.y - 2.55) < 0.06 })
+// Retrace: out and back are the same points, reversed
+let outBack = blobGrid.planThrough(anchors: [SIMD2(0.55, 2.55), SIMD2(2.55, 1.0), SIMD2(4.55, 2.55), SIMD2(2.55, 1.0), SIMD2(0.55, 2.55)], objectiveAnchor: 2, followStraight: true)!
+let outPts = Array(outBack.points[0...outBack.objectiveIndex]), backPts = Array(outBack.points[outBack.objectiveIndex...])
+check("retrace: the way back is the way in, reversed", outPts.count == backPts.count && zip(outPts, backPts.reversed()).allSatisfy { simd_distance($0, $1) < 1e-5 })
+check("retrace: dose in = dose out", abs(outBack.doseIn - outBack.doseOut) < 1e-9)
+// A drawn line that hits a box falls back to a path around it (never through it)
+var trustRoom = RoomLayout(); trustRoom.addBlocker(at: SIMD2(2.55, 2.55), size: 1.0)
+let trustGrid = RouteGrid(heat: heat { _, _ in 0.5 }, room: trustRoom)
+let trustDrawn = trustGrid.planThrough(anchors: drawnLine + [drawnLine[0]], objectiveAnchor: 1, followStraight: true)!
+check("drawn line blocked by a box: goes around it, not through", trustDrawn.points.allSatisfy { p in let c = trustGrid.cell(of: p)!; return trustGrid.isFree(c.col, c.row) })
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
