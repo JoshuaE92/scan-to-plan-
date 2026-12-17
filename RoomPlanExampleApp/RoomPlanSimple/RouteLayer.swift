@@ -20,13 +20,18 @@ enum RouteLayer {
     static let hotFraction: Float = 0.5        // "hottest zone" = cells at or above half of the map's peak
 
     /// Plans the default mission for this survey and returns the animation (nil if there is no route).
-    static func plan(scan: ScanFolder, survey: SurveyData, entry: SIMD2<Float>? = nil, objective: SIMD2<Float>? = nil, tags: [Tag] = []) -> (RoutePlan, RouteGrid)? {
+    static func plan(scan: ScanFolder, survey: SurveyData, entry: SIMD2<Float>? = nil, objective: SIMD2<Float>? = nil, tags: [Tag] = [],
+                     anchors: [SIMD2<Float>]? = nil, objectiveAnchor: Int = 1) -> (RoutePlan, RouteGrid)? {
         guard let heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")),
               let room = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")),
               let first = survey.readings.first else { return nil }
         var layout = room
         for tag in tags where tag.blocksRoute { layout.addBlocker(at: SIMD2(tag.position.x, tag.position.z), size: tag.blockedWidth) }     // marked obstacles
         let grid = RouteGrid(heat: heat, room: layout)
+        if let anchors {                                       // a route the person has dragged: plan through their points
+            guard let plan = grid.planThrough(anchors: anchors, objectiveAnchor: objectiveAnchor) else { return nil }
+            return (plan, grid)
+        }
         guard let plan = grid.planMission(entry: entry ?? SIMD2(first.position.x, first.position.z), objective: objective) else { return nil }
         return (plan, grid)
     }
@@ -38,6 +43,35 @@ enum RouteLayer {
         let stay = plan.stayLimitMinutes.isFinite ? String(format: "%.0f min", plan.stayLimitMinutes) : "no limit"
         return "SIMULATED route dose: \(dose(plan.totalDose)) µSv  (in \(dose(plan.doseIn)) + \(Int(settings.timeAtObjectSeconds)) s at objective \(dose(plan.doseAtObjective)) + out \(dose(plan.doseOut)))\n"
             + String(format: "walk ~%.1f min · stay limit %@ at the objective (budget %.0f µSv, assumed)", minutes, stay, settings.doseLimitMicroSv)
+    }
+
+    // MARK: - Handles (drag these to reshape the route)
+
+    static let handleColor = UIColor.white
+    static let anchorPrefix = "anchor-"      // a point the route visits (draggable)
+    static let midPrefix = "mid-"            // between two points: dragging it adds a new point
+
+    /// White balls on the route: big ones at the points it visits (not the entry or the exit), small ones in the
+    /// middle of each stretch. Drag a small one to pull the route toward you; it becomes a new point.
+    static func makeHandles(plan: RoutePlan, floorY: Float) -> Entity {
+        let layer = Entity()
+        layer.name = "RouteHandles"
+        let y = floorY + 0.12
+        func spot(_ i: Int) -> SIMD3<Float> { SIMD3(plan.points[i].x, y, plan.points[i].y) }
+        func ball(_ radius: Float, _ opacity: Float, _ name: String, _ at: SIMD3<Float>) {
+            var m = UnlitMaterial(color: handleColor)
+            m.blending = .transparent(opacity: .init(floatLiteral: opacity))
+            let e = ModelEntity(mesh: .generateSphere(radius: radius), materials: [m])
+            e.name = name
+            e.position = at
+            layer.addChild(e)
+        }
+        for k in 1..<max(plan.anchors.count - 1, 1) { ball(0.15, 0.95, anchorPrefix + "\(k)", spot(plan.anchorPointIndex[k])) }
+        for j in 0..<(plan.anchors.count - 1) {
+            let mid = (plan.anchorPointIndex[j] + plan.anchorPointIndex[j + 1]) / 2
+            if mid != plan.anchorPointIndex[j] && mid != plan.anchorPointIndex[j + 1] { ball(0.1, 0.55, midPrefix + "\(j)", spot(mid)) }
+        }
+        return layer
     }
 
     // MARK: - Animation
@@ -151,14 +185,17 @@ enum RouteLayer {
             }
         }
 
-        private func finish() {
+        /// Shows the whole route at once (no animation): used while dragging and when restoring
+        func showAll() { finish(announce: false) }
+
+        private func finish(announce: Bool = true) {
             stop()
             marker.isEnabled = false
             // The hottest stretch stays highlighted (lighter violet) so it can be seen after the animation
             let light = [UnlitMaterial(color: UIColor(red: 0.85, green: 0.75, blue: 1.0, alpha: 1))]
             for c in chunks { c.entity.isEnabled = true; c.entity.model?.materials = c.hot ? light : calm }
             objectiveFlag.isEnabled = true
-            onFinish?()
+            if announce { onFinish?() }
         }
 
         private func position(at distance: Float) -> SIMD3<Float> {

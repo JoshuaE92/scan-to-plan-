@@ -14,7 +14,7 @@ import ARKit
 import RoomPlan
 import Combine
 
-final class WorkspaceARViewController: UIViewController {
+final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDelegate {
 
     private let scan: ScanFolder
     private let room: CapturedRoom
@@ -39,6 +39,15 @@ final class WorkspaceARViewController: UIViewController {
     private var chosenObjective: SIMD2<Float>?      // nil = free floor nearest the hottest spot
     private let tagButton = UIButton(type: .system)
     private var updateSubscription: Cancellable?
+    // Dragging the route
+    private var currentPlan: RoutePlan?
+    private var currentGrid: RouteGrid?
+    private var editedAnchors: [SIMD2<Float>]?          // points the person dragged the route through (nil = the automatic route)
+    private var editedObjectiveAnchor = 1
+    private var dragAnchor: Int?                        // which anchor is being dragged right now
+    private var lastDragCell: (Int, Int)?
+    private var rootGestures: [EntityGestureRecognizer] = []
+    private let dragPress = UILongPressGestureRecognizer()
     private var tags: [Tag] = []
     private var addTagMode = false
     private let layerStack = UIStackView()
@@ -95,6 +104,13 @@ final class WorkspaceARViewController: UIViewController {
 
         arView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap(_:))))
 
+        // Press and hold a white handle on the route, then drag, to reshape the route
+        dragPress.minimumPressDuration = 0.3
+        dragPress.allowableMovement = 30
+        dragPress.delegate = self
+        dragPress.addTarget(self, action: #selector(handleDragPress(_:)))
+        arView.addGestureRecognizer(dragPress)
+
         // Every frame: turn the tag labels to face the camera so they read from any side
         updateSubscription = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] _ in self?.faceLabels() }
     }
@@ -132,7 +148,7 @@ final class WorkspaceARViewController: UIViewController {
         let anchor = AnchorEntity(raycastResult: hit)
         anchor.addChild(root)
         arView.scene.addAnchor(anchor)
-        arView.installGestures([.translation, .rotation, .scale], for: root)
+        rootGestures = arView.installGestures([.translation, .rotation, .scale], for: root)
 
         placedAnchor = anchor
         simulatedLabel.isHidden = false
@@ -162,6 +178,14 @@ final class WorkspaceARViewController: UIViewController {
             self.roomContent = roomContent
             self.routeAnimation = nil
             self.tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
+            // A route the person dragged last time comes back (the button then shows it instead of planning a new one)
+            if let saved = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json")), saved.edited {
+                editedAnchors = saved.anchors.map { SIMD2($0[0], $0[1]) }
+                editedObjectiveAnchor = saved.objectiveAnchor
+                routeButton.configuration?.title = "Show saved route"
+            } else {
+                editedAnchors = nil
+            }
             rebuildTagLayer()
             simulatedLabel.text = "  SIMULATED radiation readings (\(survey.readings.count))  "
         } else {
@@ -568,6 +592,7 @@ final class WorkspaceARViewController: UIViewController {
     @objc private func setObjectiveTapped() { beginPick(.objective) }
 
     private func beginPick(_ mode: PickMode) {
+        editedAnchors = nil                                 // a new start or objective = a fresh automatic route
         pickMode = (pickMode == mode) ? .none : mode        // tapping the button again cancels
         startButton.configuration?.baseBackgroundColor = pickMode == .start ? .systemOrange : RouteLayer.routeColor
         objectiveButton.configuration?.baseBackgroundColor = pickMode == .objective ? .systemOrange : RouteLayer.routeColor
@@ -595,34 +620,130 @@ final class WorkspaceARViewController: UIViewController {
 
     /// Plans (the router, Router.swift) and draws the route. Tapping again replays it.
     @objc private func suggestRouteTapped() {
-        guard let survey, let roomContent else { return }
-        routeAnimation?.stop()
-        routeAnimation?.root.removeFromParent()
+        guard let survey else { return }
         routeLabel.isHidden = true
-
-        guard let (plan, grid) = RouteLayer.plan(scan: scan, survey: survey, entry: chosenEntry, objective: chosenObjective, tags: tags) else {
+        guard let (plan, grid) = RouteLayer.plan(scan: scan, survey: survey, entry: chosenEntry, objective: chosenObjective, tags: tags,
+                                                 anchors: editedAnchors, objectiveAnchor: editedObjectiveAnchor) else {
+            clearRouteDrawing()
             routeLabel.text = "  No route found (the hottest spot can't be reached from the survey start).  "
             routeLabel.isHidden = false
             return
         }
-        let animation = RouteLayer.Animation(plan: plan, grid: grid.heat, floorY: RoomModelBuilder.floorY(of: room))
-        // Save what was planned, so it can be looked at (and reused) later
-        let file = RouteFile(plan: plan, settings: grid.settings, floorY: RoomModelBuilder.floorY(of: room),
-                             avoidedTags: tags.filter { $0.blocksRoute }.map { $0.id })
+        showRoute(plan, grid, animate: true)
+    }
+
+    private func clearRouteDrawing() {
+        routeAnimation?.stop()
+        routeAnimation?.root.removeFromParent()
+        roomContent?.findEntity(named: "RouteHandles")?.removeFromParent()
+        routeAnimation = nil
+    }
+
+    /// Draws a route (animated, or all at once while dragging), saves route.json, and fills in the dose label.
+    private func showRoute(_ plan: RoutePlan, _ grid: RouteGrid, animate: Bool) {
+        guard let roomContent else { return }
+        clearRouteDrawing()
+        currentPlan = plan
+        currentGrid = grid
+        let floorY = RoomModelBuilder.floorY(of: room)
+
+        let file = RouteFile(plan: plan, settings: grid.settings, floorY: floorY,
+                             avoidedTags: tags.filter { $0.blocksRoute }.map { $0.id }, edited: editedAnchors != nil)
         do { try SurveyFiles.writeJSON(file, to: scan.url.appendingPathComponent("route.json")) }
         catch { print("⚠️ Could not save route.json: \(error)") }
+
+        let animation = RouteLayer.Animation(plan: plan, grid: grid.heat, floorY: floorY)
         let text = RouteLayer.summary(plan, settings: grid.settings)
-        animation.onFinish = { [weak self] in
-            self?.routeLabel.text = "  " + text.replacingOccurrences(of: "\n", with: "\n  ") + "  "
-            self?.routeLabel.isHidden = false
-            self?.routeButton.configuration?.title = "Replay route"
-            self?.routeButton.isEnabled = true
+        let finished = { [weak self] in
+            guard let self, self.currentPlan != nil else { return }
+            self.routeLabel.text = "  " + text.replacingOccurrences(of: "\n", with: "\n  ") + "  "
+            self.routeLabel.isHidden = false
+            self.routeButton.configuration?.title = "Replay route"
+            self.routeButton.isEnabled = true
+            let handles = RouteLayer.makeHandles(plan: plan, floorY: floorY)
+            handles.isEnabled = self.layerOn["Route"] ?? true
+            roomContent.addChild(handles)
         }
-        routeButton.isEnabled = false          // not while it is drawing
+        animation.onFinish = finished
         roomContent.addChild(animation.root)
         animation.root.isEnabled = layerOn["Route"] ?? true
         routeAnimation = animation
-        animation.play()
+        if animate {
+            routeButton.isEnabled = false          // not while it is drawing
+            animation.play()
+        } else {
+            animation.showAll()
+            finished()
+        }
+    }
+
+    // MARK: - Dragging the route
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === dragPress else { return true }
+        return pickMode == .none && !addTagMode && handle(at: dragPress.location(in: arView)) != nil
+    }
+
+    /// The handle under the finger, if any: a ray from the camera is tested against each handle ball
+    private func handle(at screenPoint: CGPoint) -> (name: String, position: SIMD3<Float>)? {
+        guard let (o, d) = roomRay(at: screenPoint),
+              let handles = roomContent?.findEntity(named: "RouteHandles"), handles.isEnabled else { return nil }
+        var best: (t: Float, name: String, position: SIMD3<Float>)?
+        for h in handles.children {
+            let radius: Float = h.name.hasPrefix(RouteLayer.anchorPrefix) ? 0.5 : 0.4          // generous: the model is small on screen
+            if let t = RayMath.hitSphere(origin: o, direction: d, center: h.position, radius: radius), t < (best?.t ?? .infinity) {
+                best = (t, h.name, h.position)
+            }
+        }
+        return best.map { ($0.name, $0.position) }
+    }
+
+    /// Where a screen point lands on the model's floor, in the scan's (x, z)
+    private func floorSpot(at screenPoint: CGPoint) -> SIMD2<Float>? {
+        guard let (o, d) = roomRay(at: screenPoint) else { return nil }
+        let floorY = RoomModelBuilder.floorY(of: room)
+        guard abs(d.y) > 1e-6 else { return nil }
+        let t = (floorY - o.y) / d.y
+        guard t > 0 else { return nil }
+        let p = o + d * t
+        return SIMD2(p.x, p.z)
+    }
+
+    @objc private func handleDragPress(_ g: UILongPressGestureRecognizer) {
+        let point = g.location(in: arView)
+        switch g.state {
+        case .began:
+            guard let plan = currentPlan, let hit = handle(at: point) else { return }
+            var anchors = editedAnchors ?? plan.anchors
+            var objective = editedAnchors != nil ? editedObjectiveAnchor : plan.objectiveAnchor
+            if hit.name.hasPrefix(RouteLayer.anchorPrefix), let k = Int(hit.name.dropFirst(RouteLayer.anchorPrefix.count)) {
+                dragAnchor = k
+            } else if hit.name.hasPrefix(RouteLayer.midPrefix), let j = Int(hit.name.dropFirst(RouteLayer.midPrefix.count)) {
+                anchors.insert(SIMD2(hit.position.x, hit.position.z), at: j + 1)          // pulling a stretch adds a new point
+                if j + 1 <= objective { objective += 1 }                                  // the objective moved one place along
+                dragAnchor = j + 1
+            }
+            editedAnchors = anchors
+            editedObjectiveAnchor = objective
+            lastDragCell = nil
+            rootGestures.forEach { $0.isEnabled = false }                                 // the model must not slide while dragging
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        case .changed:
+            guard let k = dragAnchor, var anchors = editedAnchors, k < anchors.count, let grid = currentGrid, let spot = floorSpot(at: point) else { return }
+            let cell = (Int((spot.x - grid.heat.originX) / grid.heat.resolution), Int((spot.y - grid.heat.originZ) / grid.heat.resolution))
+            if let last = lastDragCell, last == cell { return }                           // only re-plan when the finger moves to a new cell
+            lastDragCell = cell
+            anchors[k] = spot
+            editedAnchors = anchors
+            if let plan = grid.planThrough(anchors: anchors, objectiveAnchor: editedObjectiveAnchor) {
+                showRoute(plan, grid, animate: false)
+                // keep the label out of the way while dragging
+            }
+        case .ended, .cancelled, .failed:
+            rootGestures.forEach { $0.isEnabled = true }
+            dragAnchor = nil
+        default: break
+        }
     }
 
     // MARK: - Hint label

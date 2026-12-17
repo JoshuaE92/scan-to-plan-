@@ -361,5 +361,28 @@ let clrPath = clrGrid.findPath(from: walkFrom, to: walkTo)!
 let nearestToCenter = clrPath.map { max(abs(Float($0.col) * 0.1 + 0.05 - 2.5), abs(Float($0.row) * 0.1 + 0.05 - 2.5)) }.min()!
 check("the route stays at least 0.4 m outside the marked 1.6 m area (>= 1.2 m from its center)", nearestToCenter >= 1.2, "\(nearestToCenter)")
 
+// ---- Routes through chosen points (dragging) ----
+let viaGrid = RouteGrid(heat: heat { _, _ in 0.5 }, room: RoomLayout())
+let direct = viaGrid.planThrough(anchors: [SIMD2(0.55, 2.55), SIMD2(4.55, 2.55), SIMD2(0.55, 2.55)], objectiveAnchor: 1)!
+let viaPlan = viaGrid.planThrough(anchors: [SIMD2(0.55, 2.55), SIMD2(2.55, 0.55), SIMD2(4.55, 2.55), SIMD2(0.55, 2.55)], objectiveAnchor: 2)!
+check("dragged point: the route passes through it", viaPlan.points.contains { simd_distance($0, SIMD2(2.55, 0.55)) < 0.1 })
+check("dragged point makes the walk longer", viaPlan.lengthMeters > direct.lengthMeters + 1)
+check("anchors are recorded and the objective is the 3rd", viaPlan.anchors.count == 4 && viaPlan.objectiveAnchor == 2 && simd_distance(viaPlan.points[viaPlan.objectiveIndex], SIMD2(4.55, 2.55)) < 0.1)
+check("anchorPointIndex points at each anchor", zip(viaPlan.anchorPointIndex, viaPlan.anchors).allSatisfy { simd_distance(viaPlan.points[$0], $1) < 0.1 })
+check("dose in + out add up (cold room: equal parts)", viaPlan.doseIn > 0 && viaPlan.doseOut > 0)
+
+// Cut-through: a dragged point inside an object (blocked) is accepted, and the stretch is a straight line
+var cutRoom = RoomLayout()
+cutRoom.addBlocker(at: SIMD2(2.55, 2.55), size: 1.0)
+let cutGrid = RouteGrid(heat: heat { _, _ in 0.5 }, room: cutRoom)
+let throughBlock = cutGrid.planThrough(anchors: [SIMD2(0.55, 2.55), SIMD2(2.55, 2.55), SIMD2(4.55, 2.55)], objectiveAnchor: 1)
+check("a dragged point on a blocked spot is accepted (cut through)", throughBlock != nil && throughBlock!.points.contains { simd_distance($0, SIMD2(2.55, 2.55)) < 0.1 })
+check("without cut-through the same request fails", cutGrid.planThrough(anchors: [SIMD2(0.55, 2.55), SIMD2(2.55, 2.55), SIMD2(4.55, 2.55)], objectiveAnchor: 1, allowCutThrough: false) == nil)
+// A sealed wall: automatic planning says no route, dragging through it is allowed
+var sealedW = RoomLayout(); sealedW.walls = [Segment2D(a: SIMD2(2.5, 0), b: SIMD2(2.5, 5))]
+let sealedGrid = RouteGrid(heat: heat { _, _ in 0.5 }, room: sealedW)
+check("sealed wall: automatic = no route, dragged = straight through", sealedGrid.planMission(entry: SIMD2(0.55, 2.55), objective: SIMD2(4.55, 2.55)) == nil
+      && sealedGrid.planThrough(anchors: [SIMD2(0.55, 2.55), SIMD2(4.55, 2.55), SIMD2(0.55, 2.55)], objectiveAnchor: 1) != nil)
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

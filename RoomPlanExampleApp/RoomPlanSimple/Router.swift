@@ -43,6 +43,9 @@ struct RoutePlan {
     let lengthMeters: Double
     let rateAtObjective: Double            // uSv/h
     let stayLimitMinutes: Double           // how long you could stay before the budget runs out
+    let anchors: [SIMD2<Float>]            // the points the route visits (entry, any dragged points, objective, exit)
+    let anchorPointIndex: [Int]            // index in `points` of each anchor
+    let objectiveAnchor: Int               // which anchor is the objective
     var totalDose: Double { doseIn + doseAtObjective + doseOut }
 }
 
@@ -223,23 +226,66 @@ struct RouteGrid {
             let d = simd_distance(heat.cellCenter(col: i % width, row: i / width), hottest)
             if d < bestD { bestD = d; objectiveCell = (i % width, i / width) }
         }
-        guard let objCell = objectiveCell,
-              let inPath = findPath(from: entryCell, to: objCell),
-              let outPath = findPath(from: objCell, to: exitCell) else { return nil }
+        guard let objCell = objectiveCell else { return nil }
+        let center = { (c: (col: Int, row: Int)) in self.heat.cellCenter(col: c.col, row: c.row) }
+        return planThrough(anchors: [center(entryCell), center(objCell), center(exitCell)], objectiveAnchor: 1,
+                           hottest: hottest, allowCutThrough: false)
+    }
 
-        let points = (inPath + outPath.dropFirst()).map { heat.cellCenter(col: $0.col, row: $0.row) }
-        let (doseIn, lenIn) = dose(of: inPath)
-        let (doseOut, lenOut) = dose(of: outPath)
+    // MARK: - Routes through chosen points (dragging the path)
+
+    /// A route that visits `anchors` in order (entry first, exit last; `objectiveAnchor` is where the crew works).
+    /// Between two anchors it uses the cheapest-dose path (A*). If an anchor sits where the scan says "blocked",
+    /// or no path exists, and `allowCutThrough` is true, that stretch is a straight line: the person who is
+    /// standing in the room said "we can pass here", and that call is theirs.
+    func planThrough(anchors: [SIMD2<Float>], objectiveAnchor: Int, hottest: SIMD2<Float>? = nil, allowCutThrough: Bool = true) -> RoutePlan? {
+        guard anchors.count >= 2, objectiveAnchor >= 0, objectiveAnchor < anchors.count else { return nil }
+        let cells = anchors.map { clampedCell(of: $0) }
+        var all: [(col: Int, row: Int)] = [cells[0]]
+        var anchorIndex = [0]
+        for k in 0..<(cells.count - 1) {
+            let a = cells[k], b = cells[k + 1]
+            var segment: [(col: Int, row: Int)]?
+            if isFree(a.col, a.row) && isFree(b.col, b.row) { segment = findPath(from: a, to: b) }
+            if segment == nil {
+                guard allowCutThrough else { return nil }
+                segment = straightLine(from: a, to: b)
+            }
+            all += segment!.dropFirst()
+            anchorIndex.append(all.count - 1)
+        }
+        let objIndex = anchorIndex[objectiveAnchor]
+        let (doseIn, lenIn) = dose(of: Array(all[0...objIndex]))
+        let (doseOut, lenOut) = dose(of: Array(all[objIndex...]))
+        let objCell = cells[objectiveAnchor]
         let rate = Double(heat.values[objCell.row * width + objCell.col])
         let atObjective = rate * settings.timeAtObjectSeconds / 3600
         let remaining = settings.doseLimitMicroSv - doseIn - doseOut
         let stay = rate > 1e-9 ? max(remaining, 0) / rate * 60 : .infinity
-        return RoutePlan(points: points, objectiveIndex: inPath.count - 1,
-                         entry: heat.cellCenter(col: entryCell.col, row: entryCell.row),
-                         objective: heat.cellCenter(col: objCell.col, row: objCell.row), hottest: hottest,
+        let hot = hottest ?? (0..<heat.values.count).filter({ heat.inside[$0] }).max(by: { heat.values[$0] < heat.values[$1] })
+            .map { heat.cellCenter(col: $0 % width, row: $0 / width) } ?? anchors[objectiveAnchor]
+        return RoutePlan(points: all.map { heat.cellCenter(col: $0.col, row: $0.row) }, objectiveIndex: objIndex,
+                         entry: heat.cellCenter(col: cells[0].col, row: cells[0].row),
+                         objective: heat.cellCenter(col: objCell.col, row: objCell.row), hottest: hot,
                          doseIn: doseIn, doseOut: doseOut, doseAtObjective: atObjective,
                          walkSeconds: (lenIn + lenOut) / settings.walkingSpeed, lengthMeters: lenIn + lenOut,
-                         rateAtObjective: rate, stayLimitMinutes: stay)
+                         rateAtObjective: rate, stayLimitMinutes: stay,
+                         anchors: cells.map { heat.cellCenter(col: $0.col, row: $0.row) }, anchorPointIndex: anchorIndex,
+                         objectiveAnchor: objectiveAnchor)
+    }
+
+    private func clampedCell(of p: SIMD2<Float>) -> (col: Int, row: Int) {
+        (min(max(Int(((p.x - heat.originX) / heat.resolution).rounded(.down)), 0), width - 1),
+         min(max(Int(((p.y - heat.originZ) / heat.resolution).rounded(.down)), 0), height - 1))
+    }
+
+    /// Cells along a straight line from a to b, one step at a time (so neighbours are always adjacent)
+    private func straightLine(from a: (col: Int, row: Int), to b: (col: Int, row: Int)) -> [(col: Int, row: Int)] {
+        let steps = max(abs(b.col - a.col), abs(b.row - a.row), 1)
+        return (0...steps).map { i in
+            let f = Float(i) / Float(steps)
+            return (a.col + Int((Float(b.col - a.col) * f).rounded()), a.row + Int((Float(b.row - a.row) * f).rounded()))
+        }
     }
 
     /// Dose (uSv) and length (m) of walking a path, using the heat map estimate (not the pessimistic planning rate)
@@ -302,6 +348,9 @@ struct RouteFile: Codable {
     let entry: [Float]                    // [x, z]
     let objective: [Float]                // [x, z]
     let avoidedTags: [String]             // ids of tags with "route avoids this" that were in force
+    let anchors: [[Float]]                // [x, z] of every point the route visits (entry, dragged points, objective, exit)
+    let objectiveAnchor: Int              // which anchor is the objective
+    let edited: Bool                      // true = the person dragged the route by hand
     let simulated: Bool
 
     enum CodingKeys: String, CodingKey {
@@ -312,10 +361,11 @@ struct RouteFile: Codable {
         case stayLimitMin = "stay_limit_min"
         case entry, objective
         case avoidedTags = "avoided_tags"
+        case anchors, objectiveAnchor = "objective_anchor", edited
         case simulated
     }
 
-    init(plan: RoutePlan, settings: RouterSettings, floorY: Float, avoidedTags: [String]) {
+    init(plan: RoutePlan, settings: RouterSettings, floorY: Float, avoidedTags: [String], edited: Bool = false) {
         points = plan.points.map { [$0.x, floorY, $0.y] }
         totalDose = plan.totalDose
         walkTimeMin = plan.walkSeconds / 60
@@ -324,6 +374,9 @@ struct RouteFile: Codable {
         entry = [plan.entry.x, plan.entry.y]
         objective = [plan.objective.x, plan.objective.y]
         self.avoidedTags = avoidedTags
+        anchors = plan.anchors.map { [$0.x, $0.y] }
+        objectiveAnchor = plan.objectiveAnchor
+        self.edited = edited
         simulated = true
     }
 }
