@@ -22,3 +22,10 @@ Why parked: needs the heat map + router first (Checkpoint B); the research angle
 - **Wall shielding:** walls absorb radiation (NIST attenuation); the hook exists in `RadiationPhysics.doseRate`, the wall-crossing math is not written, so readings currently "leak" through walls.
 - **Detector height:** real ground robots sit ~0.4 m above the floor; the phone is ~1 m.
 - Detector calibration numbers are invented (0.5 background cps, 3 cps per µSv/h); real data needs its own.
+
+## Route drawing (Joshua's idea, Dec 17) - built as "Draw route"
+- Instead of only "set start + objective, then generate", **draw the route with a finger** on the model: "go here, here, then here". The app cleans the sketch (drops wobble, snaps points off boxes onto floor, joins the points with the dose-aware A*), so the human intent is kept and the human error is fixed.
+- Built: first point = entry, last point = objective, then the route walks back to the entry.
+- **Still to do:** the entry and the exit can differ (a case where you know the way you came in cannot be the way you leave): draw the whole path you WILL follow, then set the objective somewhere ALONG it (not only at the end).
+- Related: walking the real room and dropping waypoints where you stand (needs the model aligned to the room at 1:1; a separate, bigger step).
+- Dragging a white handle on the route also reshapes it; dragging onto a blocked spot means "I can pass here" (cut through).

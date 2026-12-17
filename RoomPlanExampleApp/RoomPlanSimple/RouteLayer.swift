@@ -45,6 +45,13 @@ enum RouteLayer {
             + String(format: "walk ~%.1f min · stay limit %@ at the objective (budget %.0f µSv, assumed)", minutes, stay, settings.doseLimitMicroSv)
     }
 
+    /// Flat-color material, visible from every side (iOS 17: the meshes have both windings instead)
+    static func material(_ color: UIColor) -> UnlitMaterial {
+        var m = UnlitMaterial(color: color)
+        if #available(iOS 18.0, *) { m.faceCulling = .none }
+        return m
+    }
+
     // MARK: - Handles (drag these to reshape the route)
 
     static let handleColor = UIColor.white

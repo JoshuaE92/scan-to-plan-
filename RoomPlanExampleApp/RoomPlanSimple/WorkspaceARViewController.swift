@@ -48,6 +48,11 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var lastDragCell: (Int, Int)?
     private var rootGestures: [EntityGestureRecognizer] = []
     private let dragPress = UILongPressGestureRecognizer()
+    // Drawing a route with a finger
+    private let drawButton = UIButton(type: .system)
+    private let drawPan = UIPanGestureRecognizer()
+    private var drawMode = false
+    private var drawStroke: [SIMD2<Float>] = []
     private var tags: [Tag] = []
     private var addTagMode = false
     private let layerStack = UIStackView()
@@ -111,6 +116,12 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         dragPress.addTarget(self, action: #selector(handleDragPress(_:)))
         arView.addGestureRecognizer(dragPress)
 
+        // Draw mode: one finger drawing on the floor (the model's own gestures are switched off meanwhile)
+        drawPan.maximumNumberOfTouches = 1
+        drawPan.delegate = self
+        drawPan.addTarget(self, action: #selector(handleDrawPan(_:)))
+        arView.addGestureRecognizer(drawPan)
+
         // Every frame: turn the tag labels to face the camera so they read from any side
         updateSubscription = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] _ in self?.faceLabels() }
     }
@@ -159,6 +170,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         objectiveButton.isHidden = survey == nil
         layerStack.isHidden = false
         tagButton.isHidden = false
+        drawButton.isHidden = survey == nil
         applyLayers()
         updateHint(placed: true)
     }
@@ -224,6 +236,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         routeLabel.isHidden = true
         layerStack.isHidden = true
         tagButton.isHidden = true
+        drawButton.isHidden = true
+        if drawMode { drawTapped() }
         addTagMode = false
         updateHint(placed: false)
     }
@@ -380,9 +394,21 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         tagButton.addTarget(self, action: #selector(addTagTapped), for: .touchUpInside)
         tagButton.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tagButton)
+        var drawConfig = UIButton.Configuration.filled()
+        drawConfig.title = "✎ Draw route"
+        drawConfig.baseBackgroundColor = RouteLayer.routeColor
+        drawConfig.baseForegroundColor = .white
+        drawConfig.cornerStyle = .capsule
+        drawButton.configuration = drawConfig
+        drawButton.isHidden = true
+        drawButton.addTarget(self, action: #selector(drawTapped), for: .touchUpInside)
+        drawButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(drawButton)
         NSLayoutConstraint.activate([
             tagButton.topAnchor.constraint(equalTo: layerStack.bottomAnchor, constant: 10),
             tagButton.trailingAnchor.constraint(equalTo: layerStack.trailingAnchor),
+            drawButton.topAnchor.constraint(equalTo: tagButton.bottomAnchor, constant: 8),
+            drawButton.trailingAnchor.constraint(equalTo: layerStack.trailingAnchor),
         ])
         applyLayers()
     }
@@ -677,9 +703,69 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
     }
 
+    // MARK: - Drawing a route with a finger
+
+    @objc private func drawTapped() {
+        drawMode.toggle()
+        addTagMode = false
+        pickMode = .none
+        rootGestures.forEach { $0.isEnabled = !drawMode }                  // no sliding or turning the model while drawing
+        drawButton.configuration?.baseBackgroundColor = drawMode ? .systemGreen : RouteLayer.routeColor
+        drawButton.configuration?.title = drawMode ? "Drawing…  tap to cancel" : "✎ Draw route"
+        roomContent?.findEntity(named: "DrawPreview")?.removeFromParent()
+        drawStroke = []
+        hintLabel.text = drawMode ? "  Drag your finger across the model's floor: start where you enter, end at the objective.  "
+                                  : "  Pinch to scale, twist with two fingers to rotate, drag to move. Walk around it.  "
+    }
+
+    @objc private func handleDrawPan(_ g: UIPanGestureRecognizer) {
+        guard drawMode else { return }
+        switch g.state {
+        case .began, .changed:
+            guard let spot = floorSpot(at: g.location(in: arView)) else { return }
+            if let last = drawStroke.last, simd_distance(last, spot) < 0.1 { return }          // a point every 10 cm is plenty
+            drawStroke.append(spot)
+            showDrawPreview()
+        case .ended:
+            finishDrawing()
+        case .cancelled, .failed:
+            drawStroke = []
+            roomContent?.findEntity(named: "DrawPreview")?.removeFromParent()
+        default: break
+        }
+    }
+
+    /// The raw stroke as a thin white line while the finger is down
+    private func showDrawPreview() {
+        guard let roomContent else { return }
+        roomContent.findEntity(named: "DrawPreview")?.removeFromParent()
+        let y = RoomModelBuilder.floorY(of: room) + 0.1
+        guard drawStroke.count >= 2, let mesh = RouteLayer.tube(drawStroke.map { SIMD3($0.x, y, $0.y) }, radius: 0.03) else { return }
+        let preview = ModelEntity(mesh: mesh, materials: [RouteLayer.material(.white)])
+        preview.name = "DrawPreview"
+        roomContent.addChild(preview)
+    }
+
+    /// Finger lifted: clean the stroke up, plan through it, and draw the route.
+    /// The first point is the entry, the last is the objective, and the route walks back to the entry.
+    private func finishDrawing() {
+        let stroke = drawStroke
+        drawStroke = []
+        roomContent?.findEntity(named: "DrawPreview")?.removeFromParent()
+        guard let survey, stroke.count >= 2,
+              let (_, grid) = RouteLayer.plan(scan: scan, survey: survey, tags: tags) else { drawTapped(); return }
+        let key = grid.cleanSketch(stroke)
+        guard key.count >= 2 else { drawTapped(); return }
+        editedAnchors = key + [key[0]]                       // walk the drawn path, then back to where it started
+        editedObjectiveAnchor = key.count - 1
+        drawTapped()                                         // leave draw mode (turns the model's gestures back on)
+        suggestRouteTapped()
+    }
+
     // MARK: - Dragging the route
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === drawPan { return drawMode }
         guard gestureRecognizer === dragPress else { return true }
         return pickMode == .none && !addTagMode && handle(at: dragPress.location(in: arView)) != nil
     }

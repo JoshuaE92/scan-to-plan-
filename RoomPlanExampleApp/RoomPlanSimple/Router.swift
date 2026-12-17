@@ -302,6 +302,40 @@ struct RouteGrid {
     }
 }
 
+// MARK: - Drawn routes: clean up a finger sketch
+
+extension RouteGrid {
+
+    /// A finger stroke -> a few key points. Two clean-ups for human error:
+    ///  1. simplify: drop wobble (Ramer-Douglas-Peucker: keep a point only if the line bends more than `tolerance` meters there)
+    ///  2. snap: a point that landed on a blocked spot moves to the nearest free floor if one is within `snapRadius`
+    /// The planner then joins the key points with the cheapest-dose path, which keeps the route out of walls and boxes.
+    func cleanSketch(_ stroke: [SIMD2<Float>], tolerance: Float = 0.3, snapRadius: Float = 0.4) -> [SIMD2<Float>] {
+        guard stroke.count >= 2 else { return stroke }
+        return RouteGrid.simplify(stroke, tolerance: tolerance).map { p in
+            if let c = cell(of: p), isFree(c.col, c.row) { return p }
+            if let free = nearestFreeCell(to: p) {
+                let center = heat.cellCenter(col: free.col, row: free.row)
+                if simd_distance(center, p) <= snapRadius { return center }
+            }
+            return p                                          // can't snap: keep it (the person may mean to cut through)
+        }
+    }
+
+    static func simplify(_ pts: [SIMD2<Float>], tolerance: Float) -> [SIMD2<Float>] {
+        guard pts.count > 2, let a = pts.first, let b = pts.last else { return pts }
+        var farthest = 0, farthestD: Float = 0
+        for i in 1..<(pts.count - 1) {
+            let d = distance(from: pts[i], to: Segment2D(a: a, b: b))
+            if d > farthestD { farthestD = d; farthest = i }
+        }
+        guard farthestD > tolerance else { return [a, b] }
+        let left = simplify(Array(pts[0...farthest]), tolerance: tolerance)
+        let right = simplify(Array(pts[farthest...]), tolerance: tolerance)
+        return left + right.dropFirst()
+    }
+}
+
 /// A small priority queue (smallest priority first) for A*
 struct MinHeap {
     private var items: [(priority: Double, index: Int)] = []

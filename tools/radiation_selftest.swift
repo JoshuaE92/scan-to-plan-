@@ -384,5 +384,27 @@ let sealedGrid = RouteGrid(heat: heat { _, _ in 0.5 }, room: sealedW)
 check("sealed wall: automatic = no route, dragged = straight through", sealedGrid.planMission(entry: SIMD2(0.55, 2.55), objective: SIMD2(4.55, 2.55)) == nil
       && sealedGrid.planThrough(anchors: [SIMD2(0.55, 2.55), SIMD2(4.55, 2.55), SIMD2(0.55, 2.55)], objectiveAnchor: 1) != nil)
 
+// ---- Drawn routes: cleaning up a finger sketch ----
+// A wobbly stroke along z = 2.5 from x = 0.5 to 4.5 (+/- 5 cm wobble) simplifies to its two ends
+let wobble: [SIMD2<Float>] = (0...40).map { i in SIMD2(0.5 + Float(i) * 0.1, 2.5 + (i % 2 == 0 ? 0.05 : -0.05)) }
+let simple = RouteGrid.simplify(wobble, tolerance: 0.3)
+check("wobbly straight stroke simplifies to 2 points", simple.count == 2 && simd_distance(simple[0], wobble[0]) < 1e-5 && simd_distance(simple[1], wobble.last!) < 1e-5, "\(simple.count)")
+// An L-shaped stroke keeps its corner
+let lStroke: [SIMD2<Float>] = (0...20).map { SIMD2(0.5 + Float($0) * 0.1, 1.0) } + (1...20).map { SIMD2(2.5, 1.0 + Float($0) * 0.1) }
+let lSimple = RouteGrid.simplify(lStroke, tolerance: 0.3)
+check("an L-shaped stroke keeps its corner (3 points)", lSimple.count == 3 && simd_distance(lSimple[1], SIMD2(2.5, 1.0)) < 0.15, "\(lSimple)")
+// A point drawn on a blocked box snaps to free floor next to it; one far from any free floor is left alone
+var sketchRoom = RoomLayout(); sketchRoom.addBlocker(at: SIMD2(2.5, 2.5), size: 1.0)
+let sketchGrid = RouteGrid(heat: heat { _, _ in 0.5 }, room: sketchRoom)
+let snapped = sketchGrid.cleanSketch([SIMD2(0.5, 0.5), SIMD2(2.5, 2.1)])      // 2.1 is inside the box (2.0...3.0 plus margin), 0.1 m from its edge
+check("a point drawn on a box snaps to free floor nearby", { let c = sketchGrid.cell(of: snapped[1])!; return sketchGrid.isFree(c.col, c.row) && simd_distance(snapped[1], SIMD2(2.5, 2.1)) <= 0.4 }())
+let stay = sketchGrid.cleanSketch([SIMD2(0.5, 0.5), SIMD2(2.5, 2.5)])         // dead center of the box: too far from free floor to snap
+check("a point deep inside a box is kept (the person may mean to cut through)", simd_distance(stay[1], SIMD2(2.5, 2.5)) < 1e-5)
+// The whole idea: draw -> clean -> plan through it, entry first, objective last, back to the entry
+let drawn = sketchGrid.cleanSketch([SIMD2(0.5, 0.5), SIMD2(0.5, 4.0), SIMD2(4.0, 4.0)])
+let drawnPlan = sketchGrid.planThrough(anchors: drawn + [drawn[0]], objectiveAnchor: drawn.count - 1)!
+check("drawn route: starts at the first point, objective = last point, ends back at the start",
+      simd_distance(drawnPlan.points.first!, SIMD2(0.5, 0.5)) < 0.1 && simd_distance(drawnPlan.points[drawnPlan.objectiveIndex], SIMD2(4.0, 4.0)) < 0.1 && simd_distance(drawnPlan.points.last!, SIMD2(0.5, 0.5)) < 0.1)
+
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
