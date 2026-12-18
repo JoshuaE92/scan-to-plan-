@@ -5,7 +5,7 @@ Demo: **Thu Jan 7, 2027 (recorded video + slides)**
 ---
 
 ## 1. One-liner
-One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag what matters, plan the safest path with a dose budget, and save it as a tabletop AR scene for briefings and training.
+One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag what matters, plan the safest path with a dose budget, and save it so the team can reopen it (AR on a table, or walked through life-size) for briefings and training.
 
 ## 2. Problem (what DOE presenters said)
 - Old facilities and removal sites are dangerous to enter. DOE wants recon **before** people go in (Y-12; ORETTC is building drone programs and digital twins of old facilities).
@@ -30,7 +30,7 @@ One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag 
 4. The planner reviews the tags: keeps, fixes or deletes them, and adds notes.
 5. The planner gets the safest route plus a dose budget.
 6. (Stretch X7) The replay slider shows the scan path and readings over time.
-7. The plan is saved as a tabletop AR scene for the crew briefing and reused for training.
+7. The plan is saved; the crew reopens it in Workspace or Walkthrough for the briefing, and trainers reuse it.
 
 ## 5. Features
 
@@ -44,7 +44,7 @@ One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag 
 | M5 | **Review** | Tags can be kept, edited (label/note) or deleted; AI vs human tags look different |
 | M6 | **Safest path + dose budget** | A **Suggest route** button (nothing is drawn until it is tapped). Default mission: entry = where the survey started, objective = nearest free floor to the hottest spot (a rule, not AI), exit = the entry. The route draws itself as a trail and pulses where it crosses the hottest zone, then continues to the exit. Label: "dose X µSv (in + time at objective + out), ~Y min, stay limit Z min". Tap to change entry or objective. Dragging the path = stretch (IDEAS.md) |
 | M8 | **Layer toggles** | Separate on/off for room, heat map, readings, tags, path |
-| M9 | **Save → briefing (tabletop) mode** | The finished plan is saved and reopens small on a table: read-only, slowly auto-spins, pinch to zoom, path + tags + dose visible. Used to brief a crew or a trainee face to face. No card needed |
+| M9 | **Save + reopen** (was: tabletop mode) | A saved scan reopens exactly as left: tags, route (incl. custom start/objective), layers. **Changed Dec 17:** no separate tabletop/briefing mode. Saved scans already keep tags, route and readings; opening one in **Workspace** (AR on a table, people around one phone) or **Walkthrough** (life-size, inside the room) does the same job, and better. Briefing and training = open a saved scan from the list. Shared understanding across phones = S6 (share plan). |
 
 ### Should-have
 - S1 **AI identify + context** (the AI's real job, because LiDAR can't tell a barrel from a box):
@@ -109,7 +109,7 @@ Unity · real radiation detection · drone flight · AI threat actors · alarm/o
 - **UT Austin** digital-twin AR radiation work (sites.utexas.edu/nrg/digital-twin-ar-radiation/), and McGee et al. 2024 on AR radiation visualization styles (users preferred "banded"; arxiv.org/abs/2403.05403)
 - **INL RadSource MR:** headset tool for sealed-source removal planning (walkthroughs, measuring, hazard zones, placing containers, saved sessions). Controlled access; no training/tabletop mentioned.
 - **LLNL TARANTULA** (AR/VR emergency training), **RaFTS** (simulated radiation on real detectors).
-- **Our angle:** phone/drone scan · radiation heat map · AI tagging + human review · every plan becomes a reusable tabletop training scene · cheap, closed-loop.
+- **Our angle:** phone/drone scan · radiation heat map · AI tagging + human review · every saved plan is a reusable training scene (on a table in AR, or walked through) · cheap, closed-loop.
 
 ## 10. Risks
 | Risk | Plan |
@@ -121,4 +121,4 @@ Unity · real radiation detection · drone flight · AI threat actors · alarm/o
 | Demo day failure | Record the video by Jan 5 |
 
 ## 11. Assumptions slide
-Heat map and dose label say **SIMULATED** on screen; numbers are illustrative, not operational · the phone/AI never detects radiation · the accuracy metric measures map interpolation only · walking speed is a setting (default 0.5 m/s, in protective gear) · dose budget framed as ALARA under 10 CFR 835 (5 rem/yr limit; per-task budget set by the planner) · no real DOE/lab spaces scanned · only photo crops from my own demo scans (never real DOE or lab spaces) plus object lists and summary numbers go to the public AI API; real use points the same calls at a government-approved or on-site model · Radiation is simulated with real constants · an iPhone stands in for a drone/robot · AI uses a public API for the demo (government cloud in real use) · the tabletop export is a static snapshot · door sizes depend on scan quality.
+Heat map and dose label say **SIMULATED** on screen; numbers are illustrative, not operational · the phone/AI never detects radiation · the accuracy metric measures map interpolation only · walking speed is a setting (default 0.5 m/s, in protective gear) · dose budget framed as ALARA under 10 CFR 835 (5 rem/yr limit; per-task budget set by the planner) · no real DOE/lab spaces scanned · only photo crops from my own demo scans (never real DOE or lab spaces) plus object lists and summary numbers go to the public AI API; real use points the same calls at a government-approved or on-site model · Radiation is simulated with real constants · an iPhone stands in for a drone/robot · AI uses a public API for the demo (government cloud in real use) · a saved plan is a snapshot · door sizes depend on scan quality.

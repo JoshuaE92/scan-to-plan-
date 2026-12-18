@@ -14,10 +14,10 @@ Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (when; find today's 
 - If a request isn't in PRD.md, say so and ask before building it (scope creep is the #1 risk).
 - If you're not sure an Apple API exists or works that way, **say so** and suggest a quick test. Don't invent APIs.
 
-## Locked decisions (don't re-debate)
+## Current decisions (Joshua can reopen any of these; don't treat them as reasons to resist a change he asks about. Weigh his idea on its merits, then update this list when he decides)
 - Native iOS: Swift + SwiftUI + RealityKit + ARKit + RoomPlan. **No Unity, no web app.**
 - **Everything runs inside the app** (simulation, heat map, route, dose in Swift). Python on the Mac is a dev tool only, never in the demo.
-- Two modes: **Workspace** (big, interactive, built first) and **Tabletop** (saved, smaller, for briefings). Printed-card AR = stretch.
+- Views: **Workspace** (AR, the planning view) and **Walkthrough** (life-size, experiment). No separate Tabletop mode (dropped Dec 17): briefing/training = reopen a saved scan in either view. Printed-card AR = stretch.
 - Radiation is **simulated** with real constants; the phone stands in for a drone/robot.
 - The scan happens **inside our own app** (RoomPlan), not KIRI. KIRI is only a backup if Developer Mode on dad's phone isn't possible.
 - AI = one image-capable LLM API: **tap-to-identify objects (from saved scan keyframes) with DOE context** + briefing text. AI output is always a suggestion for human review. Hot spot → nearest object is a rule, not AI. Manual tag button as backup. Tags are **parented to the room root**: on the tapped box, or on the floor/wall if the scan missed the object. Never pitch "AI found the source." Share round trip (S6) only after Checkpoint C.

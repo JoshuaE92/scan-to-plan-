@@ -10,7 +10,7 @@
  │ 4. Safest path + dose budget (Swift A*)                     │
  │ 5. AI tags + overview (LLM API) → human review              │
  │ 6. WORKSPACE MODE: big view, walk around, tap to add, toggles│
- │ 7. Save plan → TABLETOP MODE: smaller, finished, for briefing│
+ │ 7. Save plan → reopen in Workspace or Walkthrough to brief   │
  └─────────────────────────────────────────────────────────────┘
  💻 Python on the Mac = dev tools only (never in the demo):
     prototype/check the math, accuracy vs hidden sources,
@@ -18,10 +18,10 @@
 ```
 Scans captured on dad's phone are moved to my phone **only during development** (AirDrop / Files). In the real product the same device scans and plans.
 
-## Two view modes
+## View modes
 - **Workspace mode** (built first): the scan placed in front of you, scaled up or down; walk around it, tap to add tags/notes, all layers + toggles, replay. The planning view.
-- **Tabletop mode** (built Jan 2): a saved plan reopened smaller and finished, for briefings/training. Mostly viewing.
-- **Briefing (tabletop) mode** details: read-only, slow auto-spin, pinch to zoom, all saved layers.
+- **Walkthrough mode** (experiment, Dec 17): the same room at life size from a person's eye; joystick, wall collision, tap a spot to see the scan photo of it. Same scan coordinates, nothing copied.
+- **Changed Dec 17:** no separate tabletop/briefing mode. Saved scans already keep tags, route and readings; opening one in **Workspace** (AR on a table, people around one phone) or **Walkthrough** (life-size, inside the room) does the same job, and better. Briefing and training = open a saved scan from the list. Shared understanding across phones = S6 (share plan).
 - **Printed-card AR** (stretch): only if using physical props (blocks or a printed floor plan); ARKit image tracking.
 
 ## Collaboration path (not built; shows room to grow)
@@ -81,7 +81,7 @@ If a real file has no calibration, the heat map is shown in **counts per second*
   "status":"pending|kept|edited","author":"Josh","updatedAt":"ISO-8601"}]
 ```
 
-**plan.json** (a saved plan = tabletop scene)
+**plan.json** (a saved plan)
 ```json
 {"scan":"scan.usdz","layers":{"room":true,"heatmap":true,"readings":false,"tags":true,"path":true},
  "tags":"tags.json","route":"route.json","heatmap":"heatmap.json","created":"ISO-8601"}
@@ -139,7 +139,7 @@ Test of the claim: load `data/manchester/lunl/LUNL_radiation_data.txt` through t
 | Simulation | Hidden sources → readings along the path (formula below) | Swift math |
 | HeatMap | Readings → grid + texture image | Swift (inverse-distance first) |
 | Router | A* on the grid, dose + stay limit | Swift |
-| Storage | Save/load plan.json, tags.json; open as tabletop | Files app / Documents |
+| Storage | Save/load plan.json, tags.json; reopen exactly as left | Files app / Documents |
 
 ## AI calls
 **Keyframes (captured during the scan, needed because scanning only happens on dad's phone):** every ~1 s save a camera photo + camera transform + intrinsics → `keyframes/NNN.jpg` + `keyframes.json`. Later, to identify an object: pick the keyframe where the object's box center is most centered/visible (project with the saved camera) → crop → send to the LLM.

@@ -52,7 +52,7 @@ Optional if energized: 💻 Python check of the math (accuracy number vs hidden 
 
 ---
 
-## Week 3 (Dec 28–Jan 3): AI, tags, briefing mode
+## Week 3 (Dec 28–Jan 3): AI, tags, sharing
 Still one main task per day; bigger days if I have time.
 
 | Day | Main task | Done when |
@@ -62,7 +62,7 @@ Still one main task per day; bigger days if I have time.
 | Wed Dec 30 | Review: keep / edit / delete tags; save + load `tags.json` | Tags survive an app restart |
 | Thu Dec 31 | Hot spot → nearest object rule + **auto-identify every detected object** (loop the Dec 28 call) + AI briefing text | After a scan, each detected object has a pending suggestion to keep/edit/delete; the briefing text appears |
 | Fri Jan 1 | 🎆 OFF / catch-up · record a 2nd fallback clip | — |
-| Sat Jan 2 | **Briefing (tabletop) mode** | Saved plan opens small on a table, spins, pinch to zoom |
+| Sat Jan 2 | ~~Briefing (tabletop) mode~~ dropped Dec 17 (see PRD M9). Instead: **reopen check**: a saved scan comes back exactly as left (tags, route, custom start/objective) | Close the app, reopen the scan: everything is where I left it |
 | Sun Jan 3 | **Catch-up first.** If Checkpoint C already passed: Share plan round trip (S6), else it's a slide | Phone B adds a tag, sends it back, Phone A merges it |
 
 ✅ **Checkpoint C (Jan 3):** full demo story runs end to end.
@@ -86,7 +86,7 @@ Still one main task per day; bigger days if I have time.
 4. Doorway fit check
 5. AI overview
 6. Share plan (keep it as a slide instead)
-**Never cut:** scan → workspace → heat map → path/dose → toggles → tags → briefing mode.
+**Never cut:** scan → workspace → heat map → path/dose → toggles → tags → save + reopen.
 
 ## Rules that make this hard to fail
 - Each day has ONE task with a clear "done when." Finish it, then stop.
