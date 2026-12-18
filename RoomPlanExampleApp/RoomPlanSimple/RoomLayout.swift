@@ -147,3 +147,99 @@ struct RoomLayout {
         return p + r * t
     }
 }
+
+// MARK: - Walking (Walkthrough experiment)
+/*
+How a person collides with the room. The standard answer in games and walkthrough tools is a kinematic
+capsule "character controller" that moves, then slides along what it hits (Unity CharacterController,
+Unreal, Apple's RealityKit CharacterControllerComponent). From above, a capsule is a circle, and our room
+is already 2D, so we do the 2D version ourselves: it runs on the Mac tests and on the iOS 17.1 phone.
+
+Each small step: move the circle, then push it back out of anything it overlaps. The push-out is along the
+surface normal, so the part of the motion INTO a wall is removed and the part ALONG it stays = sliding.
+Steps are small (half a radius) so a fast move can't jump through a thin wall ("tunneling").
+
+Blockers = wall segments (with door/opening gaps cut out; windows stay solid) + each object's 4 sides.
+RoomPlan walls have zero thickness, so the circle's radius is the only "thickness" a wall has.
+*/
+extension RoomLayout {
+
+    static let walkerRadius: Float = 0.25      // meters: shoulder width ~0.5 m
+
+    /// Everything a walker can't pass: walls minus the doorways, plus the object outlines
+    func blockingSegments() -> [Segment2D] {
+        var out: [Segment2D] = []
+        for w in walls {
+            let along = w.b - w.a
+            let len = simd_length(along)
+            guard len > 1e-6 else { continue }
+            let axis = along / len
+            // Doorway intervals (distance along this wall) that sit on this wall
+            var cuts: [(Float, Float)] = []
+            for p in passages {
+                let pa = p.a - w.a, pb = p.b - w.a
+                let offA = abs(pa.x * axis.y - pa.y * axis.x), offB = abs(pb.x * axis.y - pb.y * axis.x)
+                guard max(offA, offB) <= gapHalfDepth else { continue }
+                let s0 = simd_dot(pa, axis), s1 = simd_dot(pb, axis)
+                cuts.append((max(0, min(s0, s1)), min(len, max(s0, s1))))
+            }
+            cuts.sort { $0.0 < $1.0 }
+            var cursor: Float = 0
+            for (c0, c1) in cuts where c1 > c0 {
+                if c0 > cursor { out.append(Segment2D(a: w.a + axis * cursor, b: w.a + axis * c0)) }
+                cursor = max(cursor, c1)
+            }
+            if cursor < len { out.append(Segment2D(a: w.a + axis * cursor, b: w.b)) }
+        }
+        for o in objects {
+            let x = o.axisX * o.halfWidth, z = o.axisZ * o.halfDepth
+            let c = [o.center - x - z, o.center + x - z, o.center + x + z, o.center - x + z]
+            for i in 0..<4 { out.append(Segment2D(a: c[i], b: c[(i + 1) % 4])) }
+        }
+        return out
+    }
+
+    /// Where a walker standing at `p` ends up after trying to move by `delta` (meters).
+    /// Pass `blockers` from `blockingSegments()` once (not every frame).
+    static func walk(from p: SIMD2<Float>, by delta: SIMD2<Float>, blockers: [Segment2D], radius: Float = walkerRadius) -> SIMD2<Float> {
+        let dist = simd_length(delta)
+        guard dist > 1e-7 else { return p }
+        let steps = max(1, Int((dist / (radius * 0.5)).rounded(.up)))
+        let step = delta / Float(steps)
+        var pos = p
+        for _ in 0..<steps {
+            let before = pos
+            pos += step
+            for _ in 0..<3 {                                   // 3 passes settle corners (two walls at once)
+                var pushed = false
+                for s in blockers {
+                    let c = closestPoint(on: s, to: pos)
+                    let d = pos - c
+                    let l = simd_length(d)
+                    if l < radius {
+                        // Exactly on the line: push away from where we came from
+                        let n = l > 1e-6 ? d / l : (simd_length(step) > 0 ? -simd_normalize(step) : SIMD2(0, 1))
+                        pos = c + n * radius
+                        pushed = true
+                    }
+                }
+                if !pushed { break }
+            }
+            // Still overlapping after the push-outs = squeezed between two walls (a gap narrower than the
+            // person): refuse this step instead of letting the last push-out win and pop through
+            if blockers.contains(where: { simd_length(pos - closestPoint(on: $0, to: pos)) < radius - 0.01 }) { pos = before }
+        }
+        return pos
+    }
+
+    static func closestPoint(on s: Segment2D, to p: SIMD2<Float>) -> SIMD2<Float> {
+        let ab = s.b - s.a
+        let len2 = simd_dot(ab, ab)
+        guard len2 > 1e-12 else { return s.a }
+        let t = max(0, min(1, simd_dot(p - s.a, ab) / len2))
+        return s.a + ab * t
+    }
+
+    /// Widths (meters) of the doorways and openings people can walk through
+    var passageWidths: [Float] { passages.map { simd_length($0.b - $0.a) } }
+}
