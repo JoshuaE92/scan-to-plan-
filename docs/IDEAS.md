@@ -29,3 +29,11 @@ Why parked: needs the heat map + router first (Checkpoint B); the research angle
 - **Still to do:** the entry and the exit can differ (a case where you know the way you came in cannot be the way you leave): draw the whole path you WILL follow, then set the objective somewhere ALONG it (not only at the end).
 - Related: walking the real room and dropping waypoints where you stand (needs the model aligned to the room at 1:1; a separate, bigger step).
 - Dragging a white handle on the route also reshapes it; dragging onto a blocked spot means "I can pass here" (cut through).
+
+## Walkthrough + real-robot photos (Joshua, Dec 17) - COME BACK TO THIS
+- **Built (experiment, not in PRD):** Walkthrough Mode (Workspace → Walk): life-size room, joystick, wall/object collision, solid look. **Tap a spot → the scan photo that looked at it**, ring on the spot, picked to match the direction you're looking; a yellow **ghost camera** shows where the photo was taken.
+- **The pitch:** the box map is clean for planning but loses detail; tap anything to see the real photo of it. Clean map for planning + real photo for checking, without needing a photoreal 3D model (splats / point clouds were judged risky: alignment, renderer, time).
+- **Why it's not LiDAR-specific:** it needs only (1) photos, (2) each photo's camera pose, (3) lens numbers, (4) the same coordinates as the map. Our `keyframes.json` is that "photo index". Other sources have it too: COLMAP / Nerfstudio `transforms.json`, ROS images + `camera_info` + pose at the photo's timestamp, Spot image captures (believed to carry pose + intrinsics; verify), drones (GPS + gimbal, needs a conversion; weak indoors), E57 scans with images.
+- **To come back to:** a converter from one real robot's photos into the photo index; add "photos with poses" as the 4th input in a `docs/INGEST.md` (map, path, readings, photos). Gotchas: photos in a different coordinate frame than the map, pose/photo time sync, fisheye lens distortion (our math assumes a plain lens).
+- Honest line: proven on the phone scan; a real robot needs its own converter (not built).
+- Later options: next/previous photos of the same spot; "jump to where the photo was taken"; point cloud as a "what the boxes missed" layer (PRD S5).
