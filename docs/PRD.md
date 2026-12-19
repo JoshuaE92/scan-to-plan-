@@ -55,7 +55,7 @@ One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag 
   - **What the AI sees:** (1) to name an object: a cropped keyframe photo + the DOE reference sheet → label, confidence, context, handling note; (2) to write the briefing: numbers and text only (hot spots, tagged objects, route dose and time). It never sees raw LiDAR, never picks the route, and never reads radiation. "Which object is near the hot spot" stays a simple rule (not AI).
 - S2 **AI written overview** of the room
 - S3 Flags on **unmeasured suspicious objects**
-- S4 **Doorway fit check**: pick a container size → does it fit through door X (uses RoomPlan door sizes)
+- S4 **Equipment fit** (expanded Dec 18): pick real equipment from a catalog (first: Genie GS-1932 scissor lift, Brokk 200+ demolition robot), place / move / turn it in Workspace, see it at life size and in Walkthrough; footprint turns red on overlaps with scanned walls, objects or other equipment; doorway width × height check per pose. Sizes from manufacturer sheets, verified vs estimated listed (`docs/equipment/`). Visual aid only, never a safety claim.
 - S5 Show **map uncertainty** (where the map is guessing)
 - S6 (**only after Checkpoint C**; otherwise a slide) **Share plan, round trip**: send the plan to a 2nd phone → they add/edit tags and notes → send it back → my app **merges** their changes (match tags by id; newest edit wins; new tags added; each tag shows who made it). Demo it live on two phones. Pitch: "Google Docs-style shared workspace, turn-based today; live sync is the next step"
 

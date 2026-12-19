@@ -57,11 +57,18 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var tags: [Tag] = []
     private var addTagMode = false
     private let layerStack = UIStackView()
+    // Equipment (shared editor; the same one Walkthrough uses)
+    private var equipment: EquipmentEditor?
+    private let equipmentButton = UIButton(type: .system)
+    private let lifeSizeButton = UIButton(type: .system)
+    private var lifeSize = false
+    private var tableTransform: Transform?            // the model's place/turn/size before switching to life size
     /// The layer toggles. Defaults keep the view clean: the raw dots and the walk trail start OFF.
-    private var layerOn: [String: Bool] = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Route": true, "Tags": true]
-    private let layerNames = ["Room", "Heat map", "Readings", "Walk path", "Route", "Tags"]
+    private var layerOn: [String: Bool] = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Route": true, "Tags": true, "Equipment": true]
+    private let layerNames = ["Room", "Heat map", "Readings", "Walk path", "Route", "Tags", "Equipment"]
     private static let surveyLayerNames: [String: String] = ["Heat map": "HeatMapLayer", "Readings": "ReadingsLayer",
-                                                              "Walk path": "SurveyTrail", "Route": "RouteLayer", "Tags": TagLayer.layerName]
+                                                              "Walk path": "SurveyTrail", "Route": "RouteLayer", "Tags": TagLayer.layerName,
+                                                              "Equipment": EquipmentLayer.layerName]
 
     init(scan: ScanFolder, room: CapturedRoom) {
         self.scan = scan
@@ -104,7 +111,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         setupSimulatedLabel()
         setupLegendBox()
         setupRouteUI()
+        loadPlanFile()
         setupLayerToggles()
+        setupEquipment()
         updateHint(placed: false)
         navigationItem.rightBarButtonItems = [
             UIBarButtonItem(title: "Re-place", style: .plain, target: self, action: #selector(replaceTapped)),
@@ -149,6 +158,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             let point = gesture.location(in: arView)
             if pickMode != .none { pickFloorPoint(at: point) }                            // ...unless picking a start/objective
             else if addTagMode { addTag(at: point) }                                      // ...or adding a tag
+            else if let equipment, equipment.handleTap(ray: roomRay(at: point), floor: floorSpot(at: point)) { }   // ...or equipment
             else { editTagIfTapped(at: point) }                                           // ...or tapping an existing pin
             return
         }
@@ -175,12 +185,22 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         layerStack.isHidden = false
         tagButton.isHidden = false
         drawButton.isHidden = survey == nil
+        equipmentButton.isHidden = false
+        lifeSizeButton.isHidden = false
+        lifeSize = false
+        tableTransform = nil
+        styleLifeSizeButton()
         applyLayers()
         updateHint(placed: true)
     }
 
     private func makeRoot() -> ModelEntity {
         let content = RoomModelBuilder.build(from: room)
+        // Equipment lives under RoomContent too (scan frame), so it moves and scales with the room
+        if let roomContent = content.findEntity(named: "RoomContent") {
+            self.roomContent = roomContent
+            equipment?.attach(to: roomContent)
+        }
 
         // Simulated survey readings as colored dots. They go inside "RoomContent" (the entity that holds the
         // walls) so they share the exact same frame as the room.
@@ -194,11 +214,18 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             self.roomContent = roomContent
             self.routeAnimation = nil
             self.tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
-            // A route the person dragged last time comes back (the button then shows it instead of planning a new one)
-            if let saved = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json")), saved.edited {
-                editedAnchors = saved.anchors.map { SIMD2($0[0], $0[1]) }
-                editedObjectiveAnchor = saved.objectiveAnchor
-                editedFollowsDrawing = saved.followsDrawing ?? false
+            // The last route comes back (the button then shows it instead of planning a new one):
+            // its start and objective always, and the dragged/drawn shape if it was edited
+            if let saved = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json")) {
+                if saved.entry.count == 2 { chosenEntry = SIMD2(saved.entry[0], saved.entry[1]) }
+                if saved.objective.count == 2 { chosenObjective = SIMD2(saved.objective[0], saved.objective[1]) }
+                if saved.edited {
+                    editedAnchors = saved.anchors.map { SIMD2($0[0], $0[1]) }
+                    editedObjectiveAnchor = saved.objectiveAnchor
+                    editedFollowsDrawing = saved.followsDrawing ?? false
+                } else {
+                    editedAnchors = nil; editedFollowsDrawing = false
+                }
                 routeButton.configuration?.title = "Show saved route"
             } else {
                 editedAnchors = nil; editedFollowsDrawing = false
@@ -247,6 +274,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         layerStack.isHidden = true
         tagButton.isHidden = true
         drawButton.isHidden = true
+        equipmentButton.isHidden = true
+        lifeSizeButton.isHidden = true
+        equipment?.deselect()
         if drawMode { drawTapped() }
         addTagMode = false
         updateHint(placed: false)
@@ -387,6 +417,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                 guard let self else { return }
                 self.layerOn[name] = !(self.layerOn[name] ?? true)
                 self.applyLayers()
+                self.savePlanFile()
             }, for: .touchUpInside)
             layerStack.addArrangedSubview(button)
         }
@@ -423,6 +454,38 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         applyLayers()
     }
 
+    // MARK: - plan.json (which layers are on, so a reopened scan looks the way it was left)
+
+    private struct PlanFile: Codable {
+        var scan: String
+        var layers: [String: Bool]          // keys: room, heatmap, readings, walk_path, route, tags
+        var tags = "tags.json"
+        var route = "route.json"
+        var heatmap = "heatmap.json"
+        var equipment: String? = EquipmentStore.fileName     // optional so older plan.json files still load
+        var created: String
+        var updated: String
+    }
+    private static let planKeys = ["Room": "room", "Heat map": "heatmap", "Readings": "readings",
+                                   "Walk path": "walk_path", "Route": "route", "Tags": "tags", "Equipment": "equipment"]
+    private var planCreated: String?
+
+    private func loadPlanFile() {
+        guard let plan = try? SurveyFiles.readJSON(PlanFile.self, from: scan.url.appendingPathComponent("plan.json")) else { return }
+        planCreated = plan.created
+        for (toggle, key) in Self.planKeys { if let on = plan.layers[key] { layerOn[toggle] = on } }
+    }
+
+    private func savePlanFile() {
+        let now = ISO8601DateFormatter().string(from: Date())
+        var layers: [String: Bool] = [:]
+        for (toggle, key) in Self.planKeys { layers[key] = layerOn[toggle] ?? true }
+        let plan = PlanFile(scan: scan.name, layers: layers, created: planCreated ?? now, updated: now)
+        planCreated = plan.created
+        do { try SurveyFiles.writeJSON(plan, to: scan.url.appendingPathComponent("plan.json")) }
+        catch { print("⚠️ Could not save plan.json: \(error)") }
+    }
+
     /// Shows/hides each layer to match the toggles and restyles the buttons (filled = on)
     private func applyLayers() {
         for (name, view) in zip(layerNames, layerStack.arrangedSubviews) {
@@ -446,6 +509,87 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         for (toggle, entityName) in Self.surveyLayerNames {
             content.findEntity(named: entityName)?.isEnabled = layerOn[toggle] ?? true
         }
+        if let equipment, equipment.isVisible != (layerOn["Equipment"] ?? true) { equipment.isVisible = layerOn["Equipment"] ?? true }
+    }
+
+    // MARK: - Equipment
+
+    private func setupEquipment() {
+        let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json"))
+        let editor = EquipmentEditor(scanFolder: scan.url, layout: layout, floorY: RoomModelBuilder.floorY(of: room), host: self)
+        editor.isVisible = layerOn["Equipment"] ?? true
+        // A new machine faces the viewer (snapped to 15 degrees)
+        editor.viewerYaw = { [weak self] in
+            guard let self, let roomContent = self.roomContent else { return 0 }
+            let c2 = self.arView.cameraTransform.matrix.columns.2               // camera looks down its -z axis
+            let f = roomContent.convert(direction: -SIMD3(c2.x, c2.y, c2.z), from: nil)
+            let yaw = atan2(f.z, -f.x)
+            let step = Float.pi / 12
+            return (yaw / step).rounded() * step
+        }
+        equipment = editor
+
+        for (button, title, color, action) in [
+            (equipmentButton, "＋ Equipment", UIColor(red: 0.10, green: 0.42, blue: 0.78, alpha: 1), #selector(equipmentTapped)),
+            (lifeSizeButton, "Life size", UIColor.darkGray, #selector(lifeSizeTapped)),
+        ] {
+            var config = UIButton.Configuration.filled()
+            config.title = title
+            config.baseBackgroundColor = color
+            config.baseForegroundColor = .white
+            config.cornerStyle = .capsule
+            button.configuration = config
+            button.isHidden = true
+            button.addTarget(self, action: action, for: .touchUpInside)
+            button.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(button)
+        }
+        NSLayoutConstraint.activate([
+            equipmentButton.topAnchor.constraint(equalTo: drawButton.bottomAnchor, constant: 8),
+            equipmentButton.trailingAnchor.constraint(equalTo: layerStack.trailingAnchor),
+            lifeSizeButton.topAnchor.constraint(equalTo: equipmentButton.bottomAnchor, constant: 8),
+            lifeSizeButton.trailingAnchor.constraint(equalTo: layerStack.trailingAnchor),
+        ])
+    }
+
+    @objc private func equipmentTapped() {
+        if pickMode != .none { pickMode = .none }
+        if addTagMode { addTagTapped() }
+        if drawMode { drawTapped() }
+        equipment?.openCatalog()
+    }
+
+    private func styleLifeSizeButton() {
+        lifeSizeButton.configuration?.title = lifeSize ? "Back to table size" : "Life size (1:1)"
+        lifeSizeButton.configuration?.baseBackgroundColor = lifeSize ? .systemOrange : .darkGray
+    }
+
+    /// Same room, same equipment, scale 1:1 instead of 1:10. The selected machine (or the room's middle) lands on the
+    /// spot where the model was placed. NOT lined up with the real room automatically (that needs alignment, stretch X2).
+    @objc private func lifeSizeTapped() {
+        guard let anchor = placedAnchor, let root = anchor.children.first(where: { $0.name == "WorkspaceRoot" }) else { return }
+        lifeSize.toggle()
+        if lifeSize {
+            tableTransform = root.transform
+            root.scale = SIMD3(repeating: 1)
+            // Slide the room so the chosen point sits on the anchor (horizontal only; the floor stays where it was)
+            var focus = SIMD3<Float>(0, 0, 0)
+            if let roomContent {
+                if let id = equipment?.selectedId, let p = equipment?.items.first(where: { $0.id == id }) {
+                    focus = roomContent.convert(position: [p.x, RoomModelBuilder.floorY(of: room), p.z], to: anchor)
+                } else {
+                    focus = roomContent.convert(position: [0, RoomModelBuilder.floorY(of: room), 0], to: anchor)
+                    let b = root.visualBounds(relativeTo: anchor)
+                    focus = SIMD3(b.center.x, focus.y, b.center.z)
+                }
+            }
+            root.position -= SIMD3(focus.x, 0, focus.z)
+            hintLabel.text = "  LIFE SIZE 1:1. Real equipment size. Not lined up with the real room: for that, Re-place on the floor and drag. Walk around it.  "
+        } else {
+            if let t = tableTransform { root.transform = t }
+            updateHint(placed: true)
+        }
+        styleLifeSizeButton()
     }
 
     // MARK: - Tags

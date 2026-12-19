@@ -20,7 +20,7 @@ Rule: **don't start a new feature until the current one runs on the phone.** Che
 | Fri Dec 18 | 🍏 **Reopen check** (M9): close the app, reopen the scan; fix what doesn't come back | Tags, route (incl. custom start/objective) and layers are exactly as left |
 | Fri Dec 18 | 🍏 Check drawing / drag handles / retrace on the phone (built Dec 16–17, Mac-tested only) | They work by eye on the phone |
 | Dec 18–19 | 🍏 **Measure tool**: tap two points → distance (hallway, door, ceiling, to the source) | Matches a tape measure within a few cm |
-| Dec 19–20 | 🍏 **Equipment fit (S4)**: pick a size (cart, container, person in gear) → fits through each door / along the route? | A too-narrow door fails, a wide one passes |
+| Dec 18–20 | 🍏 **Equipment fit (S4)**: catalog (Genie GS-1932, Brokk 200+) → place / move / turn / pose / delete in Workspace, life size 1:1, Walkthrough with collision, red footprint on overlaps, door fit; saved in equipment.json. Built Dec 18 (Mac-tested) | Phone: add both, reopen, they come back; a too-narrow door fails, a wide one passes |
 | Dec 20 | 🍏 **Walkthrough layers (W3)**: heat map on the floor, route line, tag pins, small running dose number | Walking the route shows the colors under your feet |
 | any day Dec 18–23 | 📱 **Props scan** on dad's phone: printed radiation symbol on a bin, a few "drums", a placard, a narrow doorway | New hero scan with keyframes; the props show up in tap-to-photo |
 

@@ -19,6 +19,8 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     private let coordLabel = UILabel()
     private let stick = JoystickView()
     private var blockers: [Segment2D] = []      // walls (minus doorways) and object outlines, computed once
+    private var roomBlockers: [Segment2D] = []  // the scan only (blockers = these + placed equipment)
+    private var equipment: EquipmentEditor?     // same editor + equipment.json as Workspace
     private var updateSubscription: Cancellable?
     private var keyframes: KeyframeLookup?      // saved scan photos + where the camera was (nil on older scans)
     private var layout: RoomLayout?
@@ -79,9 +81,23 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         keyframes = KeyframeLookup.load(scanFolder: scan.url)
         if let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")) {
             self.layout = layout
-            blockers = layout.blockingSegments()
+            roomBlockers = layout.blockingSegments()
+            blockers = roomBlockers
             print("walkthrough: \(blockers.count) blocking segments, doorway widths \(layout.passageWidths)")
         }
+
+        // Equipment: the same placements as Workspace, at life size, blocking the walker like objects do
+        let editor = EquipmentEditor(scanFolder: scan.url, layout: layout, floorY: floorY, host: self)
+        editor.viewerYaw = { [weak self] in
+            guard let self else { return 0 }
+            let step = Float.pi / 12                                 // front faces you, snapped to 15 degrees
+            return (atan2(-cos(self.yaw), sin(self.yaw)) / step).rounded() * step
+        }
+        editor.onChange = { [weak self] in self?.updateEquipmentBlockers() }
+        editor.attach(to: solid)
+        equipment = editor
+        updateEquipmentBlockers()
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "＋ Equipment", primaryAction: UIAction { [weak self] _ in self?.equipment?.openCatalog() })
 
         let look = UIPanGestureRecognizer(target: self, action: #selector(lookPan(_:)))
         look.delegate = self
@@ -125,14 +141,36 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         let forward = SIMD2<Float>(-sin(yaw), -cos(yaw))     // yaw 0 looks toward -z
         let right = SIMD2<Float>(cos(yaw), -sin(yaw))
         let move = (forward * Float(v.y) + right * Float(v.x)) * Self.walkSpeed * Float(min(dt, 0.1))
+        let wasInside = equipment?.footprints.contains { $0.contains(position, margin: RoomLayout.walkerRadius) } ?? false
         position = RoomLayout.walk(from: position, by: move, blockers: blockers)
+        if wasInside { updateEquipmentBlockers() }               // once you've stepped out, it blocks again
         updateCamera()
     }
 
     // MARK: - Tap a spot: see the scan photo that looked at it
 
+    /// Placed machines block walking. If you're standing inside one (it was just placed on you), it doesn't, so you can step out.
+    private func updateEquipmentBlockers() {
+        guard let equipment else { blockers = roomBlockers; return }
+        let solid = equipment.footprints.filter { !$0.contains(position, margin: RoomLayout.walkerRadius) }
+        blockers = roomBlockers + solid.flatMap { $0.edges }
+    }
+
     @objc private func handleTap(_ g: UITapGestureRecognizer) {
         let point = g.location(in: arView)
+        // Equipment first (select / place / move), then the scan photo lookup
+        if let equipment, let ray = arView.ray(through: point) {
+            var floor: SIMD2<Float>?
+            if ray.direction.y < -1e-4 {
+                let t = (floorY - ray.origin.y) / ray.direction.y
+                let p = ray.origin + ray.direction * t
+                floor = SIMD2(p.x, p.z)
+            }
+            if equipment.handleTap(ray: (ray.origin, ray.direction), floor: floor) {
+                tapMarker.isEnabled = false
+                return
+            }
+        }
         guard let hit = arView.hitTest(point).first else { return }
         let p = hit.position                                  // scan meters (the room is not re-centered here)
         tapMarker.position = p

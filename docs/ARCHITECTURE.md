@@ -20,7 +20,8 @@ Scans captured on dad's phone are moved to my phone **only during development** 
 
 ## View modes
 - **Workspace mode** (built first): the scan placed in front of you, scaled up or down; walk around it, tap to add tags/notes, all layers + toggles, replay. The planning view.
-- **Walkthrough mode** (experiment, Dec 17): the same room at life size from a person's eye; joystick, wall collision, tap a spot to see the scan photo of it. Same scan coordinates, nothing copied.
+- **Walkthrough mode** (experiment, Dec 17): the same room at life size from a person's eye; joystick, wall collision, tap a spot to see the scan photo of it. Same scan coordinates, nothing copied. Placed equipment shows here too and blocks walking.
+- **Life size in AR** (Dec 18): a Workspace button switches the same model from 1:10 to 1:1 around the selected machine. It is NOT aligned to the real room (that is stretch X2); you place it on the floor and drag.
 - **Changed Dec 17:** no separate tabletop/briefing mode. Saved scans already keep tags, route and readings; opening one in **Workspace** (AR on a table, people around one phone) or **Walkthrough** (life-size, inside the room) does the same job, and better. Briefing and training = open a saved scan from the list. Shared understanding across phones = S6 (share plan).
 - **Printed-card AR** (stretch): only if using physical props (blocks or a printed floor plan); ARKit image tracking.
 
@@ -81,11 +82,22 @@ If a real file has no calibration, the heat map is shown in **counts per second*
   "status":"pending|kept|edited","author":"Josh","updatedAt":"ISO-8601"}]
 ```
 
-**plan.json** (a saved plan)
+**plan.json** (a saved plan; written when a layer toggle changes. The route's start/objective/shape live in route.json and come back on reopen)
 ```json
-{"scan":"scan.usdz","layers":{"room":true,"heatmap":true,"readings":false,"tags":true,"path":true},
- "tags":"tags.json","route":"route.json","heatmap":"heatmap.json","created":"ISO-8601"}
+{"scan":"scan_20261215_210354","layers":{"room":true,"heatmap":true,"readings":false,"walk_path":false,"route":true,"tags":true,"equipment":true},
+ "tags":"tags.json","route":"route.json","heatmap":"heatmap.json","equipment":"equipment.json","created":"ISO-8601","updated":"ISO-8601"}
 ```
+
+**equipment.json** (placed equipment, Dec 18; separate from the scan: room.json is never changed. Written on every add / move / turn / pose / delete)
+```json
+{"note":"...","items":[{"id":"UUID","spec_id":"genie-gs1932","manufacturer":"Genie","model":"GS-1932","configuration":"stowed",
+  "x":1.20,"z":-0.40,"yaw_radians":1.5708,"scale":1,"created":"ISO-8601","updated":"ISO-8601"}]}
+```
+- `x, z` = floor spot of the machine's origin (center of its base) in the scan frame; `yaw_radians` turns it around +y. `scale` is always 1 (never resized to fit).
+- `spec_id` points into the catalog in `Equipment.swift`, which holds every size with its source and says which are **verified** (published) vs **estimated**. Full notes: `docs/equipment/`.
+- Model frame: origin on the floor at the base center, +x = front, +z = width, +y = up.
+- One editor (`EquipmentUI.swift`) and one builder (`EquipmentModels.swift`) serve Workspace (1:10 table or 1:1 life size) and Walkthrough. The layer is a child of the room content, so it shares the scan frame and scales with the room.
+- Fit warnings (red footprint outline + card) are **geometric only**: footprint vs wall segments, scanned object boxes, other equipment, the scanned floor rectangle, wall height; door width × height per pose. Not a clearance, load or safety check.
 
 ## Physics (simulation)
 Dose rate from one source at distance r with shield thickness x:

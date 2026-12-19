@@ -54,6 +54,9 @@ struct RoomLayout {
     var passages: [Segment2D] = []       // doors and openings only: people can walk through (windows are not)
     var objects: [Footprint2D] = []
     var gapHalfDepth: Float = 0.3        // how far from a wall's plane a gap still counts as in that wall
+    var passageHeights: [Float] = []     // same order as `passages` (0 = unknown)
+    var floors: [Footprint2D] = []       // floor rectangles (RoomPlan floors; non-rectangular floors are approximated)
+    var wallHeight: Float?               // tallest wall = the room's height (no ceiling in RoomPlan)
 
     // MARK: - Load room.json (a CapturedRoom saved as JSON)
 
@@ -63,13 +66,25 @@ struct RoomLayout {
         }
         var g = RoomLayout()
         for item in json["walls"] as? [[String: Any]] ?? [] {
-            if let (c, ax, _, dims) = frame(of: item) { g.walls.append(line(c, ax, dims.x)) }
+            if let (c, ax, _, dims) = frame(of: item) {
+                g.walls.append(line(c, ax, dims.x))
+                g.wallHeight = max(g.wallHeight ?? 0, dims.y)
+            }
+        }
+        // Floors lie flat: their local x and y axes are the floor plane (local z points up/down)
+        for item in json["floors"] as? [[String: Any]] ?? [] {
+            guard let t = (item["transform"] as? [NSNumber])?.map({ $0.floatValue }), t.count == 16,
+                  let d = (item["dimensions"] as? [NSNumber])?.map({ $0.floatValue }), d.count == 3 else { continue }
+            let ax = SIMD2(t[0], t[2]), ay = SIMD2(t[4], t[6])
+            guard simd_length(ax) > 0.5, simd_length(ay) > 0.5 else { continue }
+            g.floors.append(Footprint2D(center: SIMD2(t[12], t[14]), axisX: simd_normalize(ax), axisZ: simd_normalize(ay),
+                                        halfWidth: d[0] / 2, halfDepth: d[1] / 2))
         }
         for key in ["doors", "windows", "openings"] {
             for item in json[key] as? [[String: Any]] ?? [] {
                 guard let (c, ax, _, dims) = frame(of: item) else { continue }
                 g.gaps.append(line(c, ax, dims.x))
-                if key != "windows" { g.passages.append(line(c, ax, dims.x)) }
+                if key != "windows" { g.passages.append(line(c, ax, dims.x)); g.passageHeights.append(dims.y) }
             }
         }
         for item in json["objects"] as? [[String: Any]] ?? [] {
@@ -168,6 +183,17 @@ extension RoomLayout {
 
     /// Everything a walker can't pass: walls minus the doorways, plus the object outlines
     func blockingSegments() -> [Segment2D] {
+        var out = wallSegmentsWithDoorways()
+        for o in objects {
+            let x = o.axisX * o.halfWidth, z = o.axisZ * o.halfDepth
+            let c = [o.center - x - z, o.center + x - z, o.center + x + z, o.center - x + z]
+            for i in 0..<4 { out.append(Segment2D(a: c[i], b: c[(i + 1) % 4])) }
+        }
+        return out
+    }
+
+    /// The walls with door and opening gaps cut out (windows stay solid)
+    func wallSegmentsWithDoorways() -> [Segment2D] {
         var out: [Segment2D] = []
         for w in walls {
             let along = w.b - w.a
@@ -190,11 +216,6 @@ extension RoomLayout {
                 cursor = max(cursor, c1)
             }
             if cursor < len { out.append(Segment2D(a: w.a + axis * cursor, b: w.b)) }
-        }
-        for o in objects {
-            let x = o.axisX * o.halfWidth, z = o.axisZ * o.halfDepth
-            let c = [o.center - x - z, o.center + x - z, o.center + x + z, o.center - x + z]
-            for i in 0..<4 { out.append(Segment2D(a: c[i], b: c[(i + 1) % 4])) }
         }
         return out
     }
