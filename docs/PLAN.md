@@ -21,7 +21,7 @@ Rule: **don't start a new feature until the current one runs on the phone.** Che
 | Fri Dec 18 | 🍏 Check drawing / drag handles / retrace on the phone (built Dec 16–17, Mac-tested only) | They work by eye on the phone |
 | Dec 18–19 | ✅ **Measure tool**: tap two points → distance (wall, floor, ceiling, objects, equipment), in Workspace and Walkthrough. Built Dec 18 | Matches a tape measure within a few cm (check on the phone) |
 | Dec 18–20 | 🍏 **Equipment fit (S4)**: catalog (Genie GS-1932, Brokk 200+) → place / move / turn / pose / delete in Workspace, life size 1:1, Walkthrough with collision, red footprint on overlaps, door fit; saved in equipment.json. Built Dec 18 (Mac-tested) | Phone: add both, reopen, they come back; a too-narrow door fails, a wide one passes |
-| Dec 20 | 🍏 **Walkthrough layers (W3)**: heat map on the floor, route line, tag pins, small running dose number | Walking the route shows the colors under your feet |
+| Dec 20 | ✅ **Walkthrough layers (W3, built Dec 18)**: heat map on the floor, route line, tag pins, small running dose number | Walking the route shows the colors under your feet |
 | any day Dec 18–23 | 📱 **Props scan** on dad's phone: printed radiation symbol on a bin, a few "drums", a placard, a narrow doorway | New hero scan with keyframes; the props show up in tap-to-photo |
 
 ## Work week (Dec 21–27): one ~2 h block a day

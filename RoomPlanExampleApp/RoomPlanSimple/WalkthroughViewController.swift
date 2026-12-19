@@ -22,6 +22,13 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     private var roomBlockers: [Segment2D] = []  // the scan only (blockers = these + placed equipment)
     private var equipment: EquipmentEditor?     // same editor + equipment.json as Workspace
     private var measure: MeasureTool?           // same measure tool as Workspace
+    // W3: the Workspace layers, seen from inside
+    private var heatGrid: HeatMapGrid?
+    private let doseLabel = UILabel()
+    private var doseTaken = 0.0                 // uSv, SIMULATED: dose rate at your feet x time, since you entered or tapped the label
+    private let layerStack = UIStackView()
+    private var layerEntities: [String: Entity] = [:]   // "Heat map" / "Route" / "Tags"
+    private var layerOn: [String: Bool] = ["Heat map": true, "Route": true, "Tags": true]
     private var updateSubscription: Cancellable?
     private var keyframes: KeyframeLookup?      // saved scan photos + where the camera was (nil on older scans)
     private var layout: RoomLayout?
@@ -121,6 +128,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         arView.addGestureRecognizer(tap)
         setupCoordLabel()
         setupStick()
+        setupLayers(in: solid)                    // after the coordinate label: the dose label hangs under it
 
         // Every frame: move by the stick, with collision
         updateSubscription = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] e in self?.tick(e.deltaTime) }
@@ -150,6 +158,8 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
 
     /// Stick up = walk forward (the way the camera faces), sideways = strafe. Collision decides where we end up.
     private func tick(_ dt: TimeInterval) {
+        faceTagLabels()
+        accrueDose(dt)
         let v = stick.value                      // x: right, y: forward, each -1...1
         guard v != .zero else { return }
         let forward = SIMD2<Float>(-sin(yaw), -cos(yaw))     // yaw 0 looks toward -z
@@ -159,6 +169,156 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         position = RoomLayout.walk(from: position, by: move, blockers: blockers)
         if wasInside { updateEquipmentBlockers() }               // once you've stepped out, it blocks again
         updateCamera()
+    }
+
+    // MARK: - W3: Workspace layers inside the room (heat map on the floor, route line, tag pins, dosimeter)
+
+    private func setupLayers(in solid: Entity) {
+        // Which layers were on when the plan was last saved in Workspace (read only; Walkthrough doesn't write plan.json)
+        if let data = try? Data(contentsOf: scan.url.appendingPathComponent("plan.json")),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let saved = json["layers"] as? [String: Bool] {
+            for (toggle, key) in [("Heat map", "heatmap"), ("Route", "route"), ("Tags", "tags")] { if let on = saved[key] { layerOn[toggle] = on } }
+        }
+        let survey = SurveyLayer.loadOrCreate(scan: scan, room: room)
+        // Heat map: tiles lying on the floor (not a flat overlay: the walls are solid, so it can't show through them)
+        if let survey, let heat = HeatMapProvider.layer(scan: scan, room: room, survey: survey) {
+            solid.addChild(heat)
+            layerEntities["Heat map"] = heat
+            heatGrid = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json"))
+        }
+        // Route: the saved route as a line on the floor, an objective flag and the entry marker
+        if let route = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json")) {
+            let layer = Entity()
+            layer.name = "RouteLayer"
+            let y = floorY + 0.05
+            let pts = route.points.map { SIMD3<Float>($0[0], y, $0[2]) }
+            if let mesh = RouteLayer.tube(pts, radius: 0.035) {
+                layer.addChild(ModelEntity(mesh: mesh, materials: [RouteLayer.material(RouteLayer.routeColor)]))
+            }
+            if route.objective.count == 2 {
+                let flag = ModelEntity(mesh: .generateSphere(radius: 0.14), materials: [RouteLayer.material(RouteLayer.routeColor)])
+                flag.position = [route.objective[0], floorY + 0.35, route.objective[1]]
+                let pole = EquipmentModels.bar([route.objective[0], floorY, route.objective[1]], [route.objective[0], floorY + 0.35, route.objective[1]],
+                                               thick: [0.02, 0.02], RouteLayer.routeColor)
+                layer.addChild(flag); layer.addChild(pole)
+            }
+            if route.entry.count == 2 {
+                let entry = ModelEntity(mesh: .generateSphere(radius: 0.09), materials: [RouteLayer.material(.white)])
+                entry.position = [route.entry[0], floorY + 0.1, route.entry[1]]
+                layer.addChild(entry)
+            }
+            solid.addChild(layer)
+            layerEntities["Route"] = layer
+        }
+        // Tags: the same pins and labels as Workspace
+        let tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
+        if !tags.isEmpty {
+            let layer = TagLayer.make(tags, floorY: floorY)
+            solid.addChild(layer)
+            layerEntities["Tags"] = layer
+        }
+        setupLayerButtons()
+        applyLayers()
+        setupDoseLabel(hasSurvey: survey != nil && heatGrid != nil)
+    }
+
+    private func setupLayerButtons() {
+        layerStack.axis = .vertical
+        layerStack.spacing = 6
+        layerStack.alignment = .trailing
+        layerStack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(layerStack)
+        for name in ["Heat map", "Route", "Tags"] where layerEntities[name] != nil {
+            let b = UIButton(type: .system)
+            b.accessibilityLabel = name
+            b.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                self.layerOn[name] = !(self.layerOn[name] ?? true)
+                self.applyLayers()
+            }, for: .touchUpInside)
+            layerStack.addArrangedSubview(b)
+        }
+        NSLayoutConstraint.activate([
+            layerStack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            layerStack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+        ])
+    }
+
+    private func applyLayers() {
+        for (name, entity) in layerEntities { entity.isEnabled = layerOn[name] ?? true }
+        for case let b as UIButton in layerStack.arrangedSubviews {
+            let name = b.accessibilityLabel ?? ""
+            let on = layerOn[name] ?? true
+            var config = on ? UIButton.Configuration.filled() : UIButton.Configuration.tinted()
+            config.title = name
+            config.baseBackgroundColor = UIColor.black.withAlphaComponent(on ? 0.7 : 0.5)
+            config.baseForegroundColor = on ? .white : UIColor.white.withAlphaComponent(0.5)
+            config.cornerStyle = .capsule
+            config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10)
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .systemFont(ofSize: 12, weight: .semibold); return a }
+            b.configuration = config
+        }
+    }
+
+    /// Tag labels turn to face you, like in Workspace
+    private func faceTagLabels() {
+        guard let layer = layerEntities["Tags"], layer.isEnabled else { return }
+        let eye = SIMD3<Float>(position.x, floorY + Self.eyeHeight, position.y)
+        for pin in layer.children {
+            guard let holder = pin.findEntity(named: TagLayer.labelName) else { continue }
+            let toCamera = eye - holder.position(relativeTo: nil)
+            let flat = SIMD2(toCamera.x, toCamera.z)
+            guard simd_length(flat) > 1e-5 else { continue }
+            holder.setOrientation(simd_quatf(angle: atan2(flat.x, flat.y), axis: SIMD3(0, 1, 0)), relativeTo: nil)
+        }
+    }
+
+    // The dosimeter: dose rate at your feet from the heat map estimate, and what you'd have taken by standing/walking here.
+    // SIMULATED, like everything radiation in the app.
+
+    private func setupDoseLabel(hasSurvey: Bool) {
+        guard hasSurvey else { return }
+        doseLabel.numberOfLines = 0
+        doseLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        doseLabel.textColor = .white
+        doseLabel.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+        doseLabel.layer.cornerRadius = 6
+        doseLabel.clipsToBounds = true
+        doseLabel.isUserInteractionEnabled = true
+        doseLabel.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(resetDose)))
+        doseLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(doseLabel)
+        NSLayoutConstraint.activate([
+            doseLabel.topAnchor.constraint(equalTo: coordLabel.bottomAnchor, constant: 6),
+            doseLabel.leadingAnchor.constraint(equalTo: coordLabel.leadingAnchor),
+            doseLabel.trailingAnchor.constraint(lessThanOrEqualTo: layerStack.leadingAnchor, constant: -8),
+        ])
+        updateDoseLabel()
+    }
+
+    @objc private func resetDose() { doseTaken = 0; updateDoseLabel() }
+
+    /// Estimated dose rate (µSv/h) at a floor spot, nil outside the heat map's room cells
+    private func doseRate(at p: SIMD2<Float>) -> Double? {
+        guard let g = heatGrid else { return nil }
+        let col = Int(((p.x - g.originX) / g.resolution).rounded(.down)), row = Int(((p.y - g.originZ) / g.resolution).rounded(.down))
+        guard col >= 0, col < g.width, row >= 0, row < g.height, g.inside[row * g.width + col] else { return nil }
+        return Double(g.values[row * g.width + col])
+    }
+
+    private func accrueDose(_ dt: TimeInterval) {
+        guard heatGrid != nil else { return }
+        doseTaken += (doseRate(at: position) ?? 0) * min(dt, 0.1) / 3600
+        updateDoseLabel()
+    }
+
+    private func updateDoseLabel() {
+        guard heatGrid != nil else { return }
+        let rate = doseRate(at: position)
+        let budget = RouterSettings().doseLimitMicroSv
+        let rateText = rate.map { String(format: "%.1f µSv/h", $0) } ?? "outside the map"
+        let takenText = doseTaken >= 1 ? String(format: "%.2f", doseTaken) : String(format: "%.4f", doseTaken)
+        doseLabel.text = "  SIMULATED  here \(rateText)\n  taken \(takenText) of \(Int(budget)) µSv budget (assumed) · tap to reset  "
     }
 
     // MARK: - Tap a spot: see the scan photo that looked at it
