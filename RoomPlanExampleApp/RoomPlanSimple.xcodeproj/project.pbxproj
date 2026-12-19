@@ -63,6 +63,8 @@
 		CC000001DEADBEEF00000057 /* Equipment.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000057 /* Equipment.swift */; };
 		CC000001DEADBEEF00000058 /* EquipmentModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000058 /* EquipmentModels.swift */; };
 		CC000001DEADBEEF00000059 /* EquipmentUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000059 /* EquipmentUI.swift */; };
+		CC000001DEADBEEF00000060 /* Measure.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000060 /* Measure.swift */; };
+		CC000001DEADBEEF00000061 /* MeasureUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000061 /* MeasureUI.swift */; };
 		CC000001DEADBEEF0000000E /* SettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000000E /* SettingsViewController.swift */; };
 		CC000001DEADBEEF0000000F /* FloorPlanExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000000F /* FloorPlanExporter.swift */; };
 		CC000001DEADBEEF00000010 /* Secrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000010 /* Secrets.swift */; };
@@ -158,6 +160,8 @@
 		CC000002DEADBEEF00000057 /* Equipment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Equipment.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000058 /* EquipmentModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EquipmentModels.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000059 /* EquipmentUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EquipmentUI.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000060 /* Measure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Measure.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000061 /* MeasureUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeasureUI.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF0000000D /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF0000000E /* SettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViewController.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF0000000F /* FloorPlanExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloorPlanExporter.swift; sourceTree = "<group>"; };
@@ -261,6 +265,8 @@
 				CC000002DEADBEEF00000057 /* Equipment.swift */,
 				CC000002DEADBEEF00000058 /* EquipmentModels.swift */,
 				CC000002DEADBEEF00000059 /* EquipmentUI.swift */,
+				CC000002DEADBEEF00000060 /* Measure.swift */,
+				CC000002DEADBEEF00000061 /* MeasureUI.swift */,
 				210E2D032EE7570C004EBBD5 /* WiFiOverlayView.swift */,
 				21618BD02EE30B690023823F /* RoomPlanSimple.entitlements */,
 				ACEF94B02820AD2300776A9D /* AppDelegate.swift */,
@@ -491,6 +497,8 @@
 				CC000001DEADBEEF00000057 /* Equipment.swift in Sources */,
 				CC000001DEADBEEF00000058 /* EquipmentModels.swift in Sources */,
 				CC000001DEADBEEF00000059 /* EquipmentUI.swift in Sources */,
+				CC000001DEADBEEF00000060 /* Measure.swift in Sources */,
+				CC000001DEADBEEF00000061 /* MeasureUI.swift in Sources */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (

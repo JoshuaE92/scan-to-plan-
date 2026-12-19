@@ -21,6 +21,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     private var blockers: [Segment2D] = []      // walls (minus doorways) and object outlines, computed once
     private var roomBlockers: [Segment2D] = []  // the scan only (blockers = these + placed equipment)
     private var equipment: EquipmentEditor?     // same editor + equipment.json as Workspace
+    private var measure: MeasureTool?           // same measure tool as Workspace
     private var updateSubscription: Cancellable?
     private var keyframes: KeyframeLookup?      // saved scan photos + where the camera was (nil on older scans)
     private var layout: RoomLayout?
@@ -97,7 +98,20 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         editor.attach(to: solid)
         equipment = editor
         updateEquipmentBlockers()
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "＋ Equipment", primaryAction: UIAction { [weak self] _ in self?.equipment?.openCatalog() })
+        let tool = MeasureTool(scanFolder: scan.url, floorY: floorY, includeCeiling: true, host: self,
+                               extraBoxes: { [weak editor] in editor?.measureBoxes ?? [] })
+        tool.attach(to: solid)
+        let measureItem = UIBarButtonItem(title: "Measure", primaryAction: UIAction { [weak self] _ in self?.measure?.toggle() })
+        tool.onToggle = { [weak self, weak measureItem] on in
+            measureItem?.title = on ? "Stop" : "Measure"
+            measureItem?.style = on ? .done : .plain
+            if on { self?.equipment?.deselect() }
+        }
+        measure = tool
+        navigationItem.rightBarButtonItems = [
+            UIBarButtonItem(title: "＋ Equipment", primaryAction: UIAction { [weak self] _ in self?.measure?.setOn(false); self?.equipment?.openCatalog() }),
+            measureItem,
+        ]
 
         let look = UIPanGestureRecognizer(target: self, action: #selector(lookPan(_:)))
         look.delegate = self
@@ -158,7 +172,11 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
 
     @objc private func handleTap(_ g: UITapGestureRecognizer) {
         let point = g.location(in: arView)
-        // Equipment first (select / place / move), then the scan photo lookup
+        // Measure first when it's on (the tap is a measuring point), then equipment, then the scan photo lookup
+        if let measure, measure.isOn {
+            _ = measure.handleTap(ray: arView.ray(through: point).map { ($0.origin, $0.direction) })
+            return
+        }
         if let equipment, let ray = arView.ray(through: point) {
             var floor: SIMD2<Float>?
             if ray.direction.y < -1e-4 {

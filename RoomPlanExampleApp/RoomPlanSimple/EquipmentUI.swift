@@ -246,6 +246,14 @@ final class EquipmentEditor {
         showCard(String(format: "Tap the floor to place the %@ (%.2f × %.2f m footprint). It keeps its real size.", spec.name, c.length, c.width), buttons: false)
     }
 
+    /// Every placed machine as a box, so the measure tool can tap them
+    var measureBoxes: [MeasureBox] {
+        items.compactMap { p in
+            guard let c = p.configuration else { return nil }
+            return MeasureBox(transform: p.envelopeTransform(c, floorY: floorY), size: [c.length, c.height, c.width], name: p.spec?.name ?? "equipment")
+        }
+    }
+
     /// Footprints of every placed machine (for Walkthrough collision)
     var footprints: [Footprint2D] { items.compactMap { p in p.configuration.map { p.footprint($0) } } }
 

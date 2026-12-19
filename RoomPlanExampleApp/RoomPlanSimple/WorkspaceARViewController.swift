@@ -61,6 +61,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var equipment: EquipmentEditor?
     private let equipmentButton = UIButton(type: .system)
     private let lifeSizeButton = UIButton(type: .system)
+    private var measure: MeasureTool?
+    private let measureButton = UIButton(type: .system)
     private var lifeSize = false
     private var tableTransform: Transform?            // the model's place/turn/size before switching to life size
     /// The layer toggles. Defaults keep the view clean: the raw dots and the walk trail start OFF.
@@ -158,6 +160,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             let point = gesture.location(in: arView)
             if pickMode != .none { pickFloorPoint(at: point) }                            // ...unless picking a start/objective
             else if addTagMode { addTag(at: point) }                                      // ...or adding a tag
+            else if let measure, measure.handleTap(ray: roomRay(at: point)) { }            // ...or measuring
             else if let equipment, equipment.handleTap(ray: roomRay(at: point), floor: floorSpot(at: point)) { }   // ...or equipment
             else { editTagIfTapped(at: point) }                                           // ...or tapping an existing pin
             return
@@ -187,6 +190,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         drawButton.isHidden = survey == nil
         equipmentButton.isHidden = false
         lifeSizeButton.isHidden = false
+        measureButton.isHidden = false
         lifeSize = false
         tableTransform = nil
         styleLifeSizeButton()
@@ -200,6 +204,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         if let roomContent = content.findEntity(named: "RoomContent") {
             self.roomContent = roomContent
             equipment?.attach(to: roomContent)
+            measure?.attach(to: roomContent)
         }
 
         // Simulated survey readings as colored dots. They go inside "RoomContent" (the entity that holds the
@@ -276,6 +281,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         drawButton.isHidden = true
         equipmentButton.isHidden = true
         lifeSizeButton.isHidden = true
+        measureButton.isHidden = true
+        measure?.setOn(false)
         equipment?.deselect()
         if drawMode { drawTapped() }
         addTagMode = false
@@ -529,9 +536,26 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
         equipment = editor
 
+        // Measure: tap two points, get the distance (same tool as Walkthrough). Placed equipment can be tapped too.
+        let tool = MeasureTool(scanFolder: scan.url, floorY: RoomModelBuilder.floorY(of: room), includeCeiling: false, host: self,
+                               extraBoxes: { [weak editor] in editor?.measureBoxes ?? [] })
+        tool.onToggle = { [weak self] on in
+            guard let self else { return }
+            self.measureButton.configuration?.title = on ? "Measuring… tap to stop" : "📏 Measure"
+            self.measureButton.configuration?.baseBackgroundColor = on ? .systemGreen : UIColor.systemTeal
+            if on {
+                self.equipment?.deselect()
+                if self.pickMode != .none { self.pickMode = .none }
+                if self.addTagMode { self.addTagTapped() }
+                if self.drawMode { self.drawTapped() }
+            }
+        }
+        measure = tool
+
         for (button, title, color, action) in [
             (equipmentButton, "＋ Equipment", UIColor(red: 0.10, green: 0.42, blue: 0.78, alpha: 1), #selector(equipmentTapped)),
             (lifeSizeButton, "Life size", UIColor.darkGray, #selector(lifeSizeTapped)),
+            (measureButton, "📏 Measure", UIColor.systemTeal, #selector(measureTapped)),
         ] {
             var config = UIButton.Configuration.filled()
             config.title = title
@@ -549,10 +573,15 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             equipmentButton.trailingAnchor.constraint(equalTo: layerStack.trailingAnchor),
             lifeSizeButton.topAnchor.constraint(equalTo: equipmentButton.bottomAnchor, constant: 8),
             lifeSizeButton.trailingAnchor.constraint(equalTo: layerStack.trailingAnchor),
+            measureButton.topAnchor.constraint(equalTo: lifeSizeButton.bottomAnchor, constant: 8),
+            measureButton.trailingAnchor.constraint(equalTo: layerStack.trailingAnchor),
         ])
     }
 
+    @objc private func measureTapped() { measure?.toggle() }
+
     @objc private func equipmentTapped() {
+        measure?.setOn(false)
         if pickMode != .none { pickMode = .none }
         if addTagMode { addTagTapped() }
         if drawMode { drawTapped() }
