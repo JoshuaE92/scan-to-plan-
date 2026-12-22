@@ -28,21 +28,21 @@ Rule: **don't start a new feature until the current one runs on the phone.** Che
 | Day | Task | Done when |
 |---|---|---|
 | Mon Dec 21 | 💻 Hot spot → nearest object rule + "fact sheet" in code (Mac test) | The fact sheet lists hot spot, nearby objects, route dose, areas with no photos |
-| Tue Dec 22 | 🍏 One AI call: identify one object from its best photo; accept / reject. API key kept out of git | Tapping a box shows a suggestion I can accept or reject |
-| Wed Dec 23 | 🍏 **Ask** (replaces Review scan; the Rundown covers most of that): type a question or tap a ready-made one, the AI answers from the scan's facts, and what it mentions lights up on the model. Reuses Dec 22's AI connection | "What should we check first?" gets an answer and the right object lights up; a question the scan can't answer gets "The scan doesn't tell us" |
-| Thu Dec 24 | 🍏 Tap an object from an Ask answer or the Rundown → jump there in Walkthrough with the photo and ghost camera | Every object mentioned can be checked against its evidence |
+| Tue Dec 22 | 🍏 **Rundown split**: "The room" (what to watch out for, what nobody has identified, what the scan can't see), then "Your plan" (only with a route). Hazards mark themselves red and the route goes around them. Plain code, no AI | On the phone: name an object "Steel drum": it turns red, the route moves around it, and the rundown says to watch out for it |
+| Wed Dec 23 | 🍏 Tap an object from the Rundown → jump there in Walkthrough with the photo and ghost camera | Every object mentioned can be checked against its evidence |
+| Thu Dec 24 | 💻🍏 **Manchester real-robot data** through the same screens + `docs/INGEST.md` (map, path, readings, photos) | Real readings show as a heat map; INGEST.md written |
 | Fri Dec 25 | 🎄 OFF | — |
 | Sat Dec 26 | Catch-up + **record fallback video #1** | Backup clip saved |
-| Sun Dec 27 | ✅ **Checkpoint C** (moved up from Jan 3): the full story runs end to end | Scan → heat map → route + dose → measure/fit → Rundown + Ask → check in Walkthrough |
+| Sun Dec 27 | ✅ **Checkpoint C** (moved up from Jan 3): the full story runs end to end | Scan → heat map → route + dose → measure/fit → Rundown → check in Walkthrough |
 
 ## Make it a team tool (Dec 28–Jan 2)
 | Day | Task | Done when |
 |---|---|---|
-| Mon Dec 28–Tue Dec 29 | 🍏📱 **Share plan round trip (S6)**: 2nd phone adds notes/tags, sends back, merge; each note shows who wrote it | Phone B adds a tag, Phone A merges it |
-| Wed Dec 30 | 💻🍏 **Manchester real-robot data** through the same screens + `docs/INGEST.md` (map, path, readings, photos). **Detector decision day** | Real readings show as a heat map; INGEST.md written |
-| Thu Dec 31 | If yes: detector (public dataset + my props photos, Create ML). If no: polish, map uncertainty (S5) | — |
+| Mon Dec 28 | 🍏 **First AI call**: identify one object from its best photo; keep / rename / reject. API key kept out of git | Tapping a box shows a real suggestion |
+| Tue Dec 29 | 🍏 **Ask** (PRD S2): type a question or tap a ready-made one, the AI answers from the scan's facts, and what it mentions lights up on the model | "What should we check first?" lights up the right object; a question the scan can't answer gets "The scan doesn't tell us" |
+| Wed Dec 30–Thu Dec 31 | 🍏📱 **Share plan round trip (S6)**: 2nd phone adds notes/tags, sends back, merge; each note shows who wrote it | Phone B adds a tag, Phone A merges it |
 | Fri Jan 1 | 🎆 OFF | — |
-| Sat Jan 2 | Detector in the app, or buffer. **Feature freeze** in the evening + fallback video #2 | — |
+| Sat Jan 2 | Buffer (detector or map uncertainty only if everything else is done). **Feature freeze** in the evening + fallback video #2 | — |
 
 ## Ship (Jan 3–7)
 | Day | Task |
@@ -63,6 +63,9 @@ Rule: **don't start a new feature until the current one runs on the phone.** Che
 6. Ask (keep the Rundown and one-object identify). Talking to it is cut before typing
 **Never cut:** scan → workspace → heat map → path/dose → toggles → tags → save + reopen.
 
+## Test later (when we focus on testing)
+- **Routes, every way they can go wrong** (Joshua, Dec 22: hard to judge by eye, since there are many ways around things). List each case and what the right answer is: hazard on the route, in a doorway, on the start, on the objective, no way around, two hazards side by side, a drawn route, a dragged route, Suggest new route, reopening a scan. Check as many as possible with a Mac test on small made-up rooms where the right answer is obvious, then a short phone list for the rest.
+
 ## Rules that make this hard to fail
 - Each day has ONE task with a clear "done when." Finish it, then stop.
 - Missed a day? Don't double up. Use the catch-up day; if it's full, drop the next item on the cut list.
@@ -74,4 +77,4 @@ Rule: **don't start a new feature until the current one runs on the phone.** Che
 - Dec 15–16: Readings, heat map, shielding, router, Suggest route, tags, avoid zones, drag + draw route (Checkpoint B by eye).
 - Dec 17: Walkthrough experiment (walk, collision, solid look, tap-to-photo, ghost camera). Tabletop mode dropped. Research: splats/point clouds (later), real-robot data inputs, detector vs LLM (IDEAS.md).
 - Dec 18: Plan rewritten (C moved to Dec 27; measure, equipment fit, sharing moved up).
-- Dec 22: Dec 23's Review scan swapped for **Ask** (PRD S2). The Rundown stays plain code, no AI. Idea not built yet: split the Rundown into "The room" (always) and "Your plan" (only with a route).
+- Dec 22: Dec 23's Review scan swapped for **Ask** (PRD S2). The Rundown stays plain code, no AI. AI moved to Dec 28–29, after Checkpoint C: get the app's own flow right first, then add AI where it helps. Manchester data moved up, sharing moved back. Rundown split into "The room" and "Your plan", with watch-outs (needs the phone test).

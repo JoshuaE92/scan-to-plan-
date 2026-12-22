@@ -15,18 +15,30 @@ Built in `RoomFacts.swift` by plain code, no AI. The same facts, reasons and sou
 DOE-STD-1098-2017 is guidance ("should"), not law. 10 CFR 835 and 29 CFR 1910.120 are regulations. We use them to choose what to show; the app does not make anyone compliant.
 
 ## The rundown (what is said out loud)
-The sheet was too much to read, so Workspace opens with **Rundown**: at most five short points, spoken while the thing they're about lights up on the model. The full sheet is one tap away (All details).
+The sheet was too much to read, so Workspace opens with **Rundown**: short points, spoken while the thing they're about lights up on the model. The full sheet is one tap away (All details).
+
+**The room** (always, at most five points): what to watch out for before anyone goes in
 1. The highest estimate
-2. and 3. The two most urgent objects nobody has confirmed, with their photo and Keep / Rename / Reject
-4. The route, its time and dose
-5. What isn't confirmed or measured, and what a scan can't see
+2. Up to two known hazards, confirmed ones first (the rest are counted)
+3. Objects nobody has identified near the highest estimate, with their photo and Keep / Rename / Reject
+4. What isn't confirmed or measured, and what a scan can't see
+
+**Your plan** (only with a route, at most three): its time and dose, the hazard it passes closest to, and one unidentified object within reach
+
+### What counts as a hazard
+Plain rules, no AI (`Hazards` in `RoomFacts.swift`): a name containing a word like drum, cylinder, irradiator or acid, or an area a person marked for the route to avoid. A suggested name still warns, marked as not confirmed.
+- Drums: "Unlabelled drums and containers shall be considered to contain hazardous substances" until identified (29 CFR 1910.120(j)(1)(iv)). The word list and the other advice sentences are our own wording, with no source yet.
+- **Marked by itself:** every hazard gets a red area covering the whole object, and the route keeps 0.4 m clear of it (our own choice). A route on screen is planned again right away. Suggested names count too; rejecting or renaming one removes the mark. What a person sets, on or off, always wins.
+- The app says so if no route gets around the red areas, or if a drawn route still goes through one.
+- It only knows what the names say. An object nobody named could still be a hazard, and the rundown says so.
 
 ## Order of "Check before entry"
 1. Radiation level or missing readings, then dose/route problems, then no doorway
-2. Unconfirmed objects within 2 m of the highest estimate (same side of a wall), closest first
-3. Unconfirmed objects within 1 m of the route, closest first
-4. Everything else unconfirmed, as one line
-5. Objects with no clear photo, then route stretches far from any reading
+2. Known hazards (placed right after the radiation level)
+3. Unconfirmed objects within 2 m of the highest estimate (same side of a wall), closest first
+4. Unconfirmed objects within 1 m of the route, closest first
+5. Everything else unconfirmed, as one line
+6. Objects with no clear photo, then route stretches far from any reading
 
 ## Our own choices (no source; say so if asked)
 - 2 m from the highest estimate, 1 m from the route, 2 m from a reading. The last matches where the heat map starts to fade.

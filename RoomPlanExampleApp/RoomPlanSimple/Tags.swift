@@ -22,6 +22,12 @@ struct Tag: Codable, Equatable {
     var updatedAt: String               // ISO-8601
     var blocksRoute = false             // true = the router treats this spot as an obstacle (for things the scan missed)
     var avoidSize: Float = 1.6          // width in meters of the area you marked (0.8 small, 1.6 medium, 3.0 large)
+    var avoidSetBy: String?             // "app" = marked by itself because of its name (Hazards.marked), "person" = someone chose, on or off
+    var avoidCenter: SIMD2<Float>?      // (x, z) middle of the area, when that isn't where the pin is (a pin sits on the object's surface)
+
+    var avoidSpot: SIMD2<Float> { avoidCenter ?? SIMD2(position.x, position.z) }
+    /// Changes when the area does, so the route knows it has to be planned again
+    var avoidKey: String { "\(id) \(avoidSpot.x) \(avoidSpot.y) \(avoidSize)" }
 
     /// The route keeps this far clear of the marked area (so it visibly goes AROUND it, not along its edge)
     static let avoidClearance: Float = 0.4
@@ -30,7 +36,7 @@ struct Tag: Codable, Equatable {
 
     // Matches tags.json in docs/ARCHITECTURE.md: "pos" is [x,y,z]
     enum CodingKeys: String, CodingKey {
-        case id, label, note, source, status, author, updatedAt, blocksRoute, avoidSize
+        case id, label, note, source, status, author, updatedAt, blocksRoute, avoidSize, avoidSetBy, avoidCenter
         case position = "pos"
         case anchorObjectId
     }
@@ -55,6 +61,8 @@ struct Tag: Codable, Equatable {
         updatedAt = try c.decode(String.self, forKey: .updatedAt)
         blocksRoute = try c.decodeIfPresent(Bool.self, forKey: .blocksRoute) ?? false
         avoidSize = try c.decodeIfPresent(Float.self, forKey: .avoidSize) ?? 1.6
+        avoidSetBy = try c.decodeIfPresent(String.self, forKey: .avoidSetBy)
+        avoidCenter = try c.decodeIfPresent(SIMD2<Float>.self, forKey: .avoidCenter)
     }
 }
 

@@ -60,6 +60,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var drawMode = false
     private var drawStroke: [SIMD2<Float>] = []
     private var tags: [Tag] = []
+    private var plannedAreas = Set<String>()                // the red areas (Tag.avoidKey) the current route was planned around
+    private lazy var scannedObjects = room.objects.map {
+        ScannedObject(id: $0.identifier.uuidString, category: String(describing: $0.category), lowConfidence: false, transform: $0.transform, size: $0.dimensions)
+    }
     private var addTagMode = false
     private let labeler: ObjectLabeler = StandInLabeler()   // the swappable part: Groq goes here later
     private var labelTask: Task<Void, Never>?               // set while labels are being made
@@ -318,7 +322,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                 } else {
                     editedAnchors = nil; editedFollowsDrawing = false
                 }
+                plannedAreas = Set(tags.filter { saved.avoidedTags.contains($0.id) }.map(\.avoidKey))
                 dock.suggestButton.label = "Show saved route"
+                dock.hasRoute = true
             } else {
                 editedAnchors = nil; editedFollowsDrawing = false
             }
@@ -356,7 +362,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         simulatedLabel.isHidden = true
         routeAnimation?.stop()
         routeAnimation = nil
-        dock.suggestButton.isEnabled = true                  // it's off while a route is drawing itself, and that was just stopped
+        dock.canSuggest = true                  // it's off while a route is drawing itself, and that was just stopped
         dock.routeResult = nil
         chosenEntry = nil
         chosenObjective = nil
@@ -384,6 +390,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         dock.onTap(dock.rundownButton) { [weak self] in self?.rundownTapped() }
         // Route
         dock.onTap(dock.suggestButton) { [weak self] in self?.suggestRouteTapped() }
+        dock.onTap(dock.newRouteButton) { [weak self] in self?.newRouteTapped() }
         dock.onTap(dock.drawButton) { [weak self] in self?.drawTapped() }
         dock.onTap(dock.startButton) { [weak self] in self?.beginPick(.start) }
         dock.onTap(dock.objectiveButton) { [weak self] in self?.beginPick(.objective) }
@@ -434,6 +441,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         else if equipment?.isWaitingForTap == true { dock.mode = .init(symbol: "shippingbox", title: "Placing equipment") }
         else { dock.mode = nil }
         applyLayers()                                        // the current route hides while you draw or pick, and comes back on Cancel
+        replanIfAreasChanged()                               // a label may have come in meanwhile
     }
 
     // MARK: - Hint
@@ -665,7 +673,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     /// They're saved with the scan, so the next time it opens they're already there.
     private func autoLabel() {
         guard labelTask == nil else { return }
-        tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
+        let saved = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
+        tags = Hazards.marked(saved, objects: scannedObjects)          // hazards named before the app marked them by itself
+        if tags != saved { saveTags() }
         labelError = nil
         let keyframes = KeyframeLookup.load(scanFolder: scan.url)
         let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json"))
@@ -748,6 +758,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     private func rundownTapped() {
         guard rundownCard == nil, !rundownLoading, placedAnchor != nil else { return }
+        replanIfAreasChanged(evenIfHidden: true)              // so it never talks about a route from before a red area
         rundownLoading = true
         dock.rundownButton.isBusy = true
         let folder = scan.url
@@ -813,7 +824,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private func light(_ step: RundownStep) {
         guard let roomContent else { return }
         roomContent.findEntity(named: RundownHighlight.name)?.removeFromParent()
-        rundownLayers = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Tags": false, "Route": step.target == .route]
+        rundownLayers = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Tags": false, "Route": step.part == .plan]
         applyLayers()
         if let glow = RundownHighlight.make(step.target, room: room, floorY: RoomModelBuilder.floorY(of: room)) { roomContent.addChild(glow) }
         if step.target == .route { suggestRouteTapped() }      // it draws itself while you listen
@@ -822,6 +833,12 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     /// A suggested name on this object that nobody has answered yet ("Unknown object" isn't a name to keep)
     private func suggestedTag(on objectId: String) -> Tag? {
         tags.first { $0.anchorObjectId == objectId && $0.isPending && !$0.label.lowercased().contains("unknown") }
+    }
+
+    private func confirmed(_ name: String, _ objectId: String) -> String {
+        guard let advice = Hazards.advice(for: name) else { return "Confirmed: \(name)." }
+        let avoided = tags.contains { $0.anchorObjectId == objectId && $0.blocksRoute }
+        return "Confirmed: \(name). Watch out: \(advice)" + (avoided ? " It's marked red for the route to avoid." : "")
     }
 
     private func answerRundown(_ answer: RundownCard.Answer, objectId: String) {
@@ -833,7 +850,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         case .keep:
             guard let tag = suggestedTag(on: objectId) else { return }
             replace(AutoLabel.confirm(tag))
-            rundownCard?.answered("Confirmed: \(tag.label).", stillAsking: false)
+            rundownCard?.answered(confirmed(tag.label, objectId), stillAsking: false)
         case .reject:
             guard let tag = suggestedTag(on: objectId) else { return }
             replace(AutoLabel.reject(tag))
@@ -853,7 +870,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                     tag.label = typed
                     replace(tag)
                 }
-                self.rundownCard?.answered("Confirmed: \(typed).", stillAsking: false)
+                self.rundownCard?.answered(self.confirmed(typed, objectId), stillAsking: false)
             })
             present(alert, animated: true)
         }
@@ -915,19 +932,20 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func edit(_ tag: Tag, isNew: Bool) {
-        let alert = UIAlertController(title: isNew ? "New tag" : "Edit tag", message: nil, preferredStyle: .alert)
+        let alert = UIAlertController(title: isNew ? "New tag" : "Edit tag",
+                                      message: tag.avoidSetBy == "app" ? "Marked red by the app because of its name. If you change that, your choice stays." : nil, preferredStyle: .alert)
         alert.addTextField { $0.text = tag.label; $0.placeholder = "Label (e.g. Drum, Door 2)"; $0.autocapitalizationType = .sentences }
         alert.addTextField { $0.text = tag.note; $0.placeholder = "Notes"; $0.autocapitalizationType = .sentences }
-        // Saves the text fields (and optionally flips "route avoids this"), then redraws and re-plans if a route is showing
+        // Saves the text fields (and optionally flips "route avoids this"), then redraws (saveTags re-plans if a route is showing)
         func apply(_ alert: UIAlertController?, toggleBlock: Bool, size: Float? = nil) {
             guard let fields = alert?.textFields, let i = tags.firstIndex(where: { $0.id == tag.id }) else { return }
             tags[i].label = fields[0].text ?? ""
             tags[i].note = fields[1].text ?? ""
             if let size { tags[i].blocksRoute = true; tags[i].avoidSize = size }      // turn avoiding on / change its size
             else if toggleBlock { tags[i].blocksRoute = false }                       // turn it off
+            if size != nil || toggleBlock { tags[i].avoidSetBy = "person" }           // the app leaves it alone from now on
             tags[i].updatedAt = ISO8601DateFormatter().string(from: Date())
             saveTags()
-            if toggleBlock || size != nil, routeAnimation != nil { suggestRouteTapped() }        // the new obstacle changes the route
         }
         alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak alert] _ in apply(alert, toggleBlock: false) })
         // Avoid area sizes. The current one is marked; picking another changes it, "Stop avoiding" turns it off.
@@ -972,10 +990,34 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func saveTags() {
+        // Anything with a hazardous name gets a red area by itself (the rules: Hazards in RoomFacts.swift)
+        let before = Set(tags.filter { $0.avoidSetBy == "app" }.map(\.id))
+        tags = Hazards.marked(tags, objects: scannedObjects)
+        let new = tags.filter { $0.avoidSetBy == "app" && !before.contains($0.id) }
+        if !new.isEmpty, placedAnchor != nil {
+            say("Marked red for the route to avoid: \(RoomFacts.tally(new.map(\.label))). Tap its pin to change that.", fades: true)
+        }
         do { try TagStore.save(tags, to: scan.url.appendingPathComponent("tags.json")) }
         catch { print("⚠️ Could not save tags.json: \(error)") }
         showLabelsProgress()
         rebuildTagLayer()
+        replanIfAreasChanged()
+    }
+
+    /// Plans the route again when a red area was added, removed or changed, so it never quietly runs through one.
+    /// Only if there's a route on screen (or a saved one, with `evenIfHidden`), and not while a finger is shaping it.
+    private func replanIfAreasChanged(evenIfHidden: Bool = false) {
+        let areas = Set(tags.filter { $0.blocksRoute }.map(\.avoidKey))
+        let hasSaved = FileManager.default.fileExists(atPath: scan.url.appendingPathComponent("route.json").path)
+        guard placedAnchor != nil, areas != plannedAreas, !drawMode, pickMode == .none, dragAnchor == nil,
+              routeAnimation != nil || ((evenIfHidden || rundownCard != nil) && hasSaved) else { return }
+        suggestRouteTapped()
+        guard rundownCard != nil, routeAnimation != nil else { return }
+        let folder = scan.url                                    // the rundown is open: what it says about the plan has to be about this route
+        Task { [weak self] in
+            let steps = await Task.detached(priority: .userInitiated) { try? Rundown.steps(FactInputs.load(from: folder)) }.value
+            self?.rundownCard?.replacePlan((steps ?? []).filter { $0.part == .plan })
+        }
     }
 
     private func rebuildTagLayer() {
@@ -1016,13 +1058,35 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private func suggestRouteTapped() {
         guard let survey else { return }
         dock.routeResult = nil
+        // A drawn or dragged route goes where the person put its points, so points caught in a NEW red area are moved out first
+        let areas = tags.filter { $0.blocksRoute }, new = areas.filter { !plannedAreas.contains($0.avoidKey) }
+        if let points = editedAnchors, !new.isEmpty, let grid = RouteLayer.grid(scan: scan, tags: tags) {
+            editedAnchors = Hazards.moveOut(points, of: new, grid: grid)
+        }
+        plannedAreas = Set(areas.map(\.avoidKey))
         guard let (plan, grid) = RouteLayer.plan(scan: scan, survey: survey, entry: chosenEntry, objective: chosenObjective, tags: tags,
                                                  anchors: editedAnchors, objectiveAnchor: editedObjectiveAnchor, followStraight: editedFollowsDrawing) else {
             clearRouteDrawing()
-            dock.routeResult = "No route found (the hottest spot can't be reached from the survey start)."
+            dock.routeResult = areas.isEmpty ? "No route found (the hottest spot can't be reached from the survey start)."
+                                             : "No route gets around the red areas. Move the start or objective, or tap a red pin to change its area."
             return
         }
         showRoute(plan, grid, animate: true)
+    }
+
+    /// Forgets the shape the person drew or dragged, keeps their start and objective, and finds the way with the least dose.
+    /// If there is no way, their own route isn't lost: Replay route still brings it back.
+    private func newRouteTapped() {
+        leaveModes()
+        let before = (editedAnchors, editedFollowsDrawing, chosenEntry, chosenObjective)
+        if let points = editedAnchors, let first = points.first, points.indices.contains(editedObjectiveAnchor) {
+            chosenEntry = first
+            chosenObjective = points[editedObjectiveAnchor]
+        }
+        editedAnchors = nil
+        editedFollowsDrawing = false
+        suggestRouteTapped()
+        if routeAnimation == nil { (editedAnchors, editedFollowsDrawing, chosenEntry, chosenObjective) = before }
     }
 
     private func clearRouteDrawing() {
@@ -1030,7 +1094,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         routeAnimation?.root.removeFromParent()
         roomContent?.findEntity(named: "RouteHandles")?.removeFromParent()
         routeAnimation = nil
-        dock.suggestButton.isEnabled = true
+        dock.canSuggest = true
     }
 
     /// Draws a route (animated, or all at once while dragging), saves route.json, and fills in the dose label.
@@ -1047,12 +1111,19 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         catch { print("⚠️ Could not save route.json: \(error)") }
 
         let animation = RouteLayer.Animation(plan: plan, grid: grid.heat, floorY: floorY)
-        let text = RouteLayer.summary(plan, settings: grid.settings)
+        var text = RouteLayer.summary(plan, settings: grid.settings)
+        let crossed = Hazards.crossed(by: plan.points, tags)
+        let short = simd_distance(plan.objective, plan.hottest)
+        if !crossed.isEmpty { text += "\n⚠︎ This route goes through a red area: \(RoomFacts.tally(crossed.map(\.label)))." }
+        else if editedAnchors == nil, short > 1, tags.contains(where: { $0.blocksRoute }) {
+            text += "\nIt stops \(RoomFacts.meters(short)) from the highest estimate."
+        }
         let finished = { [weak self] in
             guard let self, self.currentPlan != nil else { return }
             self.dock.routeResult = text
             self.dock.suggestButton.label = "Replay route"
-            self.dock.suggestButton.isEnabled = true
+            self.dock.hasRoute = true
+            self.dock.canSuggest = true
             let handles = RouteLayer.makeHandles(plan: plan, floorY: floorY)
             handles.isEnabled = self.isOn("Route") && self.rundownCard == nil
             roomContent.addChild(handles)
@@ -1062,7 +1133,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         animation.root.isEnabled = isOn("Route")
         routeAnimation = animation
         if animate {
-            dock.suggestButton.isEnabled = false          // not while it is drawing
+            dock.canSuggest = false          // not while it is drawing
             animation.play()
         } else {
             animation.showAll()
@@ -1124,6 +1195,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
               let (_, grid) = RouteLayer.plan(scan: scan, survey: survey, tags: tags) else { leaveModes(); return }
         let key = grid.cleanSketch(stroke)
         guard key.count >= 2 else { leaveModes(); return }
+        plannedAreas = Set(tags.filter { $0.blocksRoute }.map(\.avoidKey))       // they could see the red areas while drawing, so their line stands
         editedAnchors = key + key.dropLast().reversed()      // walk the drawn path, then retrace it back (never a new path that crosses it)
         editedFollowsDrawing = true
         editedObjectiveAnchor = key.count - 1
@@ -1197,6 +1269,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         case .ended, .cancelled, .failed:
             rootGestures.forEach { $0.isEnabled = true }
             dragAnchor = nil
+            replanIfAreasChanged()                               // a label may have come in during the drag
         default: break
         }
     }

@@ -197,6 +197,7 @@ final class RundownCard: UIView {
     private lazy var renameButton = pill("Rename", .systemBlue) { [weak self] in self?.answer(.rename) }
     private lazy var rejectButton = pill("Reject", .systemRed) { [weak self] in self?.answer(.reject) }
     private lazy var backButton = pill("Back", .darkGray) { [weak self] in self?.go(-1) }
+    private lazy var planButton = pill("Your plan", .darkGray) { [weak self] in self?.skipToPlan() }
     private lazy var nextButton = pill("Next", .darkGray) { [weak self] in self?.go(1) }
     private lazy var answers = UIStackView(arrangedSubviews: [rejectButton, renameButton, keepButton])
 
@@ -208,6 +209,7 @@ final class RundownCard: UIView {
 
         counter.font = .systemFont(ofSize: 13, weight: .semibold)
         counter.textColor = UIColor.white.withAlphaComponent(0.7)
+        counter.numberOfLines = 0
         sentence.font = .preferredFont(forTextStyle: .body)
         sentence.adjustsFontForContentSizeCategory = true
         sentence.textColor = .white
@@ -227,7 +229,7 @@ final class RundownCard: UIView {
         let middle = UIStackView(arrangedSubviews: [picture, sentence])
         middle.spacing = 12
         middle.alignment = .center
-        let bottom = UIStackView(arrangedSubviews: [backButton, nextButton])
+        let bottom = UIStackView(arrangedSubviews: [backButton, planButton, nextButton])
         for row in [answers, bottom] { row.spacing = 8; row.distribution = .fillEqually }
 
         let stack = UIStackView(arrangedSubviews: [top, middle, answers, bottom])
@@ -254,7 +256,7 @@ final class RundownCard: UIView {
         voice.onFinish = { [weak self] in self?.sentenceEnded() }
         voice.onFail = { [weak self] in
             guard let self else { return }
-            self.counter.text = "\(self.index + 1) of \(self.steps.count) · No voice. Tap Next."
+            self.counter.text = self.place + "\nNo voice. Tap Next."
         }
         voice.begin()
         show()
@@ -268,6 +270,32 @@ final class RundownCard: UIView {
     func answered(_ text: String, stillAsking: Bool) {
         steps[index].text = text
         if !stillAsking { steps[index].asksAbout = nil }
+        show()
+    }
+
+    /// "The room · 2 of 4": counted within its own part, so you can tell which one you're hearing
+    private var place: String {
+        let part = steps[index].part
+        return "\(part.rawValue) · \(steps[...index].filter { $0.part == part }.count) of \(steps.filter { $0.part == part }.count)"
+    }
+
+    /// The route was planned again while this was open: what's left about the plan is about the new one.
+    /// What you're hearing right now stays.
+    func replacePlan(_ new: [RundownStep]) {
+        guard !new.isEmpty else { return }
+        let keep = steps[index].part == .plan ? Array(steps[...index]) : steps.filter { $0.part == .room }
+        var fresh = new
+        fresh[0].text = fresh[0].text.replacingOccurrences(of: "This is the route.", with: "This is the new route, planned around the marked areas.")
+        steps = keep + fresh
+        counter.text = place
+        planButton.isHidden = steps[index].part == .plan
+        nextButton.configuration?.title = steps[index].asksAbout == nil ? "Next" : "Skip"
+    }
+
+    /// You know the room already and only want to hear about the route
+    private func skipToPlan() {
+        guard let i = steps.firstIndex(where: { $0.part == .plan }) else { return }
+        index = i
         show()
     }
 
@@ -285,7 +313,8 @@ final class RundownCard: UIView {
 
     private func show() {
         let step = steps[index]
-        counter.text = "\(index + 1) of \(steps.count)"
+        counter.text = place
+        planButton.isHidden = step.part == .plan || !steps.contains { $0.part == .plan }
         sentence.text = step.text
         picture.image = step.asksAbout.flatMap { photo?($0) }
         picture.isHidden = picture.image == nil
@@ -370,7 +399,8 @@ enum RundownHighlight {
         case .spot(let p):
             root.addChild(beam(at: p, from: floorY))
             let disc = ModelEntity(mesh: .generateBox(size: SIMD3(0.8, 0.02, 0.8), cornerRadius: 0.4), materials: [glow(0.7)])
-            disc.position = SIMD3(p.x, floorY + 0.06, p.y)
+            disc.position = SIMD3(p.x, floorY + 0.075, p.y)
+            RoomModelBuilder.setDrawOrder(disc, 96)          // after the heat map and the red areas, or they'd show through it as you move
             root.addChild(disc)
         case .objects(let ids):
             for object in room.objects where ids.contains(object.identifier.uuidString) {

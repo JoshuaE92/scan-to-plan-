@@ -141,6 +141,13 @@ enum RoomFacts {
             checks.append(EntryCheck(text: "No radiation readings in this scan", why: "Entry into an area with unknown radiological conditions calls for a work permit (DOE-STD-1098-2017 Art. 322.1f)."))
         }
 
+        // Things a person or a label says to watch out for
+        let hazards = Hazards.find(f)
+        for h in hazards {
+            checks.append(EntryCheck(text: h.confirmed ? h.title : "\(h.title) (not confirmed)", why: h.advice, objectId: h.objectId,
+                                     position: [h.position.x, h.position.y, h.position.z]))
+        }
+
         // 2. The plan
         if let r = f.route {
             let stay = r.stayLimitMin.map { "stay limit at the work spot \(duration($0))" } ?? "no stay limit (no dose at the work spot)"
@@ -179,7 +186,7 @@ enum RoomFacts {
             source: "29 CFR 1910.120(c)(4)(v) and (viii)"))
 
         // Unconfirmed objects: the ones near the highest estimate or the route get their own line, the rest are one line
-        let urgent = urgentObjects(f)
+        let urgent = urgentObjects(f).filter { u in !hazards.contains { $0.objectId == u.object.id } }       // those already have a line
         for u in urgent {
             let o = u.object
             checks.append(EntryCheck(text: "\(title(o)): \(meters(u.distance)) from the " + (u.nearEstimate ? "highest estimate (SIMULATED)" : "route"),
@@ -187,7 +194,7 @@ enum RoomFacts {
                                                          : "The team walks past this, and nobody has confirmed what it is.",
                                      objectId: o.id, position: [o.center.x, o.center.y, o.center.z]))
         }
-        let rest = open.filter { o in !urgent.contains { $0.object.id == o.id } }
+        let rest = open.filter { o in !urgent.contains { $0.object.id == o.id } && !hazards.contains { $0.objectId == o.id } }
         if !rest.isEmpty {
             checks.append(EntryCheck(text: "\(rest.count) \(urgent.isEmpty ? "" : "other ")\(rest.count == 1 ? "object" : "objects") not confirmed",
                                      why: tally(rest.map(title))))
@@ -328,14 +335,131 @@ enum RoomFacts {
     static func duration(_ minutes: Double) -> String { minutes >= 120 ? String(format: "%.0f hours", minutes / 60) : minutes >= 1 ? String(format: "%.0f min", minutes) : "under 1 min" }
 }
 
+// MARK: - What to watch out for
+
+/// Something in the scan to be careful around
+struct Hazard: Equatable {
+    let title: String                     // "Steel drum", or "Area marked to avoid"
+    let advice: String
+    let confirmed: Bool                   // false = only a suggested name so far
+    let objectId: String?                 // nil = a spot on the floor or a wall
+    let position: SIMD3<Float>
+    let distance: Float?                  // m from the highest estimate; nil = no readings
+}
+
+/// Plain rules, no AI: a name that contains one of these words, or an area a person marked for the route to avoid.
+/// It can only know what the names say. An object nobody has named could still be a hazard, so the rundown says that too.
+enum Hazards {
+    private static let rules: [(words: Set<String>, advice: String)] = [
+        (["radioactive", "irradiator", "cesium", "caesium", "cobalt", "americium", "iridium", "gauge"],
+         "The name suggests it may hold a radioactive source. Don't touch it, and keep your distance."),
+        (["drum", "barrel"], "Don't move or open it until someone has checked the label and what's inside."),
+        (["cylinder", "propane", "oxygen", "acetylene", "gas"], "It may be under pressure. Don't bump or move it."),
+        (["chemical", "acid", "solvent", "battery", "batteries", "asbestos", "explosive", "biohazard", "hazard", "toxic", "flammable"],
+         "Don't touch it until someone has checked what it is."),
+    ]
+
+    static func advice(for name: String) -> String? {
+        let words = Set(name.lowercased().split { !$0.isLetter }.flatMap { w in [String(w), w.hasSuffix("s") ? String(w.dropLast()) : String(w)] })
+        return rules.first { !$0.words.isDisjoint(with: words) }?.advice
+    }
+
+    /// Marks everything with a hazardous name for the route to avoid, and unmarks what it marked earlier if the name changed.
+    /// A suggested name counts too: going around something that turns out harmless costs little, and rejecting it unmarks it.
+    /// Whatever a person chose, on or off, stays.
+    static func marked(_ tags: [Tag], objects: [ScannedObject]) -> [Tag] {
+        func chosen(_ t: Tag) -> Bool { t.avoidSetBy == "person" || (t.blocksRoute && t.avoidSetBy == nil) }     // nil = marked before this existed
+        var done = Set<String>()
+        return tags.map { old in
+            guard !old.isRejected, !chosen(old) else { return old }
+            var tag = old
+            tag.blocksRoute = false
+            tag.avoidSetBy = nil
+            tag.avoidCenter = nil
+            guard let object = objects.first(where: { $0.id == old.anchorObjectId }) else {      // a spot on the floor or a wall
+                if advice(for: old.label) != nil { tag.blocksRoute = true; tag.avoidSetBy = "app"; tag.avoidSize = 1.6 }
+                return tag
+            }
+            // One mark per object, on the tag that gives it its name
+            guard !tags.contains(where: { $0.anchorObjectId == object.id && !$0.isRejected && chosen($0) }),
+                  let name = RoomFacts.identity(of: object, tags: tags).name, name == old.label, advice(for: name) != nil,
+                  done.insert(object.id).inserted else { return tag }
+            // A square that covers the whole object, whichever way it's turned
+            let x = object.transform.columns.0, z = object.transform.columns.2
+            let reach = max(abs(x.x) * object.size.x + abs(z.x) * object.size.z, abs(x.z) * object.size.x + abs(z.z) * object.size.z)
+            tag.blocksRoute = true
+            tag.avoidSetBy = "app"
+            tag.avoidSize = max(0.8, reach)
+            tag.avoidCenter = SIMD2(object.center.x, object.center.z)
+            return tag
+        }
+    }
+
+    /// Marked areas a route goes through anyway (only a drawn or dragged route can)
+    static func crossed(by points: [SIMD2<Float>], _ tags: [Tag]) -> [Tag] {
+        tags.filter { t in t.blocksRoute && !t.isRejected && points.contains { p in
+            let d = abs(p - t.avoidSpot)
+            return max(d.x, d.y) < t.avoidSize / 2
+        } }
+    }
+
+    /// The points of a drawn or dragged route that now sit in one of these areas, moved to the closest free floor
+    static func moveOut(_ points: [SIMD2<Float>], of areas: [Tag], grid: RouteGrid) -> [SIMD2<Float>] {
+        points.map { p in
+            let inside = areas.contains { t in let d = abs(p - t.avoidSpot); return max(d.x, d.y) <= t.blockedWidth / 2 }
+            guard inside, let c = grid.nearestFreeCell(to: p) else { return p }
+            return grid.heat.cellCenter(col: c.col, row: c.row)
+        }
+    }
+
+    /// Confirmed ones first, then the closest to the highest estimate. One per object.
+    static func find(_ f: FactInputs) -> [Hazard] {
+        let peak = RoomFacts.highestEstimate(f)?.spot
+        var found: [Hazard] = [], used = Set<String>()
+        for tag in f.tags where !tag.isRejected {
+            let object = f.objects.first { $0.id == tag.anchorObjectId }
+            var name = tag.label, confirmed = !tag.isPending
+            if let object {                                    // the object's best name decides, not an old suggestion
+                let who = RoomFacts.identity(of: object, tags: f.tags)
+                name = who.name ?? ""
+                confirmed = who.confirmed
+            }
+            let known = advice(for: name)
+            let marked = f.tags.contains { $0.blocksRoute && !$0.isRejected && ($0.id == tag.id || (object != nil && $0.anchorObjectId == object?.id)) }
+            guard known != nil || marked else { continue }
+            if let object, !used.insert(object.id).inserted { continue }
+            let named = !name.isEmpty && name != "New tag"
+            var text = known ?? "Someone marked this area to avoid."
+            // What a person wrote about it. (A suggestion's note isn't a person's.)
+            let note = tag.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            if tag.source == "human", !note.isEmpty { text += " Note: \(note.count > 120 ? note.prefix(117) + "..." : note)" }
+            let place = object?.center ?? tag.position
+            found.append(Hazard(title: named ? name : "Area marked to avoid", advice: text, confirmed: confirmed || (marked && !named), objectId: object?.id, position: place,
+                                distance: peak.map { p in object?.distance(to: p) ?? simd_distance(p, SIMD2(place.x, place.z)) }))
+        }
+        return found.sorted { ($0.confirmed ? 0 : 1, $0.distance ?? 0, $0.title) < ($1.confirmed ? 0 : 1, $1.distance ?? 0, $1.title) }
+    }
+}
+
+extension RoomLayout {
+    /// The room with every area marked to avoid added as an obstacle
+    func avoiding(_ tags: [Tag]) -> RoomLayout {
+        var layout = self
+        for tag in tags where tag.blocksRoute && !tag.isRejected { layout.addBlocker(at: tag.avoidSpot, size: tag.blockedWidth) }
+        return layout
+    }
+}
+
 // MARK: - The rundown
 
 /// One thing the app says out loud while it lights up on the model
 struct RundownStep: Equatable {
+    enum Part: String { case room = "The room", plan = "Your plan" }
     enum Target: Equatable { case none, spot(SIMD2<Float>), objects([String]), route }
     var text: String
     let target: Target
     var asksAbout: String? = nil          // object id: show its photo and the Keep / Rename / Reject buttons
+    var part = Part.room
 
     /// The same sentence written for a voice
     var spoken: String {
@@ -348,47 +472,88 @@ struct RundownStep: Equatable {
     }
 }
 
-/// The fact sheet cut down to at most five short points, most important first. Everything else is under All details.
+/// The fact sheet cut down to what a person can take in by ear. Everything else is under All details.
+///   The room (always, at most 5 points): what to watch out for, what nobody has identified, what the scan can't tell you.
+///   Your plan (only with a route, at most 3): its time and dose, and what it passes.
 enum Rundown {
-    static func steps(_ f: FactInputs) -> [RundownStep] {
+    static func steps(_ f: FactInputs) -> [RundownStep] { room(f) + plan(f) }
+
+    private static func question(_ o: ScannedObject, _ f: FactInputs) -> String {
+        RoomFacts.identity(of: o, tags: f.tags).name.map { "The suggested name for this is \($0), but nobody has confirmed it." }
+            ?? "Nobody has identified this. The scan only calls it \(o.category)."
+    }
+
+    private static func room(_ f: FactInputs) -> [RundownStep] {
+        let intro = "Here's what to watch out for before anyone goes in. "
         var steps: [RundownStep] = []
 
         // 1. The radiation
         if let peak = RoomFacts.highestEstimate(f) {
-            steps.append(RundownStep(text: "The highest radiation estimate is here: \(RoomFacts.number(peak.rate)) µSv/h, SIMULATED."
-                                        + (peak.rate > RoomFacts.radiationAreaRate ? " That's above DOE's radiation area level." : ""), target: .spot(peak.spot)))
+            steps.append(RundownStep(text: intro + "The highest radiation estimate is here: \(RoomFacts.number(peak.rate)) µSv/h, SIMULATED."
+                                        + (peak.rate > RoomFacts.radiationAreaRate ? " That's above DOE's radiation area level." : "")
+                                        + " Spend as little time near it as you can.", target: .spot(peak.spot)))
         } else {
-            steps.append(RundownStep(text: "This scan has no radiation readings, so treat the radiation as unknown.", target: .none))
+            steps.append(RundownStep(text: intro + "This scan has no radiation readings, so treat the radiation as unknown.", target: .none))
         }
 
-        // 2-3. The objects that matter most and still need a person's answer
-        let asked = RoomFacts.urgentObjects(f).prefix(2)
+        // 2. Known hazards
+        let hazards = Hazards.find(f), told = hazards.prefix(2)
+        for (i, h) in told.enumerated() {
+            let left = hazards.count - told.count
+            let more = i == told.count - 1 && left > 0 ? " There \(left == 1 ? "is" : "are") \(left) more to watch out for, under All details." : ""
+            steps.append(RundownStep(text: (h.confirmed ? "Watch out: \(h.title). " : "Watch out: this may be \(h.title), but nobody has confirmed it. ") + h.advice + more,
+                                     target: h.objectId.map { .objects([$0]) } ?? .spot(SIMD2(h.position.x, h.position.z)),
+                                     asksAbout: h.confirmed ? nil : h.objectId))
+        }
+
+        // 3. Things nobody has identified, near the highest estimate
+        let hazardIds = Set(hazards.compactMap(\.objectId))
+        let asked = RoomFacts.urgentObjects(f).filter { $0.nearEstimate && !hazardIds.contains($0.object.id) }.prefix(3 - max(told.count, 1))
         for u in asked {
-            let who = RoomFacts.identity(of: u.object, tags: f.tags).name.map { "The suggested name for this is \($0), but nobody has confirmed it." }
-                ?? "The scan calls this \(u.object.category), but nobody has confirmed what it is."
-            steps.append(RundownStep(text: "\(who) It's \(RoomFacts.meters(u.distance)) from the \(u.nearEstimate ? "highest estimate" : "route").",
+            steps.append(RundownStep(text: "\(question(u.object, f)) It's \(RoomFacts.meters(u.distance)) from the highest estimate, so check it first.",
                                      target: .objects([u.object.id]), asksAbout: u.object.id))
         }
-        if asked.isEmpty, let near = RoomFacts.nearHighest(f).first, let name = RoomFacts.identity(of: near.object, tags: f.tags).name {
+        if told.isEmpty, asked.isEmpty, let near = RoomFacts.nearHighest(f).first, let name = RoomFacts.identity(of: near.object, tags: f.tags).name {
             steps.append(RundownStep(text: "The closest object is \(name), \(RoomFacts.meters(near.distance)) away. That doesn't make it the source.", target: .objects([near.object.id])))
         }
 
-        // 4. The route
-        if let r = f.route {
-            let over = r.totalDose > r.doseLimit ? " That's over the budget." : ""
-            let old = RoomFacts.routeIsStale(f) ? " The areas to avoid changed since it was planned, so these numbers may be out of date." : ""
-            steps.append(RundownStep(text: "This is the route. Walking takes \(RoomFacts.duration(r.walkTimeMin)). The dose is \(RoomFacts.number(Float(r.totalDose))) out of a budget of \(RoomFacts.number(Float(r.doseLimit))) µSv, SIMULATED.\(over)\(old)", target: .route))
-        } else {
-            steps.append(RundownStep(text: "No route is planned yet, so there's no dose or time estimate.", target: .none))
+        // 4. What we don't know
+        let covered = hazardIds.union(asked.map(\.object.id))
+        let others = f.objects.filter { o in !RoomFacts.identity(of: o, tags: f.tags).confirmed && !covered.contains(o.id) }
+        var gaps: [String] = []
+        if !others.isEmpty { gaps.append("\(others.count) \(covered.isEmpty ? "" : "other ")\(others.count == 1 ? "object isn't" : "objects aren't") confirmed, and any of them could be a hazard") }
+        if let far = RoomFacts.farFromReadings(f), far > 0 { gaps.append("\(RoomFacts.percent(far)) of the floor is far from any reading") }
+        steps.append(RundownStep(text: gaps.map { $0 + ". " }.joined() + "The scan can't see contamination, gas or what's inside containers. This is not a clearance to enter."
+                                    + (f.route == nil ? " Next, plan a route." : ""),
+                                 target: others.isEmpty ? .none : .objects(others.map(\.id))))
+        return steps
+    }
+
+    private static func plan(_ f: FactInputs) -> [RundownStep] {
+        guard let r = f.route else { return [] }
+        let over = r.totalDose > r.doseLimit ? " That's over the budget." : ""
+        let old = RoomFacts.routeIsStale(f) ? " The areas to avoid changed since it was planned, so these numbers may be out of date." : ""
+        var steps = [RundownStep(text: "Now your plan. This is the route. Walking takes \(RoomFacts.duration(r.walkTimeMin)). The dose is \(RoomFacts.number(Float(r.totalDose))) out of a budget of \(RoomFacts.number(Float(r.doseLimit))) µSv, SIMULATED.\(over)\(old)",
+                                 target: .route, part: .plan)]
+
+        // The hazard it passes closest to
+        let path = RoomFacts.routePoints(f), hazards = Hazards.find(f)
+        let passed = hazards.compactMap { h -> (Hazard, Float)? in
+            let object = f.objects.first { $0.id == h.objectId }
+            let d = path.map { p in object?.distance(to: p) ?? simd_distance(p, SIMD2(h.position.x, h.position.z)) }.min()
+            return d.flatMap { $0 <= RoomFacts.nearRoute ? (h, $0) : nil }
+        }.sorted { $0.1 < $1.1 }
+        if let (h, d) = passed.first {
+            let more = passed.count > 1 ? " It passes \(passed.count - 1) more." : ""
+            steps.append(RundownStep(text: "Watch out on the way: the route passes \(RoomFacts.meters(d)) from \(h.title)\(h.confirmed ? "" : ", which nobody has confirmed").\(more)",
+                                     target: h.objectId.map { .objects([$0]) } ?? .spot(SIMD2(h.position.x, h.position.z)), part: .plan))
         }
 
-        // 5. What we don't know
-        let others = f.objects.filter { o in !RoomFacts.identity(of: o, tags: f.tags).confirmed && !asked.contains { $0.object.id == o.id } }
-        var gaps: [String] = []
-        if !others.isEmpty { gaps.append("\(others.count) \(asked.isEmpty ? "" : "other ")\(others.count == 1 ? "object isn't" : "objects aren't") confirmed") }
-        if let far = RoomFacts.farFromReadings(f), far > 0 { gaps.append("\(RoomFacts.percent(far)) of the floor is far from any reading") }
-        steps.append(RundownStep(text: (gaps.isEmpty ? "" : gaps.joined(separator: ", and ") + ". ") + "The scan can't see contamination, gas or what's inside containers. This is a plan, not a clearance to enter.",
-                                 target: others.isEmpty ? .none : .objects(others.map(\.id))))
+        // Something unidentified within reach of the route
+        if let u = RoomFacts.urgentObjects(f).first(where: { u in !u.nearEstimate && !hazards.contains { $0.objectId == u.object.id } }) {
+            steps.append(RundownStep(text: "\(question(u.object, f)) The route passes \(RoomFacts.meters(u.distance)) from it.",
+                                     target: .objects([u.object.id]), asksAbout: u.object.id, part: .plan))
+        }
         return steps
     }
 }

@@ -112,6 +112,8 @@ enum AutoLabel {
         var t = tag
         t.status = "rejected"
         t.blocksRoute = false           // a rejected label must not keep bending the route
+        t.avoidSetBy = nil
+        t.avoidCenter = nil
         t.updatedAt = ISO8601DateFormatter().string(from: now)
         return t
     }

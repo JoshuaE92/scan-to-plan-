@@ -1,7 +1,30 @@
 // Mac test for RoomFacts. Run: tools/run_facts_selftest.sh [scan_folder]   (with a folder it prints that scan's fact sheet)
+//   ... <scan_folder> pretend   calls each object a "Steel drum" in turn and checks the route goes around it. Changes no files.
 import Foundation
 import simd
 
+if CommandLine.arguments.count > 2, CommandLine.arguments[2] == "pretend" {
+    let folder = URL(fileURLWithPath: CommandLine.arguments[1])
+    let f = try FactInputs.load(from: folder), first = try SurveyFiles.loadReadings(from: folder.appendingPathComponent("readings.csv"))[0].position
+    let start = SIMD2(first.x, first.z), before = RouteGrid(heat: f.heat!, room: f.layout).planMission(entry: start)!
+    print(String(format: "no hazards: %.1f m, %.4f µSv SIMULATED", before.lengthMeters, before.totalDose))
+    var inTheWay = 0, noRoute = 0, bad = 0
+    for o in f.objects {
+        var t = TagStore.newTag(at: o.center, anchorObjectId: o.id); t.label = "Steel drum"
+        let tags = Hazards.marked([t], objects: f.objects)
+        if !tags[0].blocksRoute { bad += 1; print("NOT MARKED", o.category); continue }
+        // the old route against the full red square (area + clearance)
+        let hit = before.points.contains { let d = abs($0 - tags[0].avoidSpot); return max(d.x, d.y) < tags[0].blockedWidth / 2 }
+        if hit { inTheWay += 1 }
+        let grid = RouteGrid(heat: f.heat!, room: f.layout.avoiding(tags))
+        guard let after = grid.planMission(entry: start) else { noRoute += 1; print("no way around", o.category); continue }
+        let clear = after.points.allSatisfy { let d = abs($0 - tags[0].avoidSpot); return max(d.x, d.y) >= tags[0].blockedWidth / 2 }
+        if !clear || (!hit && after.points.count != before.points.count) { bad += 1 }
+        if hit { print(String(format: "%@ in the way -> %@: %.1f m, %.4f µSv, stops %.1f m from the highest estimate (was %.1f)", o.category, clear ? "goes around" : "STILL CROSSES",
+                              after.lengthMeters, after.totalDose, simd_distance(after.objective, after.hottest), simd_distance(before.objective, before.hottest))) }
+    }
+    print("\(f.objects.count) pretend hazards: \(inTheWay) were in the way, \(noRoute) left no route, \(bad) wrong"); exit(bad == 0 ? 0 : 1)
+}
 if CommandLine.arguments.count > 1 {
     let sheet = RoomFacts.build(try FactInputs.load(from: URL(fileURLWithPath: CommandLine.arguments[1])))
     print("AT A GLANCE"); sheet.facts.forEach { print("-", $0.question, "\n   ", $0.answer) }
@@ -54,7 +77,7 @@ check("no photos is said out loud", has(s, "no photos"))
 f.tags = [tag("near", "Steel drum", "kept"), tag("route", "Cabinet", "pending"), tag("far", "Unknown object", "kept"), tag("wall", "Sofa", "rejected")]
 let t = RoomFacts.build(f)
 check("only a person's real name counts as confirmed", answer(t, "objects").hasPrefix("1 of 4"))
-check("confirming takes it off the list", !t.checks.contains { $0.objectId == "near" })
+check("confirming an ordinary name takes it off the list", { var x = f; x.tags[0].label = "Cabinet"; return !RoomFacts.build(x).checks.contains { $0.objectId == "near" } }())
 check("a pending name is marked", has(t, "Cabinet (not confirmed)"))
 check("a rejected name isn't used", !String(describing: t).contains("Sofa"))
 var blocked = f; blocked.tags[0].blocksRoute = true
@@ -67,19 +90,60 @@ check("an empty scan gives unknowns, not zeros", answer(empty, "radiation").hasP
 check("never says safe", ![s, t, h, empty].contains { String(describing: $0).range(of: #"\bsafe\b"#, options: .regularExpression) != nil })
 let back = try JSONDecoder().decode(FactSheet.self, from: JSONEncoder().encode(s))
 check("saves and loads (for the AI later)", back == s)
-// The rundown. `f` has: near = kept "Steel drum", route = pending "Cabinet", far + wall not confirmed
+// Hazards: `f` has near = kept "Steel drum", route = pending "Cabinet", far + wall not confirmed
+check("hazard words match whole words", Hazards.advice(for: "Steel drums") != nil && Hazards.advice(for: "Propane cylinder") != nil && Hazards.advice(for: "Gasket shelf") == nil && Hazards.advice(for: "Cabinet") == nil)
+check("a named hazard is on the check list, once", t.checks.filter { $0.objectId == "near" }.map(\.text) == ["Steel drum"])
+check("a confirmed ordinary name beats an old suggestion", { var x = f; x.tags = [tag("near", "Drum", "pending"), tag("near", "Laundry bin", "kept")]; return Hazards.find(x).isEmpty }())
+check("a rejected hazard isn't used", { var x = f; x.tags = [tag("near", "Drum", "rejected")]; return Hazards.find(x).isEmpty }())
+var spill = TagStore.newTag(at: [6, 0, 9.3], anchorObjectId: nil); spill.blocksRoute = true; spill.note = "Leak on the floor"
+
+// Marking hazards red by itself
+func marks(_ t: [Tag]) -> [Bool] { Hazards.marked(t, objects: f.objects).map(\.blocksRoute) }
+let drum = Hazards.marked([tag("near", "Steel drum", "kept")], objects: f.objects)
+check("a hazard is marked by itself, around the whole object", drum[0].blocksRoute && drum[0].avoidSetBy == "app" && drum[0].avoidSpot == [3, 2] && drum[0].avoidSize == 1)
+check("marking twice changes nothing", Hazards.marked(drum, objects: f.objects) == drum)
+check("a suggested hazard is marked too; ordinary and rejected ones aren't", marks([tag("near", "Drum", "pending"), tag("route", "Cabinet", "kept"), tag("far", "Drum", "rejected")]) == [true, false, false])
+check("renamed to something ordinary: unmarked", { var x = drum; x[0].label = "Laundry bin"; return marks(x) == [false] }())
+check("a person's off stays off, their on stays on", { var off = drum; off[0].blocksRoute = false; off[0].avoidSetBy = "person"
+    var on = [tag("route", "Cabinet", "kept")]; on[0].blocksRoute = true; return marks(off) == [false] && marks(on) == [true] }())
+check("one mark per object", marks([tag("near", "Drum", "pending"), tag("near", "Steel drum", "kept")]) == [false, true])
+check("a turned object is covered corner to corner", { var o = box("t", 5, 5); o = ScannedObject(id: "t", category: "", lowConfidence: false,
+    transform: o.transform * simd_float4x4(simd_quatf(angle: .pi / 4, axis: [0, 1, 0])), size: [2, 1, 1]); return abs(Hazards.marked([tag("t", "Drum", "kept")], objects: [o])[0].avoidSize - 3 / Float(2).squareRoot()) < 0.01 }())
+check("marks save and load", { let u = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); try? TagStore.save(drum, to: u); defer { try? FileManager.default.removeItem(at: u) }; return TagStore.load(from: u) == drum }())
+let floorDrum = Hazards.marked([{ var t = TagStore.newTag(at: [5, 0, 7], anchorObjectId: nil); t.label = "Leaking drum"; return t }()], objects: [])
+let openGrid = RouteGrid(heat: f.heat!, room: RoomLayout()), drumGrid = RouteGrid(heat: f.heat!, room: RoomLayout().avoiding(floorDrum))
+let line: [SIMD2<Float>] = [[1.05, 7.05], [5.05, 7.05], [9.05, 7.05]]                      // drawn straight through where the drum is
+let old = openGrid.planThrough(anchors: line, objectiveAnchor: 1, followStraight: true)!, stuck = drumGrid.planThrough(anchors: line, objectiveAnchor: 1, followStraight: true)!
+let moved = drumGrid.planThrough(anchors: Hazards.moveOut(line, of: floorDrum, grid: drumGrid), objectiveAnchor: 1, followStraight: true)!
+check("a drawn route through a new hazard is moved around it", Hazards.crossed(by: old.points, floorDrum).count == 1 && Hazards.crossed(by: stuck.points, floorDrum).count == 1 && Hazards.crossed(by: moved.points, floorDrum).isEmpty)
+
+// The rundown
+let rooms = { (r: [RundownStep]) in r.filter { $0.part == .room } }, plans = { (r: [RundownStep]) in r.filter { $0.part == .plan } }
 var fresh = room(); fresh.route = try route(dose: 12)
 let r1 = Rundown.steps(fresh)
-check("rundown: radiation, two objects, route, unknowns", r1.count == 5 && r1.map(\.asksAbout) == [nil, "near", "route", nil, nil] && r1[3].target == .route)
+check("room first, then the plan", r1.map(\.part) == [.room, .room, .room, .plan, .plan] && r1.map(\.asksAbout) == [nil, "near", nil, nil, "route"] && r1[3].target == .route)
+check("starts by saying what it's for", r1[0].text.hasPrefix("Here's what to watch out for before anyone goes in."))
 check("rundown points at the highest cell", { if case .spot(let p) = r1[0].target { return simd_distance(p, [2.05, 2.05]) < 0.01 }; return false }())
-check("the last step lights up only what wasn't asked about", r1[4].target == .objects(["wall", "far"]) && r1[4].text.hasPrefix("2 other objects aren't confirmed"))
+check("unknowns light up what wasn't asked about in the room", r1[2].target == .objects(["wall", "route", "far"]) && r1[2].text.hasPrefix("3 other objects aren't confirmed") && !r1[2].text.contains("plan a route"))
 let r2 = Rundown.steps(f)
-check("a confirmed object isn't asked about; a suggestion is named", r2.compactMap(\.asksAbout) == ["route"] && r2[1].text.contains("Cabinet"))
-var done = f; done.tags = fresh.objects.map { tag($0.id, "Steel drum", "kept") }
-let r3 = Rundown.steps(done)
-check("all confirmed: names the closest, doesn't call it the source", r3.count == 4 && r3[1].text.contains("Steel drum, 0.5") && r3[1].text.contains("doesn't make it the source") && r3[3].target == .none)
+check("a confirmed hazard: watch out, no question", r2[1].text.hasPrefix("Watch out: Steel drum.") && r2[1].asksAbout == nil && r2[1].target == .objects(["near"]))
+var maybe = f; maybe.tags = [tag("near", "Drum", "pending")]
+let r5 = Rundown.steps(maybe)
+check("a suggested hazard still warns, and asks once", r5[1].text.contains("may be Drum, but nobody has confirmed") && r5.compactMap(\.asksAbout) == ["near", "route"])
+var marked = fresh; marked.tags = [spill]
+let r6 = Rundown.steps(marked)
+check("an area marked to avoid is a hazard, with the person's note", r6[1].text == "Watch out: Area marked to avoid. Someone marked this area to avoid. Note: Leak on the floor" && r6[1].target == .spot([6, 9.3]))
+check("the plan says what it passes", plans(r6)[1].text.hasPrefix("Watch out on the way: the route passes 0.3 m from Area marked"))
+var many = f; many.tags = fresh.objects.map { tag($0.id, "Steel drum", "kept") }
+let r3 = Rundown.steps(many)
+check("many hazards: two are told, the rest are counted", rooms(r3).count == 4 && r3[2].text.contains("There are 2 more to watch out for") && r3[3].target == .none)
+var calm = f; calm.tags = fresh.objects.map { tag($0.id, "Cabinet", "kept") }
+let r7 = Rundown.steps(calm)
+check("nothing to watch: names the closest, doesn't call it the source", r7[1].text.contains("Cabinet, 0.5") && r7[1].text.contains("doesn't make it the source"))
 let r4 = Rundown.steps(FactInputs())
-check("empty scan: says unknown", r4.count == 3 && r4[0].text.contains("unknown") && r4[1].text.contains("No route"))
+check("empty scan: unknown radiation, no plan part, next step is a route", r4.count == 2 && r4[0].text.contains("unknown") && r4[1].text.hasSuffix("Next, plan a route.") && plans(r4).isEmpty)
+let all = [r1, r2, r3, r4, r5, r6, r7]
+check("short: at most 5 about the room, 3 about the plan", all.allSatisfy { rooms($0).count <= 5 && plans($0).count <= 3 })
 check("written for a voice", r1[0].spoken.contains("8.0 microsieverts per hour, simulated") && r1[1].spoken.contains("0.5 meters") && !r1.contains { $0.spoken.contains("µ") })
-check("rundown never says safe", ![r1, r2, r3, r4].joined().contains { $0.text.range(of: #"\bsafe\b"#, options: .regularExpression) != nil })
+check("rundown never says safe", !all.joined().contains { $0.text.range(of: #"\bsafe\b"#, options: .regularExpression) != nil })
 print(failed == 0 ? "ALL PASS" : "\(failed) FAILED"); exit(failed == 0 ? 0 : 1)

@@ -20,20 +20,36 @@ enum TagLayer {
     static func make(_ tags: [Tag], floorY: Float) -> Entity {
         let layer = Entity()
         layer.name = layerName
-        for tag in tags where !tag.isRejected {
+        for (i, tag) in tags.enumerated() where !tag.isRejected {
             layer.addChild(pin(for: tag))
-            if tag.blocksRoute { layer.addChild(avoidZone(for: tag, floorY: floorY)) }
+            if tag.blocksRoute { layer.addChild(avoidZone(for: tag, floorY: floorY, index: i)) }
         }
         return layer
     }
 
     /// The area the route must stay out of: a flat red square on the floor, tag.blockedWidth wide (the marked area plus clearance)
-    private static func avoidZone(for tag: Tag, floorY: Float) -> Entity {
+    /// See-through things are drawn in a fixed order: floor, heat map, then this. Without that the phone guesses which one is
+    /// in front, and its guess flips as you move, so the heat map seemed to bleed into the red. (The fixed order needs iOS 18;
+    /// the solid border doesn't, so the area is always clear.) `index`: overlapping areas get slightly different heights.
+    private static func avoidZone(for tag: Tag, floorY: Float, index: Int) -> Entity {
         var material = UnlitMaterial(color: blockerColor)
-        material.blending = .transparent(opacity: .init(floatLiteral: 0.35))
-        let zone = ModelEntity(mesh: .generateBox(size: SIMD3(tag.blockedWidth, 0.02, tag.blockedWidth)), materials: [material])
+        material.blending = .transparent(opacity: .init(floatLiteral: 0.6))
+        let zone = Entity()
         zone.name = "avoid-" + tag.id
-        zone.position = SIMD3(tag.position.x, floorY + 0.05, tag.position.z)
+        zone.position = SIMD3(tag.avoidSpot.x, floorY + 0.05 + 0.003 * Float(index % 5), tag.avoidSpot.y)
+        let w = tag.blockedWidth, edge: Float = 0.05
+        let fill = ModelEntity(mesh: .generateBox(size: SIMD3(w, 0.02, w)), materials: [material])
+        RoomModelBuilder.setDrawOrder(fill, 90 + Int32(index % 5))        // heat map tiles are 1...10, walls start at 100
+        zone.addChild(fill)
+        let solid = UnlitMaterial(color: blockerColor)
+        for side in [Float(-1), 1] {
+            let along = ModelEntity(mesh: .generateBox(size: SIMD3(w, 0.03, edge)), materials: [solid])
+            along.position = SIMD3(0, 0.005, side * (w - edge) / 2)
+            let across = ModelEntity(mesh: .generateBox(size: SIMD3(edge, 0.03, w)), materials: [solid])
+            across.position = SIMD3(side * (w - edge) / 2, 0.005, 0)
+            zone.addChild(along)
+            zone.addChild(across)
+        }
         return zone
     }
 

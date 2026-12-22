@@ -13,8 +13,8 @@ do {
     var layout = room
     // Tags with "route avoids this" become obstacles, same as in the app
     for tag in TagStore.load(from: folder.appendingPathComponent("tags.json")) where tag.blocksRoute {
-        layout.addBlocker(at: SIMD2(tag.position.x, tag.position.z))
-        print("blocking tag \"\(tag.label)\" at \(tag.position.x), \(tag.position.z)")
+        layout.addBlocker(at: tag.avoidSpot, size: tag.blockedWidth)
+        print("blocking tag \"\(tag.label)\" at \(tag.avoidSpot.x), \(tag.avoidSpot.y)")
     }
     let grid = RouteGrid(heat: heat, room: layout)
     var start = SIMD2(readings[0].position.x, readings[0].position.z)

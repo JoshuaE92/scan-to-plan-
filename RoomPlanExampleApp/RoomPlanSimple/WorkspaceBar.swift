@@ -120,6 +120,7 @@ final class WorkspaceDock: UIStackView {
     let earlyWalkButton = IconButton("Walk inside", "figure.walk", .bar)
     // Route panel
     let suggestButton = IconButton("Suggest route", "point.topleft.down.to.point.bottomright.curvepath", .wide)
+    let newRouteButton = IconButton("Suggest new route", "arrow.triangle.branch", .wide)      // only once there's a route
     let drawButton = IconButton("Draw route", "hand.draw")
     let startButton = IconButton("Set start", "flag")
     let objectiveButton = IconButton("Set objective", "scope")
@@ -140,6 +141,10 @@ final class WorkspaceDock: UIStackView {
     // What to show. Change any of these and the stack works out the rest (refresh).
     var isPlaced = false { didSet { refresh() } }
     var hasSurvey = false { didSet { routeButton.isEnabled = hasSurvey } }
+    /// There's a route already: the big button shows it again, and a second one finds a new way
+    var hasRoute = false { didSet { newRouteButton.isHidden = !hasRoute } }
+    /// Off while a route is drawing itself
+    var canSuggest = true { didSet { for b in [suggestButton, newRouteButton] { b.isEnabled = canSuggest } } }
     var hasLegend = false { didSet { refresh() } }
     var hint: String? { didSet { hintLabel.text = hint; refresh() } }
     var routeResult: String? { didSet { routeLabel.text = routeResult; refresh() } }
@@ -164,7 +169,7 @@ final class WorkspaceDock: UIStackView {
     private let layerRows = UIStackView()
     private lazy var layersPanel = PanelBox(content: layerRows)
     private lazy var routePanel = PanelBox(content: WorkspaceDock.column([
-        suggestButton, WorkspaceDock.row([drawButton, startButton, objectiveButton])]))
+        suggestButton, newRouteButton, WorkspaceDock.row([drawButton, startButton, objectiveButton])]))
     private lazy var toolsPanel = PanelBox(content: WorkspaceDock.column([
         WorkspaceDock.row([tagButton, equipmentButton, measureButton, lifeSizeButton]),
         WorkspaceDock.row([labelsButton, walkButton, replaceButton, UIView()])]))
@@ -206,6 +211,7 @@ final class WorkspaceDock: UIStackView {
             }, for: .touchUpInside)
         }
         routeButton.isEnabled = false
+        newRouteButton.isHidden = true
         refresh()
     }
 
