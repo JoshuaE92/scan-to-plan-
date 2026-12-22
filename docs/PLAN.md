@@ -29,11 +29,11 @@ Rule: **don't start a new feature until the current one runs on the phone.** Che
 |---|---|---|
 | Mon Dec 21 | 💻 Hot spot → nearest object rule + "fact sheet" in code (Mac test) | The fact sheet lists hot spot, nearby objects, route dose, areas with no photos |
 | Tue Dec 22 | 🍏 One AI call: identify one object from its best photo; accept / reject. API key kept out of git | Tapping a box shows a suggestion I can accept or reject |
-| Wed Dec 23 | 🍏 **Review scan**: summary + watch-outs + unknowns, each linked to a spot and a photo | One button gives a short review on the props scan |
-| Thu Dec 24 | 🍏 Tap a Review item → jump there in Walkthrough with the photo and ghost camera | Every item can be checked against its evidence |
+| Wed Dec 23 | 🍏 **Ask** (replaces Review scan; the Rundown covers most of that): type a question or tap a ready-made one, the AI answers from the scan's facts, and what it mentions lights up on the model. Reuses Dec 22's AI connection | "What should we check first?" gets an answer and the right object lights up; a question the scan can't answer gets "The scan doesn't tell us" |
+| Thu Dec 24 | 🍏 Tap an object from an Ask answer or the Rundown → jump there in Walkthrough with the photo and ghost camera | Every object mentioned can be checked against its evidence |
 | Fri Dec 25 | 🎄 OFF | — |
 | Sat Dec 26 | Catch-up + **record fallback video #1** | Backup clip saved |
-| Sun Dec 27 | ✅ **Checkpoint C** (moved up from Jan 3): the full story runs end to end | Scan → heat map → route + dose → measure/fit → Review → check in Walkthrough |
+| Sun Dec 27 | ✅ **Checkpoint C** (moved up from Jan 3): the full story runs end to end | Scan → heat map → route + dose → measure/fit → Rundown + Ask → check in Walkthrough |
 
 ## Make it a team tool (Dec 28–Jan 2)
 | Day | Task | Done when |
@@ -60,7 +60,7 @@ Rule: **don't start a new feature until the current one runs on the phone.** Che
 3. Walkthrough layers (keep Walkthrough as is)
 4. Share plan (keep it as a slide instead)
 5. Equipment fit (keep the measure tool)
-6. AI Review scan (keep one-object identify)
+6. Ask (keep the Rundown and one-object identify). Talking to it is cut before typing
 **Never cut:** scan → workspace → heat map → path/dose → toggles → tags → save + reopen.
 
 ## Rules that make this hard to fail
@@ -74,3 +74,4 @@ Rule: **don't start a new feature until the current one runs on the phone.** Che
 - Dec 15–16: Readings, heat map, shielding, router, Suggest route, tags, avoid zones, drag + draw route (Checkpoint B by eye).
 - Dec 17: Walkthrough experiment (walk, collision, solid look, tap-to-photo, ghost camera). Tabletop mode dropped. Research: splats/point clouds (later), real-robot data inputs, detector vs LLM (IDEAS.md).
 - Dec 18: Plan rewritten (C moved to Dec 27; measure, equipment fit, sharing moved up).
+- Dec 22: Dec 23's Review scan swapped for **Ask** (PRD S2). The Rundown stays plain code, no AI. Idea not built yet: split the Rundown into "The room" (always) and "Your plan" (only with a route).

@@ -49,11 +49,14 @@ One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag 
 ### Should-have
 - S1 **AI identify + context** (the AI's real job, because LiDAR can't tell a barrel from a box):
   - **Tap to identify:** tap an object → the app sends the matching photo (saved during the scan) to an image-capable LLM → it names it (drum, irradiator, gauge, glovebox…) and adds **DOE context** ("devices like this often hold Cs-137; a removal candidate under ORS priorities"; handling notes). Shown as a *suggestion* for human review.
-  - **Floor-plan helper:** the LLM reads the scan's object list + hot spots + tags and writes the briefing (what's dangerous, what to remove, suggested entry).
   - Grounded with a small reference sheet (ORS isotopes, common source devices) to reduce made-up answers.
   - **Auto-identify:** after the scan, the same identify call runs in a loop over every object RoomPlan detected and lists the results as pending suggestions to keep, edit or delete. Objects the scan missed get an "add box" button (X6), then the same identify step.
-  - **What the AI sees:** (1) to name an object: a cropped keyframe photo + the DOE reference sheet → label, confidence, context, handling note; (2) to write the briefing: numbers and text only (hot spots, tagged objects, route dose and time). It never sees raw LiDAR, never picks the route, and never reads radiation. "Which object is near the hot spot" stays a simple rule (not AI).
-- S2 **AI written overview** of the room
+  - **What the AI sees:** (1) to name an object: a cropped keyframe photo + the DOE reference sheet → label, confidence, context, handling note; (2) to answer an Ask question (S2): numbers and text only (the facts, tagged objects, route dose and time). It never sees raw LiDAR, never picks the route, and never reads radiation. "Which object is near the hot spot" stays a simple rule (not AI).
+- S2 **Ask** (decided Dec 22; replaces "AI written overview", which the Rundown covers with plain code): ask a question about the scan and the answer lights up what it mentions on the model.
+  - Ready-made questions + a text box first. Talking to it = only if there's time.
+  - The AI gets `facts.json`, the object list and the question. It returns an answer + the ids to point at. The app checks that each id exists and lights it up with the Rundown's glow.
+  - The app does the math; numbers in an answer must appear in the facts. Not in the facts = "The scan doesn't tell us." Never "safe", never names the source, radiation stays SIMULATED.
+  - The Rundown never depends on it: same facts for the same saved scan, no internet needed.
 - S3 Flags on **unmeasured suspicious objects**
 - S4 **Equipment fit** (expanded Dec 18): pick real equipment from a catalog (first: Genie GS-1932 scissor lift, Brokk 200+ demolition robot), place / move / turn it in Workspace, see it at life size and in Walkthrough; footprint turns red on overlaps with scanned walls, objects or other equipment; doorway width × height check per pose. Sizes from manufacturer sheets, verified vs estimated listed (`docs/equipment/`). Visual aid only, never a safety claim.
 - S5 Show **map uncertainty** (where the map is guessing)
