@@ -4,3 +4,6 @@ REVIEW.md
 # Scan data and keyframe photos (private: they show a real home)
 data/scans/
 scan_*/
+
+# Downloaded test photos (listed with licenses in data/identify_test/photos.json)
+data/identify_test/photos/

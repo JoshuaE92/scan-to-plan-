@@ -358,6 +358,8 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
             return
         }
         let eye = SIMD3<Float>(position.x, floorY + Self.eyeHeight, position.y)
+        if let ray = arView.ray(through: point), let object = scannedObject(on: ray, near: p),
+           showObjectPhoto(object, keyframes: keyframes, eye: eye) { return }
         guard let match = keyframes.best(for: p, room: layout, viewFrom: eye) else {
             showNote(String(format: "No saved photo shows this spot (x %.2f, z %.2f). The scan camera may never have pointed here.", p.x, p.z))
             return
@@ -370,6 +372,39 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         let caption = String(format: "Scan photo %@ · %.1f m from this spot · %.0f s into the scan\nTapped at x %.2f, y %.2f, z %.2f (scan meters). Red ring = the spot. Close this to see the yellow camera where the photo was taken.",
                              (match.frame.file as NSString).lastPathComponent, match.distance, match.frame.t, p.x, p.y, p.z)
         present(ScanPhotoViewController(image: image, caption: caption), animated: true)
+    }
+
+    /// The scanned object you tapped, or nil if the tap landed on a wall or the floor.
+    /// `p` = the first surface the tap hit: an object only counts if its box starts there, so you can't tap through a wall.
+    private func scannedObject(on ray: (origin: SIMD3<Float>, direction: SIMD3<Float>), near p: SIMD3<Float>) -> CapturedRoom.Object? {
+        let direction = simd_normalize(ray.direction)
+        let tapDistance = simd_length(p - ray.origin)
+        var best: (gap: Float, object: CapturedRoom.Object)?
+        for object in room.objects {
+            guard let t = RayMath.hitBox(origin: ray.origin, direction: direction,
+                                         boxToWorld: object.transform, size: object.dimensions) else { continue }
+            let gap = abs(t - tapDistance)
+            if gap < 0.15, gap < (best?.gap ?? .infinity) { best = (gap, object) }
+        }
+        return best?.object
+    }
+
+    /// Shows the scan photo cropped to one object (the same picture Smart Identify will send to the AI).
+    /// false = no usable photo of the whole object, so the caller can fall back to the tapped spot.
+    private func showObjectPhoto(_ object: CapturedRoom.Object, keyframes: KeyframeLookup, eye: SIMD3<Float>) -> Bool {
+        let t = object.transform.columns.3
+        let center = SIMD3<Float>(t.x, t.y, t.z)
+        let corners = KeyframeLookup.boxCorners(transform: object.transform, size: object.dimensions)
+        guard let match = keyframes.best(for: center, room: layout, viewFrom: eye),
+              let rect = keyframes.cropRect(corners: corners, in: match.frame),
+              let crop = ScanPhotoViewController.croppedImage(scan: scan, match: match, rect: rect) else { return false }
+        showGhost(for: match, target: center, keyframes: keyframes)
+        let caption = String(format: "The scan calls this: %@\nScan photo %@ · taken %.1f m away · %.0f s into the scan. Something else may be in front of it.",
+                             String(describing: object.category), (match.frame.file as NSString).lastPathComponent,
+                             match.distance, match.frame.t)
+        let whole = ScanPhotoViewController.markedImage(scan: scan, match: match)
+        present(ScanPhotoViewController(image: crop, caption: caption, wholePhoto: whole), animated: true)
+        return true
     }
 
     // MARK: - Ghost camera: a yellow phone + view cone where the scan photo was taken, and a line to the spot
@@ -485,9 +520,10 @@ final class JoystickView: UIView {
 final class ScanPhotoViewController: UIViewController {
     private let image: UIImage
     private let caption: String
+    private let wholePhoto: UIImage?        // set when `image` is a crop: adds a button to switch between the two
 
-    init(image: UIImage, caption: String) {
-        self.image = image; self.caption = caption
+    init(image: UIImage, caption: String, wholePhoto: UIImage? = nil) {
+        self.image = image; self.caption = caption; self.wholePhoto = wholePhoto
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -513,6 +549,17 @@ final class ScanPhotoViewController: UIViewController {
         label.setContentCompressionResistancePriority(.required, for: .vertical)
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
         let stack = UIStackView(arrangedSubviews: [imageView, label, close])
+        if let wholePhoto {
+            let toggle = UIButton(type: .system)
+            toggle.setTitle("Show whole photo", for: .normal)
+            toggle.setContentCompressionResistancePriority(.required, for: .vertical)
+            toggle.addAction(UIAction { [image, weak imageView, weak toggle] _ in
+                let showWhole = imageView?.image === image
+                imageView?.image = showWhole ? wholePhoto : image
+                toggle?.setTitle(showWhole ? "Show just the object" : "Show whole photo", for: .normal)
+            }, for: .touchUpInside)
+            stack.insertArrangedSubview(toggle, at: 2)
+        }
         stack.axis = .vertical
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -543,6 +590,17 @@ final class ScanPhotoViewController: UIViewController {
             ring.stroke()
         }
         guard let cg = marked.cgImage else { return nil }
+        return upright(cg, match: match)
+    }
+
+    /// Just the part of the photo inside `rect` (raw image pixels), turned upright
+    static func croppedImage(scan: ScanFolder, match: KeyframeLookup.Match, rect: CGRect) -> UIImage? {
+        let url = scan.url.appendingPathComponent(match.frame.file)
+        guard let cg = UIImage(contentsOfFile: url.path)?.cgImage?.cropping(to: rect) else { return nil }
+        return upright(cg, match: match)
+    }
+
+    private static func upright(_ cg: CGImage, match: KeyframeLookup.Match) -> UIImage {
         let m = match.frame.cameraToWorld
         let camX = SIMD3<Float>(m.columns.0.x, m.columns.0.y, m.columns.0.z)   // image right
         let camY = SIMD3<Float>(m.columns.1.x, m.columns.1.y, m.columns.1.z)   // image up

@@ -1,4 +1,5 @@
 // Mac test for KeyframeLookup. Run: tools/run_keyframe_selftest.sh [scan_folder x y z]
+import CoreGraphics
 import Foundation
 import simd
 
@@ -39,6 +40,32 @@ check("side camera really sees the point centered", { let r = KeyframeLookup.pro
 let both = KeyframeLookup(imageWidth: 1000, imageHeight: 800, frames: [side, front])
 check("standing in front picks the head-on photo", both.best(for: [0, 0, -3], viewFrom: [0, 0, 1])?.frame.index == 10)
 check("standing at the side picks the side photo", both.best(for: [0, 0, -3], viewFrom: [2.5, 0, -3])?.frame.index == 11)
+
+// cropRect: the part of the photo that shows an object's box
+func box(_ c: SIMD3<Float>, _ size: Float) -> [SIMD3<Float>] {
+    let h = size / 2
+    return [-h, h].flatMap { x in [-h, h].flatMap { y in [-h, h].map { z in c + SIMD3(x, y, z) } } }
+}
+func near(_ r: CGRect?, _ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Bool {
+    guard let r else { return false }
+    return abs(r.minX - x) < 0.1 && abs(r.minY - y) < 0.1 && abs(r.width - w) < 0.1 && abs(r.height - h) < 0.1
+}
+// 1 m cube, front face 2.5 m away: 200 px wide, plus 15% (30 px) on each side = 260
+check("crop: a centered cube gives a centered box with margin", near(look.cropRect(corners: box([0, 0, -3], 1), in: a), 370, 270, 260, 260))
+check("crop: an object past the photo's edge is clipped to the photo", {
+    guard let r = look.cropRect(corners: box([2.5, 0, -3], 1), in: a) else { return false }
+    return r.maxX == 1000 && r.minX > 800 - 200 && r.minY >= 0 && r.maxY <= 800 }())
+check("crop: a huge close object is the whole photo", near(look.cropRect(corners: box([0, 0, -3], 5.5), in: a), 0, 0, 1000, 800))
+check("crop: too small to identify = nil", look.cropRect(corners: box([0, 0, -3], 0.3), in: a) == nil)
+check("crop: off to the side = nil", look.cropRect(corners: box([20, 0, -3], 1), in: a) == nil)
+check("crop: behind the camera = nil", look.cropRect(corners: box([0, 0, 3], 1), in: a) == nil)
+
+// boxCorners: a 2 x 1 x 4 box moved to (5,0,0) and turned a quarter turn, so its long side runs along x
+let turned = simd_float4x4(columns: ([0, 0, -1, 0], [0, 1, 0, 0], [1, 0, 0, 0], [5, 0, 0, 1]))
+let bc = KeyframeLookup.boxCorners(transform: turned, size: [2, 1, 4])
+check("box corners follow the object's position and turn", bc.count == 8
+      && abs(bc.map(\.x).min()! - 3) < 0.001 && abs(bc.map(\.x).max()! - 7) < 0.001
+      && abs(bc.map(\.z).min()! + 1) < 0.001 && abs(bc.map(\.z).max()! - 1) < 0.001)
 
 // Optional real-data check: tools/run_keyframe_selftest.sh <scan> x y z
 let args = CommandLine.arguments

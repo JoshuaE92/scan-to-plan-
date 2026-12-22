@@ -1,0 +1,363 @@
+[
+ {
+  "id": "n02",
+  "title": "2025-11-12 Water barrels on Mtatsminda Range.jpg",
+  "license": "CC BY-SA 4.0",
+  "author": "Yuri Samoylov",
+  "page": "https://commons.wikimedia.org/wiki/File:2025-11-12_Water_barrels_on_Mtatsminda_Range.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7d/2025-11-12_Water_barrels_on_Mtatsminda_Range.jpg/1280px-2025-11-12_Water_barrels_on_Mtatsminda_Range.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "water tanks",
+  "accept": [
+   "other_container"
+  ],
+  "unclear": null,
+  "file": "n02.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n03",
+  "title": "8205Plastic containers 02.jpg",
+  "license": "CC0",
+  "author": "Judgefloro",
+  "page": "https://commons.wikimedia.org/wiki/File:8205Plastic_containers_02.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/52/8205Plastic_containers_02.jpg/1280px-8205Plastic_containers_02.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "drums",
+  "accept": [
+   "drum"
+  ],
+  "unclear": null,
+  "file": "n03.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n04",
+  "title": "People's Climate March 2017 in Washington DC 157.jpg",
+  "license": "CC BY-SA 4.0",
+  "author": "Dcpeopleandeventsof2017",
+  "page": "https://commons.wikimedia.org/wiki/File:People%27s_Climate_March_2017_in_Washington_DC_157.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b9/People%27s_Climate_March_2017_in_Washington_DC_157.jpg/1280px-People%27s_Climate_March_2017_in_Washington_DC_157.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "drum",
+  "accept": [
+   "drum"
+  ],
+  "unclear": "dark",
+  "file": "n04_unclear.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n05",
+  "title": "Atemschutzflaschen 0650.JPG",
+  "license": "CC BY-SA 4.0",
+  "author": "Karl Gruber",
+  "page": "https://commons.wikimedia.org/wiki/File:Atemschutzflaschen_0650.JPG",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/37/Atemschutzflaschen_0650.JPG/1280px-Atemschutzflaschen_0650.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "gas cylinder",
+  "accept": [
+   "gas_cylinder"
+  ],
+  "unclear": null,
+  "file": "n05.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n06",
+  "title": "Blue Grass Chemical Agent-Destruction Pilot Plant Breathing Air Trailer (51247055916).jpg",
+  "license": "CC BY 2.0",
+  "author": "PEO ACWA",
+  "page": "https://commons.wikimedia.org/wiki/File:Blue_Grass_Chemical_Agent-Destruction_Pilot_Plant_Breathing_Air_Trailer_(51247055916).jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d0/Blue_Grass_Chemical_Agent-Destruction_Pilot_Plant_Breathing_Air_Trailer_%2851247055916%29.jpg/1280px-Blue_Grass_Chemical_Agent-Destruction_Pilot_Plant_Breathing_Air_Trailer_%2851247055916%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "gas cylinder",
+  "accept": [
+   "gas_cylinder"
+  ],
+  "unclear": "blocked",
+  "file": "n06_unclear.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n07",
+  "title": "Bouteille de gaz facon studio.jpg",
+  "license": "CC BY-SA 4.0",
+  "author": "Fabienli",
+  "page": "https://commons.wikimedia.org/wiki/File:Bouteille_de_gaz_facon_studio.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/07/Bouteille_de_gaz_facon_studio.jpg/1280px-Bouteille_de_gaz_facon_studio.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "gas cylinder",
+  "accept": [
+   "gas_cylinder"
+  ],
+  "unclear": null,
+  "file": "n07.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n08",
+  "title": "Equipo de soldado por combustion.JPG",
+  "license": "CC BY-SA 3.0",
+  "author": "Gtturbocos",
+  "page": "https://commons.wikimedia.org/wiki/File:Equipo_de_soldado_por_combustion.JPG",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Equipo_de_soldado_por_combustion.JPG/1280px-Equipo_de_soldado_por_combustion.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "gas cylinder",
+  "accept": [
+   "gas_cylinder"
+  ],
+  "unclear": "blur",
+  "file": "n08_unclear.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n09",
+  "title": "GasflaschenbatterienCologne 0983.jpg",
+  "license": "CC BY-SA 3.0 de",
+  "author": "Túrelio",
+  "page": "https://commons.wikimedia.org/wiki/File:GasflaschenbatterienCologne_0983.jpg",
+  "download": "https://upload.wikimedia.org/wikipedia/commons/5/50/GasflaschenbatterienCologne_0983.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+  "answer": "gas cylinder",
+  "accept": [
+   "gas_cylinder"
+  ],
+  "unclear": "dark",
+  "file": "n09_unclear.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n10",
+  "title": "DIY Glovebox.jpg",
+  "license": "CC BY-SA 4.0",
+  "author": "OER CampLev",
+  "page": "https://commons.wikimedia.org/wiki/File:DIY_Glovebox.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a2/DIY_Glovebox.jpg/1280px-DIY_Glovebox.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "glovebox",
+  "accept": [
+   "glovebox"
+  ],
+  "unclear": null,
+  "file": "n10.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n11",
+  "title": "GB II glove box.jpg",
+  "license": "CC BY-SA 4.0",
+  "author": "Kkreddya",
+  "page": "https://commons.wikimedia.org/wiki/File:GB_II_glove_box.jpg",
+  "download": "https://upload.wikimedia.org/wikipedia/commons/5/57/GB_II_glove_box.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+  "answer": "glovebox",
+  "accept": [
+   "glovebox"
+  ],
+  "unclear": "blur",
+  "file": "n11_unclear.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n12",
+  "title": "Glove Box Jacomex.jpg",
+  "license": "CC BY-SA 4.0",
+  "author": "Emmanuel5601",
+  "page": "https://commons.wikimedia.org/wiki/File:Glove_Box_Jacomex.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/86/Glove_Box_Jacomex.jpg/1280px-Glove_Box_Jacomex.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "glovebox",
+  "accept": [
+   "glovebox"
+  ],
+  "unclear": "blocked",
+  "file": "n12_unclear.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n13",
+  "title": "Glove box.jpg",
+  "license": "CC BY-SA 4.0",
+  "author": "Manojkumar Subramani",
+  "page": "https://commons.wikimedia.org/wiki/File:Glove_box.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7d/Glove_box.jpg/1280px-Glove_box.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "glovebox",
+  "accept": [
+   "glovebox"
+  ],
+  "unclear": null,
+  "file": "n13.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n14",
+  "title": "Glovebox.jpg",
+  "license": "CC BY-SA 3.0",
+  "author": "w:en:User:Rune.welsh",
+  "page": "https://commons.wikimedia.org/wiki/File:Glovebox.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/85/Glovebox.jpg/1280px-Glovebox.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "glovebox",
+  "accept": [
+   "glovebox"
+  ],
+  "unclear": "blocked",
+  "file": "n14_unclear.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n15",
+  "title": "Chernobyl Exclusion Zone (2015) 34.JPG",
+  "license": "CC BY-SA 4.0",
+  "author": "Alexander Blecher, blecher.info , all 452 pictures , overview",
+  "page": "https://commons.wikimedia.org/wiki/File:Chernobyl_Exclusion_Zone_(2015)_34.JPG",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f3/Chernobyl_Exclusion_Zone_%282015%29_34.JPG/1280px-Chernobyl_Exclusion_Zone_%282015%29_34.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "radiation warning sign",
+  "accept": [
+   "hazard_sign"
+  ],
+  "unclear": null,
+  "file": "n15.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n16",
+  "title": "Chernobyl radiation warning sign.jpg",
+  "license": "CC BY-SA 4.0",
+  "author": "ArticCynda",
+  "page": "https://commons.wikimedia.org/wiki/File:Chernobyl_radiation_warning_sign.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/78/Chernobyl_radiation_warning_sign.jpg/1280px-Chernobyl_radiation_warning_sign.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "radiation warning sign",
+  "accept": [
+   "hazard_sign"
+  ],
+  "unclear": null,
+  "file": "n16.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n17",
+  "title": "Countryside with Radiation Warning - Outside Pripyat Ghost Town - Chernobyl Exclusion Zone - Northern Ukraine (27099716225).jpg",
+  "license": "CC BY-SA 2.0",
+  "author": "Adam Jones from Kelowna, BC, Canada",
+  "page": "https://commons.wikimedia.org/wiki/File:Countryside_with_Radiation_Warning_-_Outside_Pripyat_Ghost_Town_-_Chernobyl_Exclusion_Zone_-_Northern_Ukraine_(27099716225).jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cd/Countryside_with_Radiation_Warning_-_Outside_Pripyat_Ghost_Town_-_Chernobyl_Exclusion_Zone_-_Northern_Ukraine_%2827099716225%29.jpg/1280px-Countryside_with_Radiation_Warning_-_Outside_Pripyat_Ghost_Town_-_Chernobyl_Exclusion_Zone_-_Northern_Ukraine_%2827099716225%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "radiation warning sign",
+  "accept": [
+   "hazard_sign"
+  ],
+  "unclear": "blur",
+  "file": "n17_unclear.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n18",
+  "title": "Radioactivity warning near Homel.jpg",
+  "license": "CC BY-SA 3.0",
+  "author": "Dark jupp",
+  "page": "https://commons.wikimedia.org/wiki/File:Radioactivity_warning_near_Homel.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/99/Radioactivity_warning_near_Homel.jpg/1280px-Radioactivity_warning_near_Homel.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "radiation warning sign",
+  "accept": [
+   "hazard_sign"
+  ],
+  "unclear": "dark",
+  "file": "n18_unclear.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n19",
+  "title": "Dry powder extinguisher.jpg",
+  "license": "CC0",
+  "author": "Eunosfire986",
+  "page": "https://commons.wikimedia.org/wiki/File:Dry_powder_extinguisher.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7f/Dry_powder_extinguisher.jpg/1280px-Dry_powder_extinguisher.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "fire extinguishers",
+  "accept": [
+   "other_object"
+  ],
+  "unclear": null,
+  "file": "n19.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n20",
+  "title": "A bin (9325616231).jpg",
+  "license": "CC BY 2.0",
+  "author": "Kat's Transport Photography",
+  "page": "https://commons.wikimedia.org/wiki/File:A_bin_(9325616231).jpg",
+  "download": "https://upload.wikimedia.org/wikipedia/commons/f/f3/A_bin_%289325616231%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+  "answer": "trash can",
+  "accept": [
+   "other_container"
+  ],
+  "unclear": "already dark",
+  "file": "n20.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n21",
+  "title": "A collection of washing machines in a laundry shop.jpg",
+  "license": "CC BY-SA 3.0",
+  "author": "Fitrah 9131",
+  "page": "https://commons.wikimedia.org/wiki/File:A_collection_of_washing_machines_in_a_laundry_shop.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/95/A_collection_of_washing_machines_in_a_laundry_shop.jpg/1280px-A_collection_of_washing_machines_in_a_laundry_shop.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "washing machines",
+  "accept": [
+   "other_object"
+  ],
+  "unclear": null,
+  "file": "n21.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n22",
+  "title": "Beer kegs are ready to go (2420116048).jpg",
+  "license": "CC BY-SA 2.0",
+  "author": "Douglas Muth from Ardmore, PA, USA",
+  "page": "https://commons.wikimedia.org/wiki/File:Beer_kegs_are_ready_to_go_(2420116048).jpg",
+  "download": "https://upload.wikimedia.org/wikipedia/commons/d/d8/Beer_kegs_are_ready_to_go_%282420116048%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+  "answer": "beer kegs",
+  "accept": [
+   "other_container"
+  ],
+  "unclear": null,
+  "file": "n22.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n23",
+  "title": "2006-01-08 - London - Victoria Station - Dont Slip (4888565576).jpg",
+  "license": "CC BY 2.0",
+  "author": "CGP Grey",
+  "page": "https://commons.wikimedia.org/wiki/File:2006-01-08_-_London_-_Victoria_Station_-_Dont_Slip_(4888565576).jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/da/2006-01-08_-_London_-_Victoria_Station_-_Dont_Slip_%284888565576%29.jpg/1280px-2006-01-08_-_London_-_Victoria_Station_-_Dont_Slip_%284888565576%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "wet floor cones",
+  "accept": [
+   "other_sign",
+   "other_object"
+  ],
+  "unclear": null,
+  "file": "n23.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n24",
+  "title": "Caution Wet Floor sign in McDonald's restroom, Fair Oaks, Virginia.jpg",
+  "license": "CC0",
+  "author": "Ser Amantio di Nicolao",
+  "page": "https://commons.wikimedia.org/wiki/File:Caution_Wet_Floor_sign_in_McDonald%27s_restroom,_Fair_Oaks,_Virginia.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d6/Caution_Wet_Floor_sign_in_McDonald%27s_restroom%2C_Fair_Oaks%2C_Virginia.jpg/1280px-Caution_Wet_Floor_sign_in_McDonald%27s_restroom%2C_Fair_Oaks%2C_Virginia.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "wet floor sign",
+  "accept": [
+   "other_sign"
+  ],
+  "unclear": null,
+  "file": "n24.jpg",
+  "checked_by": "Claude, by eye"
+ },
+ {
+  "id": "n25",
+  "title": "032 Destil·leria de whisky Tomatin, bótes al celler.jpg",
+  "license": "CC BY-SA 4.0",
+  "author": "Enric",
+  "page": "https://commons.wikimedia.org/wiki/File:032_Destil%C2%B7leria_de_whisky_Tomatin,_b%C3%B3tes_al_celler.jpg",
+  "download": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ea/032_Destil%C2%B7leria_de_whisky_Tomatin%2C_b%C3%B3tes_al_celler.jpg/1280px-032_Destil%C2%B7leria_de_whisky_Tomatin%2C_b%C3%B3tes_al_celler.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+  "answer": "wooden barrels",
+  "accept": [
+   "other_container"
+  ],
+  "unclear": null,
+  "file": "n25.jpg",
+  "checked_by": "Claude, by eye"
+ }
+]

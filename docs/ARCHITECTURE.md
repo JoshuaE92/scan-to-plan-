@@ -79,7 +79,7 @@ If a real file has no calibration, the heat map is shown in **counts per second*
 ```json
 [{"id":"t1","label":"Drum","note":"likely source","pos":[x,y,z],
   "anchorObjectId":"roomplan-object-uuid-or-null","source":"ai|human",
-  "status":"pending|kept|edited","author":"Josh","updatedAt":"ISO-8601"}]
+  "status":"pending|kept|edited|rejected","author":"Josh","updatedAt":"ISO-8601"}]
 ```
 
 **plan.json** (a saved plan; written when a layer toggle changes. The route's start/objective/shape live in route.json and come back on reopen)

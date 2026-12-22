@@ -28,21 +28,21 @@
 		CC000001DEADBEEF00000009 /* RoomStorageManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000009 /* RoomStorageManager.swift */; };
 		CC000001DEADBEEF0000000A /* SavedRoomsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000000A /* SavedRoomsViewController.swift */; };
 		CC000001DEADBEEF0000000B /* PhotoCaptureManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000000B /* PhotoCaptureManager.swift */; };
-		CC000001DEADBEEF00000040 /* KeyframeRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000040 /* KeyframeRecorder.swift */; };
-		CC000001DEADBEEF00000049 /* HeatMapLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000049 /* HeatMapLayer.swift */; };
-		CC000001DEADBEEF00000050 /* RoomLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000050 /* RoomLayout.swift */; };
-		CC000001DEADBEEF00000051 /* Router.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000051 /* Router.swift */; };
-		CC000001DEADBEEF00000052 /* RouteLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000052 /* RouteLayer.swift */; };
-		CC000001DEADBEEF00000048 /* HeatMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000048 /* HeatMap.swift */; };
-		CC000001DEADBEEF00000047 /* SurveyLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000047 /* SurveyLayer.swift */; };
-		CC000001DEADBEEF00000046 /* SurveySimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000046 /* SurveySimulator.swift */; };
-		CC000001DEADBEEF00000045 /* RadiationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000045 /* RadiationModel.swift */; };
-		CC000001DEADBEEF00000044 /* WorkspaceARViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000044 /* WorkspaceARViewController.swift */; };
-		CC000001DEADBEEF00000043 /* RoomModelBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000043 /* RoomModelBuilder.swift */; };
-		CC000001DEADBEEF00000042 /* ScanLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000042 /* ScanLibrary.swift */; };
-		CC000001DEADBEEF00000041 /* WorkspaceViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000041 /* WorkspaceViewController.swift */; };
 		CC000001DEADBEEF0000000C /* WiFiSignalManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000000C /* WiFiSignalManager.swift */; };
 		CC000001DEADBEEF0000000D /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000000D /* AppSettings.swift */; };
+		CC000001DEADBEEF0000000E /* SettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000000E /* SettingsViewController.swift */; };
+		CC000001DEADBEEF0000000F /* FloorPlanExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000000F /* FloorPlanExporter.swift */; };
+		CC000001DEADBEEF00000010 /* Secrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000010 /* Secrets.swift */; };
+		CC000001DEADBEEF00000011 /* HomeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000011 /* HomeViewController.swift */; };
+		CC000001DEADBEEF00000012 /* HelpViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000012 /* HelpViewController.swift */; };
+		CC000001DEADBEEF00000013 /* RoomViewerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000013 /* RoomViewerViewController.swift */; };
+		CC000001DEADBEEF00000014 /* LocalizationHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000014 /* LocalizationHelper.swift */; };
+		CC000001DEADBEEF00000015 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = CC000003DEADBEEF00000015 /* Localizable.strings */; };
+		CC000001DEADBEEF00000016 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = CC000003DEADBEEF00000016 /* InfoPlist.strings */; };
+		CC000001DEADBEEF00000023 /* RoomTypeDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000023 /* RoomTypeDetector.swift */; };
+		CC000001DEADBEEF00000030 /* bimifc_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000030 /* bimifc_ffi.swift */; };
+		CC000001DEADBEEF00000031 /* IfcExportBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000031 /* IfcExportBridge.swift */; };
+		CC000001DEADBEEF00000032 /* BimIfcFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000032 /* BimIfcFFI.xcframework */; };
 		CC000001DEADBEEF00000040 /* KeyframeRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000040 /* KeyframeRecorder.swift */; };
 		CC000001DEADBEEF00000041 /* WorkspaceViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000041 /* WorkspaceViewController.swift */; };
 		CC000001DEADBEEF00000042 /* ScanLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000042 /* ScanLibrary.swift */; };
@@ -60,24 +60,13 @@
 		CC000001DEADBEEF00000054 /* TagLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000054 /* TagLayer.swift */; };
 		CC000001DEADBEEF00000055 /* WalkthroughViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000055 /* WalkthroughViewController.swift */; };
 		CC000001DEADBEEF00000056 /* KeyframeLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000056 /* KeyframeLookup.swift */; };
+		CC000001DEADBEEF00000062 /* AutoLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000062 /* AutoLabel.swift */; };
+		CC000001DEADBEEF00000063 /* LabelReviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000063 /* LabelReviewViewController.swift */; };
 		CC000001DEADBEEF00000057 /* Equipment.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000057 /* Equipment.swift */; };
 		CC000001DEADBEEF00000058 /* EquipmentModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000058 /* EquipmentModels.swift */; };
 		CC000001DEADBEEF00000059 /* EquipmentUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000059 /* EquipmentUI.swift */; };
 		CC000001DEADBEEF00000060 /* Measure.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000060 /* Measure.swift */; };
 		CC000001DEADBEEF00000061 /* MeasureUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000061 /* MeasureUI.swift */; };
-		CC000001DEADBEEF0000000E /* SettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000000E /* SettingsViewController.swift */; };
-		CC000001DEADBEEF0000000F /* FloorPlanExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000000F /* FloorPlanExporter.swift */; };
-		CC000001DEADBEEF00000010 /* Secrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000010 /* Secrets.swift */; };
-		CC000001DEADBEEF00000011 /* HomeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000011 /* HomeViewController.swift */; };
-		CC000001DEADBEEF00000012 /* HelpViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000012 /* HelpViewController.swift */; };
-		CC000001DEADBEEF00000013 /* RoomViewerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000013 /* RoomViewerViewController.swift */; };
-		CC000001DEADBEEF00000014 /* LocalizationHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000014 /* LocalizationHelper.swift */; };
-		CC000001DEADBEEF00000015 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = CC000003DEADBEEF00000015 /* Localizable.strings */; };
-		CC000001DEADBEEF00000016 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = CC000003DEADBEEF00000016 /* InfoPlist.strings */; };
-		CC000001DEADBEEF00000023 /* RoomTypeDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000023 /* RoomTypeDetector.swift */; };
-		CC000001DEADBEEF00000030 /* bimifc_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000030 /* bimifc_ffi.swift */; };
-		CC000001DEADBEEF00000031 /* IfcExportBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000031 /* IfcExportBridge.swift */; };
-		CC000001DEADBEEF00000032 /* BimIfcFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000032 /* BimIfcFFI.xcframework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -126,42 +115,7 @@
 		CC000002DEADBEEF00000009 /* RoomStorageManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomStorageManager.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF0000000A /* SavedRoomsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedRoomsViewController.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF0000000B /* PhotoCaptureManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoCaptureManager.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000040 /* KeyframeRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyframeRecorder.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000049 /* HeatMapLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeatMapLayer.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000050 /* RoomLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomLayout.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000051 /* Router.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Router.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000052 /* RouteLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteLayer.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000048 /* HeatMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeatMap.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000047 /* SurveyLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveyLayer.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000046 /* SurveySimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveySimulator.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000045 /* RadiationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadiationModel.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000044 /* WorkspaceARViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceARViewController.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000043 /* RoomModelBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomModelBuilder.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000042 /* ScanLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanLibrary.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000041 /* WorkspaceViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceViewController.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF0000000C /* WiFiSignalManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiFiSignalManager.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000040 /* KeyframeRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyframeRecorder.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000041 /* WorkspaceViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceViewController.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000042 /* ScanLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanLibrary.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000043 /* RoomModelBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomModelBuilder.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000044 /* WorkspaceARViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceARViewController.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000045 /* RadiationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadiationModel.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000046 /* SurveySimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveySimulator.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000047 /* SurveyLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveyLayer.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000048 /* HeatMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeatMap.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000049 /* HeatMapLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeatMapLayer.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000050 /* RoomLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomLayout.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000051 /* Router.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Router.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000052 /* RouteLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteLayer.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000053 /* Tags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tags.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000054 /* TagLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagLayer.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000055 /* WalkthroughViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkthroughViewController.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000056 /* KeyframeLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyframeLookup.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000057 /* Equipment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Equipment.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000058 /* EquipmentModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EquipmentModels.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000059 /* EquipmentUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EquipmentUI.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000060 /* Measure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Measure.swift; sourceTree = "<group>"; };
-		CC000002DEADBEEF00000061 /* MeasureUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeasureUI.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF0000000D /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF0000000E /* SettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViewController.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF0000000F /* FloorPlanExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloorPlanExporter.swift; sourceTree = "<group>"; };
@@ -188,6 +142,30 @@
 		CC000002DEADBEEF00000030 /* bimifc_ffi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = bimifc_ffi.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000031 /* IfcExportBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IfcExportBridge.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000032 /* BimIfcFFI.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = BimIfcFFI.xcframework; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000040 /* KeyframeRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyframeRecorder.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000041 /* WorkspaceViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceViewController.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000042 /* ScanLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanLibrary.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000043 /* RoomModelBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomModelBuilder.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000044 /* WorkspaceARViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceARViewController.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000045 /* RadiationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadiationModel.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000046 /* SurveySimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveySimulator.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000047 /* SurveyLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveyLayer.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000048 /* HeatMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeatMap.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000049 /* HeatMapLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeatMapLayer.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000050 /* RoomLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomLayout.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000051 /* Router.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Router.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000052 /* RouteLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteLayer.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000053 /* Tags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tags.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000054 /* TagLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagLayer.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000055 /* WalkthroughViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkthroughViewController.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000056 /* KeyframeLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyframeLookup.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000062 /* AutoLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoLabel.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000063 /* LabelReviewViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabelReviewViewController.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000057 /* Equipment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Equipment.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000058 /* EquipmentModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EquipmentModels.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000059 /* EquipmentUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EquipmentUI.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000060 /* Measure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Measure.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF00000061 /* MeasureUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeasureUI.swift; sourceTree = "<group>"; };
 		CD4891E2C9F3F7012DE25B49 /* LICENSE.txt */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; path = LICENSE.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -258,15 +236,6 @@
 			isa = PBXGroup;
 			children = (
 				210E2D022EE7570C004EBBD5 /* RFPropagationModel.swift */,
-				CC000002DEADBEEF00000053 /* Tags.swift */,
-				CC000002DEADBEEF00000054 /* TagLayer.swift */,
-				CC000002DEADBEEF00000055 /* WalkthroughViewController.swift */,
-				CC000002DEADBEEF00000056 /* KeyframeLookup.swift */,
-				CC000002DEADBEEF00000057 /* Equipment.swift */,
-				CC000002DEADBEEF00000058 /* EquipmentModels.swift */,
-				CC000002DEADBEEF00000059 /* EquipmentUI.swift */,
-				CC000002DEADBEEF00000060 /* Measure.swift */,
-				CC000002DEADBEEF00000061 /* MeasureUI.swift */,
 				210E2D032EE7570C004EBBD5 /* WiFiOverlayView.swift */,
 				21618BD02EE30B690023823F /* RoomPlanSimple.entitlements */,
 				ACEF94B02820AD2300776A9D /* AppDelegate.swift */,
@@ -293,6 +262,17 @@
 				CC000002DEADBEEF00000050 /* RoomLayout.swift */,
 				CC000002DEADBEEF00000051 /* Router.swift */,
 				CC000002DEADBEEF00000052 /* RouteLayer.swift */,
+				CC000002DEADBEEF00000053 /* Tags.swift */,
+				CC000002DEADBEEF00000054 /* TagLayer.swift */,
+				CC000002DEADBEEF00000055 /* WalkthroughViewController.swift */,
+				CC000002DEADBEEF00000056 /* KeyframeLookup.swift */,
+				CC000002DEADBEEF00000062 /* AutoLabel.swift */,
+				CC000002DEADBEEF00000063 /* LabelReviewViewController.swift */,
+				CC000002DEADBEEF00000057 /* Equipment.swift */,
+				CC000002DEADBEEF00000058 /* EquipmentModels.swift */,
+				CC000002DEADBEEF00000059 /* EquipmentUI.swift */,
+				CC000002DEADBEEF00000060 /* Measure.swift */,
+				CC000002DEADBEEF00000061 /* MeasureUI.swift */,
 				CC000002DEADBEEF00000048 /* HeatMap.swift */,
 				CC000002DEADBEEF00000047 /* SurveyLayer.swift */,
 				CC000002DEADBEEF00000046 /* SurveySimulator.swift */,
@@ -490,15 +470,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		ACEF94A92820AD2300776A9D /* Sources */ = {
-				CC000001DEADBEEF00000053 /* Tags.swift in Sources */,
-				CC000001DEADBEEF00000054 /* TagLayer.swift in Sources */,
-				CC000001DEADBEEF00000055 /* WalkthroughViewController.swift in Sources */,
-				CC000001DEADBEEF00000056 /* KeyframeLookup.swift in Sources */,
-				CC000001DEADBEEF00000057 /* Equipment.swift in Sources */,
-				CC000001DEADBEEF00000058 /* EquipmentModels.swift in Sources */,
-				CC000001DEADBEEF00000059 /* EquipmentUI.swift in Sources */,
-				CC000001DEADBEEF00000060 /* Measure.swift in Sources */,
-				CC000001DEADBEEF00000061 /* MeasureUI.swift in Sources */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -525,6 +496,17 @@
 				CC000001DEADBEEF00000050 /* RoomLayout.swift in Sources */,
 				CC000001DEADBEEF00000051 /* Router.swift in Sources */,
 				CC000001DEADBEEF00000052 /* RouteLayer.swift in Sources */,
+				CC000001DEADBEEF00000053 /* Tags.swift in Sources */,
+				CC000001DEADBEEF00000054 /* TagLayer.swift in Sources */,
+				CC000001DEADBEEF00000055 /* WalkthroughViewController.swift in Sources */,
+				CC000001DEADBEEF00000056 /* KeyframeLookup.swift in Sources */,
+				CC000001DEADBEEF00000062 /* AutoLabel.swift in Sources */,
+				CC000001DEADBEEF00000063 /* LabelReviewViewController.swift in Sources */,
+				CC000001DEADBEEF00000057 /* Equipment.swift in Sources */,
+				CC000001DEADBEEF00000058 /* EquipmentModels.swift in Sources */,
+				CC000001DEADBEEF00000059 /* EquipmentUI.swift in Sources */,
+				CC000001DEADBEEF00000060 /* Measure.swift in Sources */,
+				CC000001DEADBEEF00000061 /* MeasureUI.swift in Sources */,
 				CC000001DEADBEEF00000048 /* HeatMap.swift in Sources */,
 				CC000001DEADBEEF00000047 /* SurveyLayer.swift in Sources */,
 				CC000001DEADBEEF00000046 /* SurveySimulator.swift in Sources */,

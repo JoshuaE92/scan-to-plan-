@@ -65,6 +65,42 @@ struct KeyframeLookup {
         return (SIMD2(f.cx + f.fx * c.x / depth, f.cy - f.fy * c.y / depth), depth)
     }
 
+    /// The 8 corners of a RoomPlan object's box, in scan meters
+    static func boxCorners(transform: simd_float4x4, size: SIMD3<Float>) -> [SIMD3<Float>] {
+        let half = size / 2
+        var corners: [SIMD3<Float>] = []
+        for x in [-half.x, half.x] {
+            for y in [-half.y, half.y] {
+                for z in [-half.z, half.z] {
+                    let p = transform * SIMD4(x, y, z, 1)
+                    corners.append(SIMD3(p.x, p.y, p.z))
+                }
+            }
+        }
+        return corners
+    }
+
+    /// The part of the photo that shows an object, given the 8 corners of its box (scan meters).
+    /// In raw image pixels, so crop BEFORE turning the photo upright.
+    /// nil if the object isn't really in this photo, or the piece would be too small to identify.
+    func cropRect(corners: [SIMD3<Float>], in f: Frame, margin: Float = 0.15, minSize: Float = 200) -> CGRect? {
+        // Where each corner lands in the photo. compactMap drops the ones behind the camera.
+        let pixels = corners.compactMap { Self.project($0, in: f)?.pixel }
+        guard let left = pixels.map(\.x).min(), let right = pixels.map(\.x).max(),
+              let top = pixels.map(\.y).min(), let bottom = pixels.map(\.y).max() else { return nil }
+
+        // Grow first, then clip to the photo: clipping last guarantees the result is never outside it
+        let growX = (right - left) * margin, growY = (bottom - top) * margin
+        let x0 = max(0, left - growX), x1 = min(imageWidth, right + growX)
+        let y0 = max(0, top - growY), y1 = min(imageHeight, bottom + growY)
+
+        // Also catches an object completely off to one side (x1 - x0 comes out negative)
+        let width = x1 - x0, height = y1 - y0
+        guard width >= minSize, height >= minSize else { return nil }
+        let origin = CGPoint(x: CGFloat(x0), y: CGFloat(y0))
+        return CGRect(origin: origin, size: CGSize(width: CGFloat(width), height: CGFloat(height)))
+    }
+
     /// The best photo of point `p`. `room` (optional) rejects photos taken from the other side of a wall.
     /// `viewFrom` (optional) = where the person looking is standing: photos taken from a similar direction win,
     /// so looking at something head-on prefers a head-on photo over a side shot.

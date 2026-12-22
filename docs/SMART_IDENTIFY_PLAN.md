@@ -1,0 +1,65 @@
+# Smart Identify: build plan (approved Dec 22, 2026)
+
+Goal: tap an object, the AI suggests what it is from its scan photo, a person keeps, edits or rejects it.
+Background and sources: `docs/research_notes/smart_identify.md`. This plan replaces that note's model choice.
+
+## Decisions
+- **AI:** Groq free plan, `qwen/qwen3.8-27b` (reads images). No training our own model.
+- **Backup:** Gemini free tier, with public internet photos only. Google may use free-tier content and people may review it, so no home scans.
+- **Offline helper:** Apple's text reader (Vision) looks for warning words on labels.
+- **Swappable:** the app talks to one small "identify" interface: photo in, same answer format out. Real use points it at a government-approved cloud or an on-site server.
+- **Honesty rules:** always a suggestion; never says the object is radioactive or is the source; never says "safe". Unclear objects go on the "check before entry" list.
+
+## Limits of the Groq free plan (read Dec 22; check the account page)
+10 requests a minute, 100 a day, 8,000 tokens a minute, 200,000 a day. One image = 2,048 tokens. Estimate: 2 to 3 photos a minute, about 65 a day.
+The model is a **preview** and can be removed at short notice. For the demo, run the room beforehand and save the answers.
+
+## Steps
+- [ ] **1. Test photos.** About 50 free-to-use photos with an answer key. Joshua approves before download.
+- [ ] **2. Test on the Mac.** Score Groq and the text reader: right / said unknown / **confidently wrong**. If Groq does badly, try Gemini.
+- [ ] **3. One object in the app.** Tap, suggestion, keep / edit / reject. AI pins look different from human pins. Works on the phone and survives a restart.
+- [ ] **4. Real scan photos.** Props scan on the LiDAR phone, then score again.
+- [ ] **5. Whole room.** Every object, plus the "check before entry" list. Before the Jan 2 feature freeze.
+
+## Build notes
+- Key: `GROQ_API_KEY` in `RoomPlanExampleApp/.env` (ignored by git). Never in chat, code or commits. Turn on Zero Data Retention in Groq's Data Controls.
+- `Secrets.swift` reads `.env`, but a phone cannot see the Mac's file. How the key reaches the phone still has to be decided in step 3.
+- Keyframes are saved sideways: rotate 90 degrees clockwise, then crop with a margin. Avoid crops under 200 pixels.
+- `KeyframeLookup.best(for:)` already finds the best photo of a spot. `Tag` already has `source` and `status`.
+- Handle: no internet, limit reached (HTTP 429), slow reply, bad JSON.
+
+## Step 2 results (Dec 22, 50 internet photos)
+Files: `tools/groq_photo_test.py`, `tools/text_reader_test.swift`, `data/identify_test/` (answers in `photos.json`, AI replies in `groq_results.json`).
+
+- **Groq, category as scored: 44 right, 0 unknown, 6 wrong.** The prompt and scoring were set before the run and not changed after.
+- 5 of the 6 were named correctly but put in the wrong category: beer kegs (p46, p47) and a wooden barrel (p50) as drums, wet floor signs (p48, p49) as hazard signs.
+- 1 real miss: gloveboxes seen from outside (p34) called "industrial container".
+- **It never said "unknown"**, not even on p34. Do not rely on the AI to admit doubt: the person confirms every tag.
+- 35 of 36 drums, cylinders, signs, gloveboxes and X-ray devices got the right category.
+- Apple text reader: 8 of 8 photos with English hazard words, 0 false alarms on the other 42.
+- Speed: about 3-4 s per photo before the free limit (2 photos timed), about 20-25 s each once limited.
+- Limits of this test: small, clean internet photos that the AI may have seen in training. Repeat on real scan photos (step 4). If the prompt or categories change, score them on new photos, not these.
+- For step 3: show the AI's name for the object, not just its category.
+
+## COME BACK TO THIS: evaluating errors in AI labeling (judges may ask)
+Joshua flagged this on Dec 22. Be ready to answer: "How do you know when the AI is wrong?"
+- Not all errors are the same: right name in the wrong category (our list's fault) vs a real misidentification (the AI's fault).
+- An AI's own "I'm 90% sure" is not a reliable meter, so our code decides what gets flagged and a person confirms every tag.
+- The worst error is a hazard labeled as an ordinary object with no flag. Count that separately from overall accuracy.
+- Changes to the prompt are scored on new photos, with the passing score written down first.
+
+## Retest (Dec 22): passing score, written before the run
+1. No hazard gets an ordinary label without a "check before entry" flag.
+2. At least 8 of 10 deliberately unclear photos are flagged.
+3. Also report how many clear photos get flagged (too many = useless).
+
+## Groq free limit, measured Dec 22
+- 52 photo requests used up the whole 200,000 tokens/day, about twice what the replies reported (98,850 for the first 50). Reason unknown. **Plan on about 50 photos a day.**
+- It refills gradually: about one photo every 20 minutes once empty. A 24-object room check is about half a day's budget, so run it before the demo and save the answers.
+
+## Step 3 progress
+- `KeyframeLookup.cropRect(corners:in:)` written; 6 new self-tests pass (`tools/run_keyframe_selftest.sh`).
+- Tried on the 24 objects in the Dec 15 house scan: every one got a crop, upright. In several, something else is in front (a wall edge, a couch), because `best(for:)` checks walls but not furniture. These should come back as "check before entry"; not tested on real crops yet.
+- Connected in Walkthrough (Dec 22): tapping a scanned object shows its cropped photo, with a button for the whole photo. Works on the phone (Joshua, Dec 22).
+- Auto-labeling with a stand-in labeler (`AutoLabel.swift`, no AI): opening a scan suggests labels for sofas and storage; keep / rename / reject / skip in `LabelReviewViewController.swift`. Works on the phone (Joshua, Dec 22). Self-test: `tools/run_autolabel_selftest.sh`.
+- Next: a Groq labeler behind the same `ObjectLabeler` protocol. It also needs the cropped photo passed in, and a way to get the key onto the phone.

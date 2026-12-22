@@ -13,13 +13,14 @@ import simd
 enum TagLayer {
     static let pinColor = UIColor(red: 1.0, green: 0.55, blue: 0.0, alpha: 1)      // orange: not used by the heat map's low bands or the violet route
     static let blockerColor = UIColor(red: 0.9, green: 0.1, blue: 0.1, alpha: 1)     // red pin = the route avoids this
+    static let pendingColor = UIColor.systemGray                                      // gray pin with a "?" = suggested, nobody confirmed it yet
     static let layerName = "TagsLayer"
     static let labelName = "tagLabel"
 
     static func make(_ tags: [Tag], floorY: Float) -> Entity {
         let layer = Entity()
         layer.name = layerName
-        for tag in tags {
+        for tag in tags where !tag.isRejected {
             layer.addChild(pin(for: tag))
             if tag.blocksRoute { layer.addChild(avoidZone(for: tag, floorY: floorY)) }
         }
@@ -40,7 +41,7 @@ enum TagLayer {
         let pin = Entity()
         pin.name = "tag-" + tag.id
         pin.position = tag.position
-        let material = UnlitMaterial(color: tag.blocksRoute ? blockerColor : pinColor)
+        let material = UnlitMaterial(color: tag.blocksRoute ? blockerColor : tag.isPending ? pendingColor : pinColor)
 
         let stem = ModelEntity(mesh: .generateBox(size: SIMD3(0.03, 0.4, 0.03)), materials: [material])
         stem.position = SIMD3(0, 0.2, 0)
@@ -55,7 +56,7 @@ enum TagLayer {
             let holder = Entity()
             holder.name = labelName
             holder.position = SIMD3(0, 0.68, 0)
-            let text = MeshResource.generateText(tag.label, extrusionDepth: 0.01, font: .systemFont(ofSize: 0.2, weight: .bold),
+            let text = MeshResource.generateText(tag.isPending ? tag.label + "?" : tag.label, extrusionDepth: 0.01, font: .systemFont(ofSize: 0.2, weight: .bold),
                                                  containerFrame: .zero, alignment: .center, lineBreakMode: .byTruncatingTail)
             let bounds = text.bounds
             let label = ModelEntity(mesh: text, materials: [UnlitMaterial(color: .white)])

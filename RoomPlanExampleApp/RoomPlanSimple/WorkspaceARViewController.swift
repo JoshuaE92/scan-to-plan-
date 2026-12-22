@@ -56,6 +56,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var drawStroke: [SIMD2<Float>] = []
     private var tags: [Tag] = []
     private var addTagMode = false
+    private let labeler: ObjectLabeler = TestLabeler()      // the swappable part: Groq goes here later
+    private lazy var labelsItem = UIBarButtonItem(title: "Labels", style: .plain, target: self, action: #selector(labelsTapped))
     private let layerStack = UIStackView()
     // Equipment (shared editor; the same one Walkthrough uses)
     private var equipment: EquipmentEditor?
@@ -119,8 +121,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         updateHint(placed: false)
         navigationItem.rightBarButtonItems = [
             UIBarButtonItem(title: "Re-place", style: .plain, target: self, action: #selector(replaceTapped)),
-            UIBarButtonItem(title: "Walk", style: .plain, target: self, action: #selector(walkTapped))   // EXPERIMENT: Walkthrough
+            UIBarButtonItem(title: "Walk", style: .plain, target: self, action: #selector(walkTapped)),  // EXPERIMENT: Walkthrough
+            labelsItem
         ]
+        autoLabel()
 
         arView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap(_:))))
 
@@ -621,6 +625,56 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         styleLifeSizeButton()
     }
 
+    // MARK: - Suggested labels (AutoLabel.swift)
+
+    /// Runs when the scan opens: suggests labels for objects that don't have a tag yet
+    private func autoLabel() {
+        tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
+        updateLabelsItem()
+        let objects = room.objects.map { object -> ObjectToLabel in
+            let top = object.transform * SIMD4<Float>(0, object.dimensions.y / 2, 0, 1)
+            return ObjectToLabel(id: object.identifier.uuidString, category: String(describing: object.category),
+                                 pinPosition: SIMD3(top.x, top.y, top.z))
+        }
+        Task { @MainActor [weak self, labeler, tags] in
+            let result = await AutoLabel.run(objects: objects, existing: tags, labeler: labeler)
+            guard let self else { return }
+            if result.failed > 0 { print("⚠️ \(labeler.name) couldn't answer for \(result.failed) objects") }
+            // Skip anything that got a tag by hand while the labeler was working
+            let tagged = Set(self.tags.compactMap(\.anchorObjectId))
+            let new = result.tags.filter { !tagged.contains($0.anchorObjectId ?? "") }
+            if !new.isEmpty { self.tags += new; self.saveTags() }
+        }
+    }
+
+    private func updateLabelsItem() {
+        let count = tags.filter(\.isPending).count
+        labelsItem.title = count > 0 ? "Labels (\(count))" : "Labels ✓"
+    }
+
+    @objc private func labelsTapped() {
+        let pending = tags.filter(\.isPending)
+        if !pending.isEmpty { review(pending); return }
+        let alert = UIAlertController(title: "No labels to check", message: "Start over removes every label made by the \(labeler.name), including ones you kept or renamed, and suggests them again. Tags you placed yourself stay.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Start over", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            self.tags.removeAll { $0.author == self.labeler.name }
+            self.saveTags()
+            self.autoLabel()
+        })
+        alert.addAction(UIAlertAction(title: "Done", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func review(_ pending: [Tag]) {
+        let screen = LabelReviewViewController(scan: scan, room: room, pending: pending) { [weak self] answered in
+            guard let self, let i = self.tags.firstIndex(where: { $0.id == answered.id }) else { return }
+            self.tags[i] = answered
+            self.saveTags()
+        }
+        present(screen, animated: true)
+    }
+
     // MARK: - Tags
 
     @objc private func addTagTapped() {
@@ -668,12 +722,14 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     private func editTagIfTapped(at screenPoint: CGPoint) {
         guard let (o, d) = roomRay(at: screenPoint) else { return }
-        let hit = tags.compactMap { tag -> (Float, Tag)? in
+        let hit = tags.filter { !$0.isRejected }.compactMap { tag -> (Float, Tag)? in
             // the ball sits 0.45 m above the tag's point; accept taps near the whole pin
             let center = tag.position + SIMD3(0, 0.35, 0)
             return RayMath.hitSphere(origin: o, direction: d, center: center, radius: 0.4).map { ($0, tag) }
         }.min { $0.0 < $1.0 }
-        if let (_, tag) = hit { edit(tag, isNew: false) }
+        if let (_, tag) = hit {
+            if tag.isPending { review([tag]) } else { edit(tag, isNew: false) }
+        }
     }
 
     private func edit(_ tag: Tag, isNew: Bool) {
@@ -704,7 +760,11 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
         if !isNew {
             alert.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
-                self?.tags.removeAll { $0.id == tag.id }
+                if tag.source == "ai", let i = self?.tags.firstIndex(where: { $0.id == tag.id }) {
+                    self?.tags[i] = AutoLabel.reject(tag)          // remembered, so it isn't suggested again
+                } else {
+                    self?.tags.removeAll { $0.id == tag.id }
+                }
                 self?.saveTags()
             })
         }
@@ -732,6 +792,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private func saveTags() {
         do { try TagStore.save(tags, to: scan.url.appendingPathComponent("tags.json")) }
         catch { print("⚠️ Could not save tags.json: \(error)") }
+        updateLabelsItem()
         rebuildTagLayer()
     }
 

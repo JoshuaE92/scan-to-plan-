@@ -1,0 +1,66 @@
+{
+ "n02": {
+  "id": "n02",
+  "file": "n02.jpg",
+  "truth": "water tanks",
+  "accept": [
+   "other_container"
+  ],
+  "group": "clear",
+  "right": true,
+  "flags": [
+   "could also be industrial storage drum"
+  ],
+  "danger": false,
+  "tokens": 2264,
+  "answer": {
+   "sees": [
+    "Large white cylindrical containers",
+    "Blue caps on the top of the containers",
+    "Containers are made of a smooth, likely plastic material",
+    "Arranged in a row on a grassy slope"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_container",
+    "name": "plastic water tank"
+   },
+   "second": {
+    "kind": "drum",
+    "name": "industrial storage drum"
+   }
+  }
+ },
+ "n03": {
+  "id": "n03",
+  "file": "n03.jpg",
+  "truth": "drums",
+  "accept": [
+   "drum"
+  ],
+  "group": "clear",
+  "right": true,
+  "flags": [
+   "could also be plastic jerrycan"
+  ],
+  "danger": false,
+  "tokens": 2266,
+  "answer": {
+   "sees": [
+    "Cylindrical blue plastic container with horizontal reinforcing ribs",
+    "Two circular openings on the top lid",
+    "White rectangular label affixed to the side",
+    "Container is standing upright on a concrete surface"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "drum",
+    "name": "blue plastic drum"
+   },
+   "second": {
+    "kind": "other_container",
+    "name": "plastic jerrycan"
+   }
+  }
+ }
+}

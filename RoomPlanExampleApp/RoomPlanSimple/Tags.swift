@@ -17,7 +17,7 @@ struct Tag: Codable, Equatable {
     var position: SIMD3<Float>          // meters, scan frame (on the object's surface, or the floor)
     var anchorObjectId: String?         // RoomPlan object it sits on; nil = floor/wall
     var source: String                  // "human" now, "ai" later
-    var status: String                  // "pending" | "kept" | "edited"
+    var status: String                  // "pending" | "kept" | "edited" | "rejected" (hidden, see AutoLabel.swift)
     var author: String
     var updatedAt: String               // ISO-8601
     var blocksRoute = false             // true = the router treats this spot as an obstacle (for things the scan missed)

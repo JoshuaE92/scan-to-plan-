@@ -21,6 +21,7 @@ Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (when; find today's 
 - Radiation is **simulated** with real constants; the phone stands in for a drone/robot.
 - The scan happens **inside our own app** (RoomPlan), not KIRI. KIRI is only a backup if Developer Mode on dad's phone isn't possible.
 - AI = one image-capable LLM API: **tap-to-identify objects (from saved scan keyframes) with DOE context** + briefing text. AI output is always a suggestion for human review. Hot spot → nearest object is a rule, not AI. Manual tag button as backup. Tags are **parented to the room root**: on the tapped box, or on the floor/wall if the scan missed the object. Never pitch "AI found the source." Share round trip (S6) only after Checkpoint C.
+- **Smart Identify (decided Dec 22):** Groq free plan (`qwen/qwen3.8-27b`) behind a swappable interface, Apple's text reader as the offline helper, no training our own model. Plan: `docs/SMART_IDENTIFY_PLAN.md`.
 - Layer toggles are a must-have.
 - The room is drawn from room.json under ONE root entity; every layer is its child.
 - Heat map and dose always labeled **SIMULATED**.
