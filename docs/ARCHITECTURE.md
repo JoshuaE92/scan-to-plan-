@@ -88,6 +88,12 @@ If a real file has no calibration, the heat map is shown in **counts per second*
  "tags":"tags.json","route":"route.json","heatmap":"heatmap.json","equipment":"equipment.json","created":"ISO-8601","updated":"ISO-8601"}
 ```
 
+**facts.json** (the fact sheet behind the Rundown, rewritten each time either opens; the input for the AI summary. Why each fact is there: `METRICS.md`)
+```json
+{"note":"...","facts":[{"id":"radiation","question":"...","answer":"...","why":"...","source":"..."}],
+ "checks":[{"text":"...","why":"...","objectId":"roomplan-uuid (optional)","position":[x,y,z]}],"cannotTell":["..."]}
+```
+
 **equipment.json** (placed equipment, Dec 18; separate from the scan: room.json is never changed. Written on every add / move / turn / pose / delete)
 ```json
 {"note":"...","items":[{"id":"UUID","spec_id":"genie-gs1932","manufacturer":"Genie","model":"GS-1932","configuration":"stowed",

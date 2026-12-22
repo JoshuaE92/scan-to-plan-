@@ -76,3 +76,11 @@ Full notes with every URL: `research_notes/DOE problem spaces for METIL/` and `r
 | Concrete, Ordinary mu/rho = 0.08236 cm2/g at 0.6 MeV and 0.07227 at 0.8 MeV (we log-log interpolate to Cs-137's 0.662 MeV: **0.0788 cm2/g**, so mu = 0.0788 x 2.3 = 0.181 /cm = 18.1 /m) | NIST, Concrete Ordinary: https://physics.nist.gov/PhysRefData/XrayMassCoef/ComTab/concrete.html (index: .../tab4.html) | ✅ values read; interpolation is ours |
 | **ASSUMPTION (not from a source):** every wall is 10 cm of concrete-equivalent, so one wall passes e^(-1.81) = 16% of the dose rate. RoomPlan walls have zero thickness, so thickness/material is our labeled choice. Doors, windows and openings are treated as gaps (no shielding). | our choice, shown in the app Key as "assumed" | ❓ by design |
 | This is the narrow-beam attenuation coefficient; it ignores scatter ("buildup"), so real shielding passes somewhat more. Fine for a training simulation. | standard shielding practice | ⚠️ |
+
+## Before-entry sheet (added Dec 22; how each is used: `METRICS.md`)
+| Claim | Source | Status |
+|---|---|---|
+| What a radiological work permit and a pre-job briefing should include; hot spot definition; survey points; unknown conditions | DOE-STD-1098-2017: https://www.energy.gov/documents/doe-std-1098-2017pdf | ✅ text read (Art. 321, 322, 324, 551, p. 2-14) |
+| Radiation area = over 0.005 rem in 1 h at 30 cm | https://www.law.cornell.edu/cfr/text/10/835.2 | ✅ |
+| Written authorization to enter radiological areas | https://www.law.cornell.edu/cfr/text/10/835.501 | ✅ |
+| Information gathered before entering a hazardous site | 29 CFR 1910.120(c)(4): https://www.osha.gov/laws-regs/regulations/standardnumber/1910/1910.120 | ✅ |

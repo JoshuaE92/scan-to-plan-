@@ -23,6 +23,12 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private let simulatedLabel = UILabel()
     private let legendBox = UIView()
     private let keyButton = UIButton(type: .system)
+    private let factsButton = UIButton(type: .system)
+    // The rundown (RundownView.swift): while it runs, everything else on the screen is put away
+    private var rundownCard: RundownCard?
+    private var rundownLoading = false
+    private var rundownLayers: [String: Bool]?          // replaces the layer toggles meanwhile; the person's own choices aren't touched
+    private var putAway: [UIView] = []
     private var hasLegend = false
     private var legendOpen = false
     private var placedAnchor: AnchorEntity?
@@ -146,7 +152,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         arView.addGestureRecognizer(drawPan)
 
         // Every frame: turn the tag labels to face the camera so they read from any side
-        updateSubscription = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] _ in self?.faceLabels() }
+        updateSubscription = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] _ in
+            self?.faceLabels()
+            if let glow = self?.roomContent?.findEntity(named: RundownHighlight.name) { RundownHighlight.pulse(glow, time: CACurrentMediaTime()) }
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -158,12 +167,14 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        endRundown()
         arView.session.pause()
     }
 
     // MARK: - Placing
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
+        guard rundownCard == nil else { return }    // the rundown has its own buttons
         guard placedAnchor == nil else {            // after placing, touches are scale/rotate/move gestures...
             let point = gesture.location(in: arView)
             if pickMode != .none { pickFloorPoint(at: point) }                            // ...unless picking a start/objective
@@ -198,6 +209,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         drawButton.isHidden = survey == nil
         equipmentButton.isHidden = false
         lifeSizeButton.isHidden = false
+        factsButton.isHidden = false
         measureButton.isHidden = false
         lifeSize = false
         tableTransform = nil
@@ -268,6 +280,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     @objc private func replaceTapped() {
+        endRundown()
+        factsButton.isHidden = true
         if let anchor = placedAnchor {
             arView.scene.removeAnchor(anchor)
             placedAnchor = nil
@@ -336,7 +350,18 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         legendBox.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(legendBox)
 
+        config.title = "▶ Rundown"
+        config.baseBackgroundColor = .systemOrange
+        config.baseForegroundColor = .black
+        factsButton.configuration = config
+        factsButton.isHidden = true
+        factsButton.addTarget(self, action: #selector(rundownTapped), for: .touchUpInside)
+        factsButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(factsButton)
+
         NSLayoutConstraint.activate([
+            factsButton.leadingAnchor.constraint(equalTo: keyButton.trailingAnchor, constant: 8),
+            factsButton.centerYAnchor.constraint(equalTo: keyButton.centerYAnchor),
             keyButton.topAnchor.constraint(equalTo: simulatedLabel.bottomAnchor, constant: 8),
             keyButton.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
             legendBox.topAnchor.constraint(equalTo: keyButton.bottomAnchor, constant: 6),
@@ -501,6 +526,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         catch { print("⚠️ Could not save plan.json: \(error)") }
     }
 
+    private func isOn(_ layer: String) -> Bool { rundownLayers?[layer] ?? layerOn[layer] ?? true }
+
     /// Shows/hides each layer to match the toggles and restyles the buttons (filled = on)
     private func applyLayers() {
         for (name, view) in zip(layerNames, layerStack.arrangedSubviews) {
@@ -519,11 +546,12 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         let layerEntityNames = Set(Self.surveyLayerNames.values)
         for child in content.children {
             if layerEntityNames.contains(child.name) { continue }
-            child.isEnabled = layerOn["Room"] ?? true          // everything else in the room content is the scan's boxes
+            child.isEnabled = isOn("Room")          // everything else in the room content is the scan's boxes
         }
         for (toggle, entityName) in Self.surveyLayerNames {
-            content.findEntity(named: entityName)?.isEnabled = layerOn[toggle] ?? true
+            content.findEntity(named: entityName)?.isEnabled = isOn(toggle)
         }
+        content.findEntity(named: "RouteHandles")?.isEnabled = isOn("Route") && rundownCard == nil
         if let equipment, equipment.isVisible != (layerOn["Equipment"] ?? true) { equipment.isVisible = layerOn["Equipment"] ?? true }
     }
 
@@ -709,6 +737,128 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         present(screen, animated: true)
     }
 
+    // MARK: - Rundown (what it says: RoomFacts.swift; the card, voice and glow: RundownView.swift)
+
+    @objc private func rundownTapped() {
+        guard rundownCard == nil, !rundownLoading, placedAnchor != nil else { return }
+        rundownLoading = true
+        factsButton.configuration?.title = "Working it out…"
+        let folder = scan.url
+        Task { [weak self] in
+            // Checking every photo against the floor takes a moment, so it's done off the main thread
+            let steps = await Task.detached(priority: .userInitiated) { try? Rundown.steps(RoomFacts.make(from: folder).inputs) }.value
+            guard let self else { return }
+            self.rundownLoading = false
+            self.factsButton.configuration?.title = "▶ Rundown"
+            guard self.placedAnchor != nil, self.view.window != nil else { return }      // left or re-placed meanwhile
+            if let steps { self.startRundown(steps) } else { self.hintLabel.text = "  Couldn't read this scan's files.  " }
+        }
+    }
+
+    private func startRundown(_ steps: [RundownStep]) {
+        // Leave whatever mode is on, then put every other control away
+        measure?.setOn(false)
+        equipment?.deselect()
+        if addTagMode { addTagTapped() }
+        if drawMode { drawTapped() }
+        if pickMode != .none {
+            pickMode = .none
+            startButton.configuration?.baseBackgroundColor = RouteLayer.routeColor
+            objectiveButton.configuration?.baseBackgroundColor = RouteLayer.routeColor
+        }
+        let controls = [layerStack, keyButton, legendBox, factsButton, routeButton, startButton, objectiveButton, routeLabel,
+                        tagButton, drawButton, equipmentButton, lifeSizeButton, measureButton, hintLabel]
+        putAway = controls.filter { !$0.isHidden }
+        putAway.forEach { $0.isHidden = true }
+
+        let keyframes = KeyframeLookup.load(scanFolder: scan.url)
+        let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json"))
+        let card = RundownCard(steps: steps)
+        card.onShow = { [weak self] in self?.light($0) }
+        card.onAnswer = { [weak self] in self?.answerRundown($0, objectId: $1) }
+        card.onClose = { [weak self] in self?.endRundown() }
+        card.onDetails = { [weak self] in
+            guard let self else { return }
+            self.present(UINavigationController(rootViewController: FactSheetViewController(scan: self.scan)), animated: true)
+        }
+        card.suggestion = { [weak self] in self?.suggestedTag(on: $0) != nil }
+        card.photo = { [weak self] id in
+            guard let self, let keyframes, let object = self.room.objects.first(where: { $0.identifier.uuidString == id }) else { return nil }
+            return ObjectPhoto.crop(of: object, scan: self.scan, keyframes: keyframes, layout: layout)
+        }
+        card.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(card)
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            card.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+            card.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+        ])
+        rundownCard = card
+        card.start()
+    }
+
+    private func endRundown() {
+        guard let card = rundownCard else { return }
+        rundownCard = nil
+        card.stop()
+        card.removeFromSuperview()
+        roomContent?.findEntity(named: RundownHighlight.name)?.removeFromParent()
+        rundownLayers = nil
+        applyLayers()
+        putAway.forEach { $0.isHidden = false }
+        putAway = []
+    }
+
+    /// Shows only what this point is about: the room and heat map stay, the route only for its own point, name pins never
+    private func light(_ step: RundownStep) {
+        guard let roomContent else { return }
+        roomContent.findEntity(named: RundownHighlight.name)?.removeFromParent()
+        rundownLayers = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Tags": false, "Route": step.target == .route]
+        applyLayers()
+        if let glow = RundownHighlight.make(step.target, room: room, floorY: RoomModelBuilder.floorY(of: room)) { roomContent.addChild(glow) }
+        if step.target == .route { suggestRouteTapped() }      // it draws itself while you listen
+    }
+
+    /// A suggested name on this object that nobody has answered yet ("Unknown object" isn't a name to keep)
+    private func suggestedTag(on objectId: String) -> Tag? {
+        tags.first { $0.anchorObjectId == objectId && $0.isPending && !$0.label.lowercased().contains("unknown") }
+    }
+
+    private func answerRundown(_ answer: RundownCard.Answer, objectId: String) {
+        func replace(_ tag: Tag) {
+            if let i = tags.firstIndex(where: { $0.id == tag.id }) { tags[i] = tag } else { tags.append(tag) }
+            saveTags()
+        }
+        switch answer {
+        case .keep:
+            guard let tag = suggestedTag(on: objectId) else { return }
+            replace(AutoLabel.confirm(tag))
+            rundownCard?.answered("Confirmed: \(tag.label).", stillAsking: false)
+        case .reject:
+            guard let tag = suggestedTag(on: objectId) else { return }
+            replace(AutoLabel.reject(tag))
+            rundownCard?.answered("Rejected. This object still has no confirmed name.", stillAsking: true)
+        case .rename:
+            let old = tags.first { $0.anchorObjectId == objectId && $0.isPending }
+            let alert = UIAlertController(title: "What is it?", message: nil, preferredStyle: .alert)
+            alert.addTextField { $0.text = old?.label; $0.placeholder = "Name (e.g. Drum)"; $0.autocapitalizationType = .sentences; $0.clearButtonMode = .always }
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak alert] _ in
+                guard let self, let typed = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines), !typed.isEmpty,
+                      let object = self.room.objects.first(where: { $0.identifier.uuidString == objectId }) else { return }
+                if let old { replace(AutoLabel.confirm(old, newLabel: typed)) }
+                else {                                                                   // no suggestion: the person's own tag, on top of the object
+                    let top = object.transform * SIMD4<Float>(0, object.dimensions.y / 2, 0, 1)
+                    var tag = TagStore.newTag(at: SIMD3(top.x, top.y, top.z), anchorObjectId: objectId)
+                    tag.label = typed
+                    replace(tag)
+                }
+                self.rundownCard?.answered("Confirmed: \(typed).", stillAsking: false)
+            })
+            present(alert, animated: true)
+        }
+    }
+
     // MARK: - Tags
 
     @objc private func addTagTapped() {
@@ -834,7 +984,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         guard let roomContent else { return }
         roomContent.findEntity(named: TagLayer.layerName)?.removeFromParent()
         let layer = TagLayer.make(tags, floorY: RoomModelBuilder.floorY(of: room))
-        layer.isEnabled = layerOn["Tags"] ?? true
+        layer.isEnabled = isOn("Tags")
         roomContent.addChild(layer)
     }
 
@@ -931,7 +1081,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                                                  anchors: editedAnchors, objectiveAnchor: editedObjectiveAnchor, followStraight: editedFollowsDrawing) else {
             clearRouteDrawing()
             routeLabel.text = "  No route found (the hottest spot can't be reached from the survey start).  "
-            routeLabel.isHidden = false
+            routeLabel.isHidden = rundownCard != nil
             return
         }
         showRoute(plan, grid, animate: true)
@@ -962,16 +1112,16 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         let finished = { [weak self] in
             guard let self, self.currentPlan != nil else { return }
             self.routeLabel.text = "  " + text.replacingOccurrences(of: "\n", with: "\n  ") + "  "
-            self.routeLabel.isHidden = false
+            self.routeLabel.isHidden = self.rundownCard != nil
             self.routeButton.configuration?.title = "Replay route"
             self.routeButton.isEnabled = true
             let handles = RouteLayer.makeHandles(plan: plan, floorY: floorY)
-            handles.isEnabled = self.layerOn["Route"] ?? true
+            handles.isEnabled = self.isOn("Route") && self.rundownCard == nil
             roomContent.addChild(handles)
         }
         animation.onFinish = finished
         roomContent.addChild(animation.root)
-        animation.root.isEnabled = layerOn["Route"] ?? true
+        animation.root.isEnabled = isOn("Route")
         routeAnimation = animation
         if animate {
             routeButton.isEnabled = false          // not while it is drawing
