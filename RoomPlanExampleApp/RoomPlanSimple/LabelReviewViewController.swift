@@ -98,11 +98,7 @@ final class LabelReviewViewController: UIViewController {
 
     private func cropped(for tag: Tag) -> UIImage? {
         guard let keyframes, let object = room.objects.first(where: { $0.identifier.uuidString == tag.anchorObjectId }) else { return nil }
-        let t = object.transform.columns.3
-        let corners = KeyframeLookup.boxCorners(transform: object.transform, size: object.dimensions)
-        guard let match = keyframes.best(for: SIMD3(t.x, t.y, t.z), room: layout),
-              let rect = keyframes.cropRect(corners: corners, in: match.frame) else { return nil }
-        return ScanPhotoViewController.croppedImage(scan: scan, match: match, rect: rect)
+        return ObjectPhoto.crop(of: object, scan: scan, keyframes: keyframes, layout: layout)
     }
 
     private func answer(_ change: (Tag) -> Tag) {
@@ -123,5 +119,27 @@ final class LabelReviewViewController: UIViewController {
             self?.answer { AutoLabel.confirm($0, newLabel: typed) }
         })
         present(alert, animated: true)
+    }
+}
+
+/// The scan photo cropped to one object: shown to the person here, and handed to the labeler
+enum ObjectPhoto {
+    static func crop(of object: CapturedRoom.Object, scan: ScanFolder, keyframes: KeyframeLookup, layout: RoomLayout?) -> UIImage? {
+        let t = object.transform.columns.3
+        let corners = KeyframeLookup.boxCorners(transform: object.transform, size: object.dimensions)
+        guard let match = keyframes.best(for: SIMD3(t.x, t.y, t.z), room: layout),
+              let rect = keyframes.cropRect(corners: corners, in: match.frame) else { return nil }
+        return ScanPhotoViewController.croppedImage(scan: scan, match: match, rect: rect)
+    }
+
+    /// Redrawn so the pixels themselves are upright (an AI may ignore the "turn me" flag), longest side at most `maxSide`
+    static func jpeg(_ image: UIImage, maxSide: CGFloat = 1024) -> Data? {
+        let scale = min(1, maxSide / max(image.size.width, image.size.height))
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
     }
 }

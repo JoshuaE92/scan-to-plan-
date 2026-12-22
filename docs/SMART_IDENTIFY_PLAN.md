@@ -63,3 +63,10 @@ Joshua flagged this on Dec 22. Be ready to answer: "How do you know when the AI 
 - Connected in Walkthrough (Dec 22): tapping a scanned object shows its cropped photo, with a button for the whole photo. Works on the phone (Joshua, Dec 22).
 - Auto-labeling with a stand-in labeler (`AutoLabel.swift`, no AI): opening a scan suggests labels for sofas and storage; keep / rename / reject / skip in `LabelReviewViewController.swift`. Works on the phone (Joshua, Dec 22). Self-test: `tools/run_autolabel_selftest.sh`.
 - Next: a Groq labeler behind the same `ObjectLabeler` protocol. It also needs the cropped photo passed in, and a way to get the key onto the phone.
+
+## Framework decision (Dec 22): build the flow first, real AI later
+- Smart labels load by themselves the first time a scan opens, in groups, and are saved with it. Same review as before (keep / rename / reject / skip). No "Suggest" button.
+- `StandInLabeler` fakes the answers ("TEST LABEL, no AI used"). To plug in the real AI: write one type that conforms to `ObjectLabeler` (gets a group of objects with cropped JPEGs, returns a label and reason per object) and swap it in `WorkspaceARViewController.labeler`.
+- If it stops halfway, finished labels stay and only the rest are asked next time.
+- COME BACK TO: test a numbered grid of 6 crops per request, to use about a sixth of the Groq allowance; score it against the one-at-a-time result (44/50). Don't use several accounts to get around the limit.
+- Framework works on the phone (Joshua, Dec 22): labels load in by themselves for every object.

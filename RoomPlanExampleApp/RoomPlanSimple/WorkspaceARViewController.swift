@@ -56,7 +56,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var drawStroke: [SIMD2<Float>] = []
     private var tags: [Tag] = []
     private var addTagMode = false
-    private let labeler: ObjectLabeler = TestLabeler()      // the swappable part: Groq goes here later
+    private let labeler: ObjectLabeler = StandInLabeler()   // the swappable part: Groq goes here later
+    private var labelTask: Task<Void, Never>?               // set while labels are being made
+    private var labelError: Error?                          // why the last run stopped early
     private lazy var labelsItem = UIBarButtonItem(title: "Labels", style: .plain, target: self, action: #selector(labelsTapped))
     private let layerStack = UIStackView()
     // Equipment (shared editor; the same one Walkthrough uses)
@@ -83,6 +85,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+
+    deinit { labelTask?.cancel() }          // closing the scan stops asking; finished labels are already saved
 
     // MARK: - Lifecycle
 
@@ -625,40 +629,70 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         styleLifeSizeButton()
     }
 
-    // MARK: - Suggested labels (AutoLabel.swift)
+    // MARK: - Smart labels (AutoLabel.swift)
 
-    /// Runs when the scan opens: suggests labels for objects that don't have a tag yet
+    /// Runs when the scan opens: suggests a label for every object that doesn't have a tag yet.
+    /// They're saved with the scan, so the next time it opens they're already there.
     private func autoLabel() {
+        guard labelTask == nil else { return }
         tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
-        updateLabelsItem()
-        let objects = room.objects.map { object -> ObjectToLabel in
+        labelError = nil
+        let keyframes = KeyframeLookup.load(scanFolder: scan.url)
+        let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json"))
+        let all = room.objects.map { [scan] object -> ObjectToLabel in
             let top = object.transform * SIMD4<Float>(0, object.dimensions.y / 2, 0, 1)
             return ObjectToLabel(id: object.identifier.uuidString, category: String(describing: object.category),
-                                 pinPosition: SIMD3(top.x, top.y, top.z))
+                                 pinPosition: SIMD3(top.x, top.y, top.z)) {
+                guard let keyframes, let image = ObjectPhoto.crop(of: object, scan: scan, keyframes: keyframes, layout: layout) else { return nil }
+                return ObjectPhoto.jpeg(image)
+            }
         }
-        Task { @MainActor [weak self, labeler, tags] in
-            let result = await AutoLabel.run(objects: objects, existing: tags, labeler: labeler)
-            guard let self else { return }
-            if result.failed > 0 { print("⚠️ \(labeler.name) couldn't answer for \(result.failed) objects") }
-            // Skip anything that got a tag by hand while the labeler was working
-            let tagged = Set(self.tags.compactMap(\.anchorObjectId))
-            let new = result.tags.filter { !tagged.contains($0.anchorObjectId ?? "") }
-            if !new.isEmpty { self.tags += new; self.saveTags() }
+        let todo = AutoLabel.unlabeled(all, existing: tags)
+        guard !todo.isEmpty else { updateLabelsItem(); return }
+        labelTask = Task { [weak self, labeler] in
+            let error = await AutoLabel.run(objects: todo, labeler: labeler) { new in
+                guard let self else { return }
+                // Skip anything that got a tag by hand while the labeler was working
+                let tagged = Set(self.tags.compactMap(\.anchorObjectId))
+                self.tags += new.filter { !tagged.contains($0.anchorObjectId ?? "") }
+                self.saveTags()
+            }
+            self?.labelingEnded(error)
         }
+        updateLabelsItem()
+    }
+
+    private func labelingEnded(_ error: Error?) {
+        labelTask = nil
+        labelError = error
+        if let error { print("⚠️ \(labeler.name) stopped: \(error)") }
+        updateLabelsItem()
+    }
+
+    private var unlabeledCount: Int {
+        let tagged = Set(tags.compactMap(\.anchorObjectId))
+        return room.objects.filter { !tagged.contains($0.identifier.uuidString) }.count
     }
 
     private func updateLabelsItem() {
         let count = tags.filter(\.isPending).count
-        labelsItem.title = count > 0 ? "Labels (\(count))" : "Labels ✓"
+        if labelTask != nil { labelsItem.title = "Labeling \(room.objects.count - unlabeledCount)/\(room.objects.count)" }
+        else { labelsItem.title = count > 0 ? "Labels (\(count))" : unlabeledCount > 0 ? "Labels !" : "Labels ✓" }
     }
 
     @objc private func labelsTapped() {
         let pending = tags.filter(\.isPending)
-        if !pending.isEmpty { review(pending); return }
-        let alert = UIAlertController(title: "No labels to check", message: "Start over removes every label made by the \(labeler.name), including ones you kept or renamed, and suggests them again. Tags you placed yourself stay.", preferredStyle: .alert)
+        if !pending.isEmpty { review(pending); return }         // works while more are still loading
+        guard labelTask == nil else { return }
+        let missing = unlabeledCount
+        let alert = UIAlertController(title: missing > 0 ? "\(missing) of \(room.objects.count) objects have no label" : "All labels checked",
+                                      message: (labelError.map { "Labeling stopped: \($0.localizedDescription)\n\n" } ?? "")
+                                        + "Start over removes every suggested label, including ones you kept or renamed, and suggests them again. Tags you placed yourself stay.",
+                                      preferredStyle: .alert)
+        if missing > 0 { alert.addAction(UIAlertAction(title: "Label the rest", style: .default) { [weak self] _ in self?.autoLabel() }) }
         alert.addAction(UIAlertAction(title: "Start over", style: .destructive) { [weak self] _ in
             guard let self else { return }
-            self.tags.removeAll { $0.author == self.labeler.name }
+            self.tags.removeAll { $0.source == "ai" }
             self.saveTags()
             self.autoLabel()
         })

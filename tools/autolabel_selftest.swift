@@ -5,35 +5,58 @@ import simd
 var failed = 0
 func check(_ name: String, _ ok: Bool) { print(ok ? "PASS" : "FAIL", name); if !ok { failed += 1 } }
 
-struct BrokenLabeler: ObjectLabeler {
-    let name = "broken"
-    func suggest(for object: ObjectToLabel) async throws -> LabelSuggestion? { throw CocoaError(.fileNoSuchFile) }
+/// Answers one object per group, then breaks (like hitting a daily limit). Leaves out ids in `silent`.
+final class ShakyLabeler: ObjectLabeler {
+    let name = "shaky", groupSize = 2
+    var groupsLeft: Int, calls = 0
+    let silent: Set<String>
+    init(groupsLeft: Int, silent: Set<String> = []) { self.groupsLeft = groupsLeft; self.silent = silent }
+    func suggest(for objects: [ObjectToLabel]) async throws -> [String: LabelSuggestion] {
+        calls += 1
+        if groupsLeft == 0 { throw CocoaError(.fileNoSuchFile) }
+        groupsLeft -= 1
+        return Dictionary(uniqueKeysWithValues: objects.filter { !silent.contains($0.id) }.map { ($0.id, LabelSuggestion(label: "Thing", reason: "")) })
+    }
 }
-let objects = [("A", "sofa"), ("B", "storage"), ("C", "chair"), ("D", "storage")].map {
-    ObjectToLabel(id: $0.0, category: $0.1, pinPosition: [1, 2, 3])
+let objects = [("A", "sofa"), ("B", "storage"), ("C", "chair"), ("D", "storage"), ("E", "table"), ("F", "bed"), ("G", "chair")].map {
+    ObjectToLabel(id: $0.0, category: $0.1, pinPosition: [1, 2, 3], photo: { Data([1]) })
 }
-let first = await AutoLabel.run(objects: objects, existing: [], labeler: TestLabeler())
-check("labels sofas and storage, leaves the chair alone", first.tags.map(\.label) == ["Sofa", "Storage unit", "Storage unit"] && first.failed == 0)
-check("suggestions start as pending, from ai, on their object", first.tags.allSatisfy { $0.isPending && $0.source == "ai" && $0.author == "test labeler" } && first.tags[0].anchorObjectId == "A" && first.tags[0].position == [1, 2, 3])
+@MainActor func label(_ list: [ObjectToLabel], _ labeler: ObjectLabeler) async -> (groups: [[Tag]], error: Error?) {
+    var groups: [[Tag]] = []
+    let error = await AutoLabel.run(objects: list, labeler: labeler) { groups.append($0) }
+    return (groups, error)
+}
+let standIn = StandInLabeler(secondsPerGroup: 0)
+let first = await label(objects, standIn)
+let tags = first.groups.flatMap { $0 }
+check("every object gets a label, in groups of 6", first.groups.map(\.count) == [6, 1] && tags.compactMap(\.anchorObjectId) == ["A", "B", "C", "D", "E", "F", "G"] && first.error == nil)
+check("suggestions start as pending, from ai, on their object", tags.allSatisfy { $0.isPending && $0.source == "ai" && $0.author == "stand-in labeler" } && tags[0].position == [1, 2, 3] && tags[0].label == "Sofa" && tags[1].label == "Cabinet")
+let blind = await label([ObjectToLabel(id: "X", category: "sofa", pinPosition: .zero)], standIn)
+check("no photo = says it doesn't know", blind.groups.first?.first?.label == StandInLabeler.unknown)
 
-let kept = AutoLabel.confirm(first.tags[0]), edited = AutoLabel.confirm(first.tags[1], newLabel: " Steel drum "), rejected = AutoLabel.reject(first.tags[2])
+let kept = AutoLabel.confirm(tags[0]), edited = AutoLabel.confirm(tags[1], newLabel: " Steel drum "), rejected = AutoLabel.reject(tags[2])
 check("keep", kept.status == "kept" && kept.label == "Sofa")
 check("change name", edited.status == "edited" && edited.label == "Steel drum")
-check("saving the same name, or an empty one, just keeps it", AutoLabel.confirm(first.tags[0], newLabel: "Sofa").status == "kept" && AutoLabel.confirm(first.tags[0], newLabel: "  ").label == "Sofa")
-check("reject", rejected.isRejected && rejected.id == first.tags[2].id)
+check("saving the same name, or an empty one, just keeps it", AutoLabel.confirm(tags[0], newLabel: "Sofa").status == "kept" && AutoLabel.confirm(tags[0], newLabel: "  ").label == "Sofa")
+check("reject", rejected.isRejected && rejected.id == tags[2].id)
 
 let file = FileManager.default.temporaryDirectory.appendingPathComponent("autolabel_\(UUID().uuidString).json")
 try TagStore.save([kept, edited, rejected], to: file)
 let reopened = TagStore.load(from: file)
-check("answers survive a restart", reopened == [kept, edited, rejected])
-let second = await AutoLabel.run(objects: objects, existing: reopened, labeler: TestLabeler())
-check("reopening the scan suggests nothing twice, even rejected ones", second.tags.isEmpty)
-let hand = TagStore.newTag(at: [0, 0, 0], anchorObjectId: "A")
-let third = await AutoLabel.run(objects: objects, existing: [hand], labeler: TestLabeler())
-check("an object you tagged by hand is left alone", !third.tags.contains { $0.anchorObjectId == "A" } && third.tags.count == 2)
-let broken = await AutoLabel.run(objects: objects, existing: [], labeler: BrokenLabeler())
-check("a labeler that fails adds no tags and is counted", broken.tags.isEmpty && broken.failed == 4)
 try? FileManager.default.removeItem(at: file)
+check("answers survive a restart", reopened == [kept, edited, rejected])
+check("reopening only asks about objects without a tag, not rejected ones", AutoLabel.unlabeled(objects, existing: reopened).map(\.id) == ["D", "E", "F", "G"])
+check("an object you tagged by hand is left alone", !AutoLabel.unlabeled(objects, existing: [TagStore.newTag(at: .zero, anchorObjectId: "A")]).contains { $0.id == "A" })
+
+let limited = ShakyLabeler(groupsLeft: 2)
+let half = await label(objects, limited)
+let saved = half.groups.flatMap { $0 }
+check("stopping halfway keeps the finished labels and reports why", saved.count == 4 && half.error != nil)
+check("it stops asking after a failure", limited.calls == 3)
+let rest = await label(AutoLabel.unlabeled(objects, existing: saved), ShakyLabeler(groupsLeft: 9))
+check("next time it does only the rest", rest.groups.flatMap { $0 }.compactMap(\.anchorObjectId) == ["E", "F", "G"])
+let gap = await label(objects, ShakyLabeler(groupsLeft: 9, silent: ["B"])).groups.flatMap { $0 }
+check("an object the AI skipped is asked about again", AutoLabel.unlabeled(objects, existing: gap).map(\.id) == ["B"])
 
 print(failed == 0 ? "ALL PASS" : "\(failed) FAILED")
 exit(failed == 0 ? 0 : 1)
