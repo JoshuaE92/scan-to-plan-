@@ -10,11 +10,169 @@ With the sound off it waits for Next.
 */
 
 import AVFoundation
+import os
 import RealityKit
 import RoomPlan
 import UIKit
 
-final class RundownCard: UIView, AVSpeechSynthesizerDelegate {
+// MARK: - The voice
+
+/// Says one sentence at a time, and makes sure it's really being said.
+/// - The first use is slow: iOS has to find the voice and load its speech engine. prepare() does that in the background once
+///   the camera is up, by making a word into sound without playing it.
+/// - Taking over the sound is slow too, so that's also off the main thread. A sentence asked for meanwhile waits its turn.
+/// - If a sentence doesn't start, it tries once more with a fresh speaker and the iPhone's default voice.
+/// - If that fails too it says so (onFail), so the card can tell you instead of sitting there silent.
+/// Note: Xcode's log shows "Unable to list voice folder" and "Query for ...Voice failed" even when all is well. That's iOS
+/// looking for optional voices to download. This class's own lines are under the category "Voice".
+final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
+    static let shared = Narrator()                       // one for the whole app, so a second rundown doesn't start from nothing
+
+    var onFinish: (() -> Void)?
+    var onFail: (() -> Void)?
+
+    private let log = Logger(subsystem: "ScanToPlan", category: "Voice")
+    private let work = DispatchQueue(label: "voice", qos: .userInitiated)      // one job at a time, in order
+    private var speaker: AVSpeechSynthesizer?
+    private var english: AVSpeechSynthesisVoice?         // nil = the iPhone's default voice
+    private var preparing = false
+    private var engineReady = false, soundReady = false
+    private var waiting: String?                         // asked for before both were ready
+    private var current: AVSpeechUtterance?
+    private var startedAt: Date?
+    private var isRetry = false
+
+    override private init() { super.init() }
+
+    func prepare() {
+        guard !engineReady, !preparing else { return }
+        preparing = true
+        let began = Date()
+        work.async {
+            let voice = AVSpeechSynthesisVoice(language: "en-US")
+                ?? AVSpeechSynthesisVoice.speechVoices().first { $0.language.hasPrefix("en") }
+            let new = AVSpeechSynthesizer()
+            let word = AVSpeechUtterance(string: "Ready")
+            word.voice = voice
+            let done = DispatchSemaphore(value: 0)
+            new.write(word) { buffer in                  // into memory, not the loudspeaker. An empty piece means the end
+                if ((buffer as? AVAudioPCMBuffer)?.frameLength ?? 0) == 0 { done.signal() }
+            }
+            let ok = done.wait(timeout: .now() + 8) == .success
+            DispatchQueue.main.async {
+                self.english = voice
+                self.log.info("Ready after \(Date().timeIntervalSince(began), format: .fixed(precision: 1)) s, warm-up \(ok ? "worked" : "timed out", privacy: .public), voice \(voice?.identifier ?? "default", privacy: .public)")
+                if self.speaker == nil, ok { self.use(new) }
+                self.engineReady = true
+                self.sayWaiting()
+            }
+        }
+    }
+
+    private func use(_ new: AVSpeechSynthesizer) {
+        speaker?.delegate = nil
+        speaker = new
+        new.delegate = self
+    }
+
+    /// Takes over the sound. .playback: you hear it even with the ring switch on silent. Other audio gets quieter meanwhile.
+    func begin() {
+        prepare()
+        soundReady = false
+        work.async {
+            do {
+                try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+                try AVAudioSession.sharedInstance().setActive(true)
+            } catch { self.log.error("Audio session: \(error.localizedDescription, privacy: .public)") }
+            DispatchQueue.main.async { self.soundReady = true; self.sayWaiting() }
+        }
+    }
+
+    func end() {
+        stop()
+        onFinish = nil
+        onFail = nil
+        work.async {
+            do { try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+            catch { self.log.error("Audio session off: \(error.localizedDescription, privacy: .public)") }
+        }
+    }
+
+    func say(_ text: String) {
+        stop()
+        waiting = text
+        sayWaiting()
+        // Still waiting after 10 seconds? Go on without the preparation.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self, self.waiting == text else { return }
+            self.log.error("Preparation is taking too long, speaking without it")
+            self.engineReady = true
+            self.soundReady = true
+            self.sayWaiting()
+        }
+    }
+
+    private func sayWaiting() {
+        guard engineReady, soundReady, let text = waiting else { return }
+        waiting = nil
+        speak(text, retry: false)
+    }
+
+    func stop() {
+        waiting = nil
+        guard current != nil else { return }             // (asking the speaker "isSpeaking" is slow the first time)
+        current = nil                                    // so the callbacks below ignore the one that was cut off
+        speaker?.stopSpeaking(at: .immediate)
+    }
+
+    private func speak(_ text: String, retry: Bool) {
+        if speaker == nil { use(AVSpeechSynthesizer()) }
+        let u = AVSpeechUtterance(string: text)
+        if !retry { u.voice = english }
+        current = u
+        startedAt = nil
+        isRetry = retry
+        speaker?.speak(u)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            // Then half a second more: if the app itself was busy, "it started" may be just behind this in line
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                guard let self, self.current === u, self.startedAt == nil else { return }
+                self.failed(u, "didn't start in time")
+            }
+        }
+    }
+
+    private func failed(_ u: AVSpeechUtterance, _ why: String) {
+        log.error("Speech \(why, privacy: .public). \(self.isRetry ? "Giving up on this sentence." : "Trying again.", privacy: .public)")
+        current = nil
+        speaker?.stopSpeaking(at: .immediate)
+        use(AVSpeechSynthesizer())
+        if isRetry { onFail?() } else { speak(u.speechString, retry: true) }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async {
+            guard self.current === utterance else { return }
+            self.startedAt = Date()
+            self.log.info("Speaking")
+        }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async {
+            guard self.current === utterance else { return }
+            // A whole sentence "finished" in a blink was never spoken
+            let took = self.startedAt.map { Date().timeIntervalSince($0) } ?? 0
+            if took < 0.3, utterance.speechString.count > 20 { self.failed(utterance, "ended at once"); return }
+            self.current = nil
+            self.onFinish?()
+        }
+    }
+}
+
+// MARK: - The card
+
+final class RundownCard: UIView {
 
     enum Answer { case keep, rename, reject }
 
@@ -27,8 +185,7 @@ final class RundownCard: UIView, AVSpeechSynthesizerDelegate {
 
     private var steps: [RundownStep]
     private var index = 0
-    private let voice = AVSpeechSynthesizer()
-    private var speaking: AVSpeechUtterance?
+    private var spoken = 0                               // counts every start and stop, so a late "finished" can tell it's out of date
     private static let mutedKey = "rundownMuted"
     private var muted = UserDefaults.standard.bool(forKey: RundownCard.mutedKey)
 
@@ -86,7 +243,6 @@ final class RundownCard: UIView, AVSpeechSynthesizerDelegate {
             picture.widthAnchor.constraint(equalToConstant: 110),
             picture.heightAnchor.constraint(equalToConstant: 110),
         ])
-        voice.delegate = self
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -94,14 +250,18 @@ final class RundownCard: UIView, AVSpeechSynthesizerDelegate {
     // MARK: - Running it
 
     func start() {
-        // .playback: you hear it even with the ring switch on silent. Other audio gets quieter meanwhile.
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+        let voice = Narrator.shared
+        voice.onFinish = { [weak self] in self?.sentenceEnded() }
+        voice.onFail = { [weak self] in
+            guard let self else { return }
+            self.counter.text = "\(self.index + 1) of \(self.steps.count) · No voice. Tap Next."
+        }
+        voice.begin()
         show()
     }
 
     func stop() {
-        stopTalking()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        Narrator.shared.end()
     }
 
     /// After an answer: this point now says what was decided, then it moves on
@@ -144,17 +304,14 @@ final class RundownCard: UIView, AVSpeechSynthesizerDelegate {
     // MARK: - Voice
 
     private func talk(_ text: String) {
-        stopTalking()
+        stopTalking()                                    // also counts, see `spoken`
         guard !muted else { return }
-        let u = AVSpeechUtterance(string: text)
-        u.voice = AVSpeechSynthesisVoice(language: "en-US")
-        speaking = u
-        voice.speak(u)
+        Narrator.shared.say(text)
     }
 
     private func stopTalking() {
-        speaking = nil                                   // so the "finished" call below ignores the one we cut off
-        voice.stopSpeaking(at: .immediate)
+        spoken += 1
+        Narrator.shared.stop()
     }
 
     private func toggleSound() {
@@ -164,10 +321,12 @@ final class RundownCard: UIView, AVSpeechSynthesizerDelegate {
         if muted { stopTalking() } else { talk(steps[index].spoken) }
     }
 
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    private func sentenceEnded() {
         // A short pause, then on to the next point, unless something changed or it's waiting for an answer
+        let ended = spoken
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self, self.speaking === utterance, self.steps[self.index].asksAbout == nil, self.index < self.steps.count - 1 else { return }
+            guard let self, self.spoken == ended, self.superview != nil,
+                  self.steps[self.index].asksAbout == nil, self.index < self.steps.count - 1 else { return }
             self.go(1)
         }
     }

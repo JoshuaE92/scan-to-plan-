@@ -13,37 +13,37 @@ import RealityKit
 import ARKit
 import RoomPlan
 import Combine
+import os
 
 final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDelegate {
 
     private let scan: ScanFolder
     private let room: CapturedRoom
-    private let arView = ARView(frame: .zero)
-    private let hintLabel = UILabel()
+    // lazy: making this freezes the app for a moment, so it waits until the screen is showing (startAR).
+    // automaticallyConfigureSession false: we set the session up ourselves, so RealityKit needn't do it as well.
+    private lazy var arView = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
+    private var arStarted = false
+    private var starting: UIStackView?                   // the spinner, until the camera's first picture
+    private var openedAt = Date()
+    private var lastPlaceCheck = 0.0
+    private var surfaceSeen = false
+    private static let log = Logger(subsystem: "ScanToPlan", category: "Opening")
+    private let dock = WorkspaceDock()                   // the bar, its panels, and everything that sits above it (WorkspaceBar.swift)
+    private var hintFade: DispatchWorkItem?
     private let simulatedLabel = UILabel()
-    private let legendBox = UIView()
-    private let keyButton = UIButton(type: .system)
-    private let factsButton = UIButton(type: .system)
     // The rundown (RundownView.swift): while it runs, everything else on the screen is put away
     private var rundownCard: RundownCard?
     private var rundownLoading = false
     private var rundownLayers: [String: Bool]?          // replaces the layer toggles meanwhile; the person's own choices aren't touched
-    private var putAway: [UIView] = []
-    private var hasLegend = false
-    private var legendOpen = false
+    private var routeResultBeforeRundown: String?
     private var placedAnchor: AnchorEntity?
-    private let routeButton = UIButton(type: .system)
-    private let routeLabel = UILabel()
     private var survey: SurveyData?
     private var roomContent: Entity?
     private var routeAnimation: RouteLayer.Animation?
-    private let startButton = UIButton(type: .system)
-    private let objectiveButton = UIButton(type: .system)
     private enum PickMode { case none, start, objective }
     private var pickMode = PickMode.none
     private var chosenEntry: SIMD2<Float>?          // (x, z) in the scan frame; nil = where the survey started
     private var chosenObjective: SIMD2<Float>?      // nil = free floor nearest the hottest spot
-    private let tagButton = UIButton(type: .system)
     private var updateSubscription: Cancellable?
     // Dragging the route
     private var currentPlan: RoutePlan?
@@ -56,7 +56,6 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var rootGestures: [EntityGestureRecognizer] = []
     private let dragPress = UILongPressGestureRecognizer()
     // Drawing a route with a finger
-    private let drawButton = UIButton(type: .system)
     private let drawPan = UIPanGestureRecognizer()
     private var drawMode = false
     private var drawStroke: [SIMD2<Float>] = []
@@ -65,14 +64,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private let labeler: ObjectLabeler = StandInLabeler()   // the swappable part: Groq goes here later
     private var labelTask: Task<Void, Never>?               // set while labels are being made
     private var labelError: Error?                          // why the last run stopped early
-    private lazy var labelsItem = UIBarButtonItem(title: "Labels", style: .plain, target: self, action: #selector(labelsTapped))
-    private let layerStack = UIStackView()
     // Equipment (shared editor; the same one Walkthrough uses)
     private var equipment: EquipmentEditor?
-    private let equipmentButton = UIButton(type: .system)
-    private let lifeSizeButton = UIButton(type: .system)
     private var measure: MeasureTool?
-    private let measureButton = UIButton(type: .system)
     private var lifeSize = false
     private var tableTransform: Transform?            // the model's place/turn/size before switching to life size
     /// The layer toggles. Defaults keep the view clean: the raw dots and the walk trail start OFF.
@@ -101,6 +95,44 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         title = scan.name
         view.backgroundColor = .black
 
+        openedAt = Date()
+        showStarting()
+        setupSimulatedLabel()
+        loadPlanFile()
+        setupDock()
+        setupEquipment()
+        autoLabel()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // Only now, with the spinner on screen, do the slow part. Doing it earlier meant staring at black.
+        if !arStarted { DispatchQueue.main.async { [weak self] in self?.startAR() } }
+    }
+
+    private func showStarting() {
+        let spinner = UIActivityIndicatorView(style: .large)
+        spinner.color = .white
+        spinner.startAnimating()
+        let label = UILabel()
+        label.text = "Starting the camera…"
+        label.textColor = .white
+        label.font = .preferredFont(forTextStyle: .body)
+        let stack = UIStackView(arrangedSubviews: [spinner, label])
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.isUserInteractionEnabled = false
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: view.centerXAnchor), stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
+        starting = stack
+    }
+
+    private func startAR() {
+        guard !arStarted, view.window != nil else { return }          // already left this screen: the next viewDidAppear tries again
+        arStarted = true
+        Self.log.info("screen up after \(Date().timeIntervalSince(self.openedAt), format: .fixed(precision: 2)) s")
+
         // Turn off the fancy rendering effects. The big scan crashed the GPU with
         // "meshShadowCalculateMip: missing Threadgroup Memory binding" (a RealityKit shadow shader),
         // and a planning view doesn't need shadows, blur or environment lighting anyway.
@@ -108,33 +140,22 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         arView.renderOptions.insert(.disableMotionBlur)
         arView.renderOptions.insert(.disableDepthOfField)
         arView.renderOptions.insert(.disableAREnvironmentLighting)
-
         arView.frame = view.bounds
         arView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(arView)
+        view.insertSubview(arView, at: 0)                             // under the spinner, the bar and the labels
+        Self.log.info("AR view made after \(Date().timeIntervalSince(self.openedAt), format: .fixed(precision: 2)) s")
+        runSession()
 
+        // Apple's "move your phone" picture. Only until the phone knows where it is (.tracking), not until it has
+        // confirmed a whole surface, and it never catches taps: you can place the model while it's still showing.
         let coaching = ARCoachingOverlayView()
         coaching.session = arView.session
-        coaching.goal = .horizontalPlane
+        coaching.goal = .tracking
         coaching.activatesAutomatically = true
+        coaching.isUserInteractionEnabled = false
         coaching.frame = view.bounds
         coaching.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(coaching)
-
-        setupHint()
-        setupSimulatedLabel()
-        setupLegendBox()
-        setupRouteUI()
-        loadPlanFile()
-        setupLayerToggles()
-        setupEquipment()
-        updateHint(placed: false)
-        navigationItem.rightBarButtonItems = [
-            UIBarButtonItem(title: "Re-place", style: .plain, target: self, action: #selector(replaceTapped)),
-            UIBarButtonItem(title: "Walk", style: .plain, target: self, action: #selector(walkTapped)),  // EXPERIMENT: Walkthrough
-            labelsItem
-        ]
-        autoLabel()
+        view.insertSubview(coaching, aboveSubview: arView)
 
         arView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap(_:))))
 
@@ -154,12 +175,17 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         // Every frame: turn the tag labels to face the camera so they read from any side
         updateSubscription = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] _ in
             self?.faceLabels()
+            self?.whilePlacing()
             if let glow = self?.roomContent?.findEntity(named: RundownHighlight.name) { RundownHighlight.pulse(glow, time: CACurrentMediaTime()) }
         }
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        if arStarted { runSession() }
+    }
+
+    private func runSession() {
         let configuration = ARWorldTrackingConfiguration()
         configuration.planeDetection = [.horizontal]
         arView.session.run(configuration)
@@ -168,13 +194,14 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         endRundown()
-        arView.session.pause()
+        if arStarted { arView.session.pause() }
     }
 
     // MARK: - Placing
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
         guard rundownCard == nil else { return }    // the rundown has its own buttons
+        if dock.openPanel != nil { dock.show(nil); return }     // a tap outside the open panel closes it
         guard placedAnchor == nil else {            // after placing, touches are scale/rotate/move gestures...
             let point = gesture.location(in: arView)
             if pickMode != .none { pickFloorPoint(at: point) }                            // ...unless picking a start/objective
@@ -186,36 +213,76 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
 
         let point = gesture.location(in: arView)
-        guard let hit = arView.raycast(from: point, allowing: .estimatedPlane, alignment: .horizontal).first else {
-            hintLabel.text = "  No surface found there. Move the phone slowly over the floor or a table, then tap.  "
-            return
-        }
+        guard let spot = placeSpot(at: point) else { return }       // the hint above the bar already says why
 
         let root = makeRoot()
-        let anchor = AnchorEntity(raycastResult: hit)
+        let anchor = AnchorEntity(world: spot.transform)
         anchor.addChild(root)
         arView.scene.addAnchor(anchor)
         rootGestures = arView.installGestures([.translation, .rotation, .scale], for: root)
 
         placedAnchor = anchor
         simulatedLabel.isHidden = false
-        keyButton.isHidden = !hasLegend
-        legendBox.isHidden = !(hasLegend && legendOpen)
-        routeButton.isHidden = survey == nil
-        startButton.isHidden = survey == nil
-        objectiveButton.isHidden = survey == nil
-        layerStack.isHidden = false
-        tagButton.isHidden = false
-        drawButton.isHidden = survey == nil
-        equipmentButton.isHidden = false
-        lifeSizeButton.isHidden = false
-        factsButton.isHidden = false
-        measureButton.isHidden = false
+        dock.hasSurvey = survey != nil
+        dock.isPlaced = true
         lifeSize = false
         tableTransform = nil
         styleLifeSizeButton()
         applyLayers()
-        updateHint(placed: true)
+        say(spot.isFloating ? "No surface there, so it's floating. Drag to move it, or use Tools, Re-place near the floor or a table." : Self.moveHint, fades: true)
+    }
+
+    /// Where a tap puts the model. Best answer first:
+    ///   1. a surface ARKit has confirmed   2. one it's guessing at   3. a confirmed surface, continued past its edge
+    ///   4. nothing found: in the air, 1 m away, so a tap still works
+    /// nil only while the phone doesn't know where it is yet (just started, too dark, moving too fast).
+    private func placeSpot(at point: CGPoint) -> (transform: simd_float4x4, isFloating: Bool)? {
+        guard case .normal? = arView.session.currentFrame?.camera.trackingState else { return nil }
+        if let surface = surface(at: point) { return (surface, false) }
+        guard let ray = arView.ray(through: point) else { return nil }
+        var place = matrix_identity_float4x4                          // level, whatever way the phone is tilted
+        let p = ray.origin + simd_normalize(ray.direction)
+        place.columns.3 = SIMD4(p.x, min(p.y, ray.origin.y - 0.35), p.z, 1)      // below eye level, to look down on it
+        return (place, true)
+    }
+
+    private func surface(at point: CGPoint) -> simd_float4x4? {
+        let camera = arView.cameraTransform.translation
+        for target in [ARRaycastQuery.Target.existingPlaneGeometry, .estimatedPlane, .existingPlaneInfinite] {
+            for hit in arView.raycast(from: point, allowing: target, alignment: .horizontal) {
+                let p = hit.worldTransform.columns.3
+                // Not the ceiling, and not a floor stretched to the horizon
+                if p.y < camera.y, simd_distance(SIMD3(p.x, p.y, p.z), camera) < 6 { return hit.worldTransform }
+            }
+        }
+        return nil
+    }
+
+    /// Runs every frame, does something 4 times a second until the model is placed: the hint says what the phone sees now
+    private func whilePlacing() {
+        guard placedAnchor == nil, let state = arView.session.currentFrame?.camera.trackingState else { return }
+        if let starting {
+            starting.removeFromSuperview()
+            self.starting = nil
+            Self.log.info("first camera picture after \(Date().timeIntervalSince(self.openedAt), format: .fixed(precision: 2)) s")
+            Narrator.shared.prepare()                                 // after the camera, so they don't slow each other down
+        }
+        let now = CACurrentMediaTime()
+        guard now - lastPlaceCheck > 0.25 else { return }
+        lastPlaceCheck = now
+        var text = Self.placeHint
+        switch state {
+        case .normal:
+            if !surfaceSeen, surface(at: CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)) != nil {
+                surfaceSeen = true
+                Self.log.info("first surface after \(Date().timeIntervalSince(self.openedAt), format: .fixed(precision: 2)) s")
+            }
+            text = surfaceSeen ? "Surface found. Tap where you want the model." : "Point at the floor or a table and tap. No surface yet? Tap anyway."
+        case .limited(.insufficientFeatures): text = "Hard to see here. Try more light, or point at something with a pattern or edges."
+        case .limited(.excessiveMotion): text = "Move the phone a little slower."
+        default: break
+        }
+        if dock.hint != text { say(text) }
     }
 
     private func makeRoot() -> ModelEntity {
@@ -251,7 +318,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                 } else {
                     editedAnchors = nil; editedFollowsDrawing = false
                 }
-                routeButton.configuration?.title = "Show saved route"
+                dock.suggestButton.label = "Show saved route"
             } else {
                 editedAnchors = nil; editedFollowsDrawing = false
             }
@@ -259,7 +326,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             simulatedLabel.text = "  SIMULATED radiation readings (\(survey.readings.count))  "
         } else {
             simulatedLabel.text = "  No scan_path.csv in this scan: no simulated survey  "
-            hasLegend = false
+            dock.hasLegend = false
         }
 
         let root = ModelEntity()
@@ -275,43 +342,117 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     /// EXPERIMENT: step inside the same room (Walkthrough). Back returns here; nothing here is changed.
-    @objc private func walkTapped() {
+    private func walkTapped() {
         navigationController?.pushViewController(WalkthroughViewController(scan: scan, room: room), animated: true)
     }
 
-    @objc private func replaceTapped() {
+    private func replaceTapped() {
         endRundown()
-        factsButton.isHidden = true
+        leaveModes()
         if let anchor = placedAnchor {
             arView.scene.removeAnchor(anchor)
             placedAnchor = nil
         }
         simulatedLabel.isHidden = true
-        keyButton.isHidden = true
-        legendBox.isHidden = true
         routeAnimation?.stop()
         routeAnimation = nil
-        routeButton.isHidden = true
-        startButton.isHidden = true
-        objectiveButton.isHidden = true
-        pickMode = .none
+        dock.suggestButton.isEnabled = true                  // it's off while a route is drawing itself, and that was just stopped
+        dock.routeResult = nil
         chosenEntry = nil
         chosenObjective = nil
-        routeLabel.isHidden = true
-        layerStack.isHidden = true
-        tagButton.isHidden = true
-        drawButton.isHidden = true
-        equipmentButton.isHidden = true
-        lifeSizeButton.isHidden = true
-        measureButton.isHidden = true
-        measure?.setOn(false)
-        equipment?.deselect()
-        if drawMode { drawTapped() }
-        addTagMode = false
-        updateHint(placed: false)
+        dock.isPlaced = false
+        surfaceSeen = false
+        say(Self.placeHint)
     }
 
-    // MARK: - Labels
+    // MARK: - The bar and its panels (WorkspaceBar.swift draws them; here is what each button does)
+
+    private func setupDock() {
+        dock.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(dock)
+        let g = view.safeAreaLayoutGuide
+        let width = dock.widthAnchor.constraint(equalTo: g.widthAnchor, constant: -24)
+        width.priority = .init(999)                          // gives way to the 520 limit when the phone is sideways
+        NSLayoutConstraint.activate([
+            dock.centerXAnchor.constraint(equalTo: g.centerXAnchor),
+            width,
+            dock.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+            dock.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -8),
+            dock.topAnchor.constraint(greaterThanOrEqualTo: simulatedLabel.bottomAnchor, constant: 8),
+        ])
+
+        dock.onTap(dock.rundownButton) { [weak self] in self?.rundownTapped() }
+        // Route
+        dock.onTap(dock.suggestButton) { [weak self] in self?.suggestRouteTapped() }
+        dock.onTap(dock.drawButton) { [weak self] in self?.drawTapped() }
+        dock.onTap(dock.startButton) { [weak self] in self?.beginPick(.start) }
+        dock.onTap(dock.objectiveButton) { [weak self] in self?.beginPick(.objective) }
+        // Tools
+        dock.onTap(dock.tagButton) { [weak self] in self?.addTagTapped() }
+        dock.onTap(dock.equipmentButton) { [weak self] in self?.equipmentTapped() }
+        dock.onTap(dock.measureButton) { [weak self] in self?.measureTapped() }
+        dock.onTap(dock.lifeSizeButton) { [weak self] in self?.lifeSizeTapped() }
+        dock.onTap(dock.replaceButton) { [weak self] in self?.replaceTapped() }
+        for button in [dock.labelsButton, dock.earlyLabelsButton] { dock.onTap(button) { [weak self] in self?.labelsTapped() } }
+        for button in [dock.walkButton, dock.earlyWalkButton] { dock.onTap(button) { [weak self] in self?.walkTapped() } }
+        dock.onCancelMode = { [weak self] in self?.leaveModes() }
+
+        // Layers
+        dock.setLayers(layerNames.map { ($0, layerOn[$0] ?? true) }) { [weak self] name, on in
+            guard let self else { return }
+            self.layerOn[name] = on
+            self.applyLayers()
+            self.savePlanFile()
+        }
+    }
+
+    // MARK: - Modes (something is waiting for a tap or a drag on the model)
+
+    /// Turns off whichever mode is on. Every mode starts by calling this, so only one can be on at a time.
+    private func leaveModes() {
+        pickMode = .none
+        addTagMode = false
+        if drawMode { setDrawing(false) }
+        measure?.setOn(false)
+        if let equipment, equipment.selectedId != nil || equipment.isWaitingForTap { equipment.deselect() }
+        showMode()
+    }
+
+    /// Tells the person which mode is on: the green card with Cancel above the bar, and its button lit up in the panel
+    private func showMode() {
+        dock.startButton.isOn = pickMode == .start
+        dock.objectiveButton.isOn = pickMode == .objective
+        dock.drawButton.isOn = drawMode
+        dock.tagButton.isOn = addTagMode
+        dock.measureButton.isOn = measure?.isOn ?? false
+        dock.equipmentButton.isOn = equipment?.isWaitingForTap ?? false
+        if pickMode == .start { dock.mode = .init(symbol: "flag", title: "Setting the start", detail: "Tap the floor of the model where you enter.") }
+        else if pickMode == .objective { dock.mode = .init(symbol: "scope", title: "Setting the objective", detail: "Tap the floor of the model where the work is.") }
+        else if drawMode { dock.mode = .init(symbol: "hand.draw", title: "Drawing a route", detail: "Drag your finger across the model's floor: start where you enter, end at the objective.") }
+        else if addTagMode { dock.mode = .init(symbol: "mappin.and.ellipse", title: "Adding a tag", detail: "Tap an object (or the floor) to drop a pin.") }
+        else if measure?.isOn == true { dock.mode = .init(symbol: "ruler", title: "Measuring") }              // its own card says where to tap
+        else if equipment?.isWaitingForTap == true { dock.mode = .init(symbol: "shippingbox", title: "Placing equipment") }
+        else { dock.mode = nil }
+        applyLayers()                                        // the current route hides while you draw or pick, and comes back on Cancel
+    }
+
+    // MARK: - Hint
+
+    private static let placeHint = "Getting ready… move the phone a little."
+    private static let moveHint = "Pinch to scale, twist with two fingers to rotate, drag to move. Walk around it."
+
+    /// The line of help above the bar. `fades`: it goes away by itself after 10 seconds.
+    private func say(_ text: String?, fades: Bool = false) {
+        hintFade?.cancel()
+        hintFade = nil
+        dock.hint = text
+        guard fades else { return }
+        let hide = DispatchWorkItem { [weak self] in self?.dock.hint = nil }
+        hintFade = hide
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: hide)
+    }
+
+    // MARK: - SIMULATED label
 
     private func setupSimulatedLabel() {
         simulatedLabel.textColor = .white
@@ -330,52 +471,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     // MARK: - Legend
 
-    /// The key is a tab: a small "Key" button that opens and closes the legend (closed by default)
-    private func setupLegendBox() {
-        var config = UIButton.Configuration.filled()
-        config.title = "Key  ▸"
-        config.baseBackgroundColor = UIColor.black.withAlphaComponent(0.65)
-        config.baseForegroundColor = .white
-        config.cornerStyle = .capsule
-        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
-        keyButton.configuration = config
-        keyButton.isHidden = true
-        keyButton.addTarget(self, action: #selector(keyTapped), for: .touchUpInside)
-        keyButton.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(keyButton)
-
-        legendBox.backgroundColor = UIColor.black.withAlphaComponent(0.65)
-        legendBox.layer.cornerRadius = 10
-        legendBox.isHidden = true
-        legendBox.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(legendBox)
-
-        config.title = "▶ Rundown"
-        config.baseBackgroundColor = .systemOrange
-        config.baseForegroundColor = .black
-        factsButton.configuration = config
-        factsButton.isHidden = true
-        factsButton.addTarget(self, action: #selector(rundownTapped), for: .touchUpInside)
-        factsButton.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(factsButton)
-
-        NSLayoutConstraint.activate([
-            factsButton.leadingAnchor.constraint(equalTo: keyButton.trailingAnchor, constant: 8),
-            factsButton.centerYAnchor.constraint(equalTo: keyButton.centerYAnchor),
-            keyButton.topAnchor.constraint(equalTo: simulatedLabel.bottomAnchor, constant: 8),
-            keyButton.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
-            legendBox.topAnchor.constraint(equalTo: keyButton.bottomAnchor, constant: 6),
-            legendBox.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
-        ])
-    }
-
-    @objc private func keyTapped() {
-        legendOpen.toggle()
-        legendBox.isHidden = !legendOpen
-        keyButton.configuration?.title = legendOpen ? "Key  ▾" : "Key  ▸"
-    }
-
     private func fillLegend(_ legend: SurveyLayer.Legend) {
+        let legendBox = dock.legendBox
         legendBox.subviews.forEach { $0.removeFromSuperview() }
 
         func label(_ text: String, bold: Bool = false, color: UIColor = .white) -> UILabel {
@@ -383,7 +480,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             l.text = text
             l.textColor = color
             l.numberOfLines = 0
-            l.font = bold ? UIFont.systemFont(ofSize: 12, weight: .bold) : UIFont.systemFont(ofSize: 11)
+            l.font = bold ? .preferredFont(forTextStyle: .footnote).withWeight(.bold) : .preferredFont(forTextStyle: .caption1)
             return l
         }
         func row(color: UIColor, text: String, round: Bool = false, line: Bool = false) -> UIStackView {
@@ -420,7 +517,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         rows.append(row(color: SurveyLayer.trailColor, text: "path the phone walked", line: true))
         rows.append(row(color: SurveyLayer.startColor, text: "survey start", round: true))
         rows.append(row(color: SurveyLayer.endColor, text: "survey end", round: true))
-        rows.append(label("Suggested route (tap Suggest route)", bold: true))
+        rows.append(label("Suggested route (Route, then Suggest route)", bold: true))
         rows.append(row(color: RouteLayer.routeColor, text: "route in and out, least dose", line: true))
         rows.append(row(color: RouteLayer.pulseColor, text: "pulses where it crosses the hottest zone", round: true))
         rows.append(row(color: RouteLayer.routeColor, text: "objective: free floor nearest the hottest spot", round: true))
@@ -433,65 +530,12 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         stack.translatesAutoresizingMaskIntoConstraints = false
         legendBox.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: legendBox.topAnchor, constant: 8),
-            stack.bottomAnchor.constraint(equalTo: legendBox.bottomAnchor, constant: -8),
-            stack.leadingAnchor.constraint(equalTo: legendBox.leadingAnchor, constant: 10),
-            stack.trailingAnchor.constraint(equalTo: legendBox.trailingAnchor, constant: -10),
-            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 190),
+            stack.topAnchor.constraint(equalTo: legendBox.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: legendBox.bottomAnchor, constant: -4),
+            stack.leadingAnchor.constraint(equalTo: legendBox.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: legendBox.trailingAnchor),
         ])
-        hasLegend = true
-    }
-
-    // MARK: - Layer toggles
-
-    private func setupLayerToggles() {
-        layerStack.axis = .vertical
-        layerStack.spacing = 6
-        layerStack.alignment = .trailing
-        layerStack.isHidden = true
-        layerStack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(layerStack)
-        for name in layerNames {
-            let button = UIButton(type: .system)
-            button.addAction(UIAction { [weak self] _ in
-                guard let self else { return }
-                self.layerOn[name] = !(self.layerOn[name] ?? true)
-                self.applyLayers()
-                self.savePlanFile()
-            }, for: .touchUpInside)
-            layerStack.addArrangedSubview(button)
-        }
-        NSLayoutConstraint.activate([
-            layerStack.topAnchor.constraint(equalTo: simulatedLabel.bottomAnchor, constant: 8),
-            layerStack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
-        ])
-        var tagConfig = UIButton.Configuration.filled()
-        tagConfig.title = "＋ Tag"
-        tagConfig.baseBackgroundColor = TagLayer.pinColor
-        tagConfig.baseForegroundColor = .white
-        tagConfig.cornerStyle = .capsule
-        tagButton.configuration = tagConfig
-        tagButton.isHidden = true
-        tagButton.addTarget(self, action: #selector(addTagTapped), for: .touchUpInside)
-        tagButton.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(tagButton)
-        var drawConfig = UIButton.Configuration.filled()
-        drawConfig.title = "✎ Draw route"
-        drawConfig.baseBackgroundColor = RouteLayer.routeColor
-        drawConfig.baseForegroundColor = .white
-        drawConfig.cornerStyle = .capsule
-        drawButton.configuration = drawConfig
-        drawButton.isHidden = true
-        drawButton.addTarget(self, action: #selector(drawTapped), for: .touchUpInside)
-        drawButton.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(drawButton)
-        NSLayoutConstraint.activate([
-            tagButton.topAnchor.constraint(equalTo: layerStack.bottomAnchor, constant: 10),
-            tagButton.trailingAnchor.constraint(equalTo: layerStack.trailingAnchor),
-            drawButton.topAnchor.constraint(equalTo: tagButton.bottomAnchor, constant: 8),
-            drawButton.trailingAnchor.constraint(equalTo: layerStack.trailingAnchor),
-        ])
-        applyLayers()
+        dock.hasLegend = true
     }
 
     // MARK: - plan.json (which layers are on, so a reopened scan looks the way it was left)
@@ -526,22 +570,13 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         catch { print("⚠️ Could not save plan.json: \(error)") }
     }
 
-    private func isOn(_ layer: String) -> Bool { rundownLayers?[layer] ?? layerOn[layer] ?? true }
+    private func isOn(_ layer: String) -> Bool {
+        if layer == "Route", drawMode || pickMode != .none { return false }      // making a new route: the old one is out of the way
+        return rundownLayers?[layer] ?? layerOn[layer] ?? true
+    }
 
-    /// Shows/hides each layer to match the toggles and restyles the buttons (filled = on)
+    /// Shows/hides each layer to match the switches in the Layers panel
     private func applyLayers() {
-        for (name, view) in zip(layerNames, layerStack.arrangedSubviews) {
-            guard let button = view as? UIButton else { continue }
-            let on = layerOn[name] ?? true
-            var config = on ? UIButton.Configuration.filled() : UIButton.Configuration.tinted()
-            config.title = name
-            config.baseBackgroundColor = on ? UIColor.black.withAlphaComponent(0.7) : UIColor.black.withAlphaComponent(0.5)
-            config.baseForegroundColor = on ? .white : UIColor.white.withAlphaComponent(0.5)
-            config.cornerStyle = .capsule
-            config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10)
-            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .systemFont(ofSize: 12, weight: .semibold); return a }
-            button.configuration = config
-        }
         guard let content = roomContent else { return }
         let layerEntityNames = Set(Self.surveyLayerNames.values)
         for child in content.children {
@@ -559,7 +594,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     private func setupEquipment() {
         let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json"))
-        let editor = EquipmentEditor(scanFolder: scan.url, layout: layout, floorY: RoomModelBuilder.floorY(of: room), host: self)
+        let editor = EquipmentEditor(scanFolder: scan.url, layout: layout, floorY: RoomModelBuilder.floorY(of: room), host: self, cardStack: dock.cards)
         editor.isVisible = layerOn["Equipment"] ?? true
         // A new machine faces the viewer (snapped to 15 degrees)
         editor.viewerYaw = { [weak self] in
@@ -570,68 +605,35 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             let step = Float.pi / 12
             return (yaw / step).rounded() * step
         }
+        editor.onModeChange = { [weak self] in self?.showMode() }
         equipment = editor
 
         // Measure: tap two points, get the distance (same tool as Walkthrough). Placed equipment can be tapped too.
-        let tool = MeasureTool(scanFolder: scan.url, floorY: RoomModelBuilder.floorY(of: room), includeCeiling: false, host: self,
+        let tool = MeasureTool(scanFolder: scan.url, floorY: RoomModelBuilder.floorY(of: room), includeCeiling: false, host: self, cardStack: dock.cards,
                                extraBoxes: { [weak editor] in editor?.measureBoxes ?? [] })
-        tool.onToggle = { [weak self] on in
-            guard let self else { return }
-            self.measureButton.configuration?.title = on ? "Measuring… tap to stop" : "📏 Measure"
-            self.measureButton.configuration?.baseBackgroundColor = on ? .systemGreen : UIColor.systemTeal
-            if on {
-                self.equipment?.deselect()
-                if self.pickMode != .none { self.pickMode = .none }
-                if self.addTagMode { self.addTagTapped() }
-                if self.drawMode { self.drawTapped() }
-            }
-        }
+        tool.onToggle = { [weak self] _ in self?.showMode() }
         measure = tool
-
-        for (button, title, color, action) in [
-            (equipmentButton, "＋ Equipment", UIColor(red: 0.10, green: 0.42, blue: 0.78, alpha: 1), #selector(equipmentTapped)),
-            (lifeSizeButton, "Life size", UIColor.darkGray, #selector(lifeSizeTapped)),
-            (measureButton, "📏 Measure", UIColor.systemTeal, #selector(measureTapped)),
-        ] {
-            var config = UIButton.Configuration.filled()
-            config.title = title
-            config.baseBackgroundColor = color
-            config.baseForegroundColor = .white
-            config.cornerStyle = .capsule
-            button.configuration = config
-            button.isHidden = true
-            button.addTarget(self, action: action, for: .touchUpInside)
-            button.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(button)
-        }
-        NSLayoutConstraint.activate([
-            equipmentButton.topAnchor.constraint(equalTo: drawButton.bottomAnchor, constant: 8),
-            equipmentButton.trailingAnchor.constraint(equalTo: layerStack.trailingAnchor),
-            lifeSizeButton.topAnchor.constraint(equalTo: equipmentButton.bottomAnchor, constant: 8),
-            lifeSizeButton.trailingAnchor.constraint(equalTo: layerStack.trailingAnchor),
-            measureButton.topAnchor.constraint(equalTo: lifeSizeButton.bottomAnchor, constant: 8),
-            measureButton.trailingAnchor.constraint(equalTo: layerStack.trailingAnchor),
-        ])
     }
 
-    @objc private func measureTapped() { measure?.toggle() }
+    private func measureTapped() {
+        let start = measure?.isOn != true                    // choosing it again stops it
+        leaveModes()
+        if start { measure?.setOn(true) }
+    }
 
-    @objc private func equipmentTapped() {
-        measure?.setOn(false)
-        if pickMode != .none { pickMode = .none }
-        if addTagMode { addTagTapped() }
-        if drawMode { drawTapped() }
+    private func equipmentTapped() {
+        leaveModes()
         equipment?.openCatalog()
     }
 
     private func styleLifeSizeButton() {
-        lifeSizeButton.configuration?.title = lifeSize ? "Back to table size" : "Life size (1:1)"
-        lifeSizeButton.configuration?.baseBackgroundColor = lifeSize ? .systemOrange : .darkGray
+        dock.lifeSizeButton.label = lifeSize ? "Back to table size" : "Life size"
+        dock.lifeSizeButton.isOn = lifeSize
     }
 
     /// Same room, same equipment, scale 1:1 instead of 1:10. The selected machine (or the room's middle) lands on the
     /// spot where the model was placed. NOT lined up with the real room automatically (that needs alignment, stretch X2).
-    @objc private func lifeSizeTapped() {
+    private func lifeSizeTapped() {
         guard let anchor = placedAnchor, let root = anchor.children.first(where: { $0.name == "WorkspaceRoot" }) else { return }
         lifeSize.toggle()
         if lifeSize {
@@ -649,10 +651,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                 }
             }
             root.position -= SIMD3(focus.x, 0, focus.z)
-            hintLabel.text = "  LIFE SIZE 1:1. Real equipment size. Not lined up with the real room: for that, Re-place on the floor and drag. Walk around it.  "
+            say("LIFE SIZE 1:1. Real equipment size. Not lined up with the real room: for that, use Tools, Re-place on the floor and drag. Walk around it.")
         } else {
             if let t = tableTransform { root.transform = t }
-            updateHint(placed: true)
+            say(Self.moveHint, fades: true)
         }
         styleLifeSizeButton()
     }
@@ -676,7 +678,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             }
         }
         let todo = AutoLabel.unlabeled(all, existing: tags)
-        guard !todo.isEmpty else { updateLabelsItem(); return }
+        guard !todo.isEmpty else { showLabelsProgress(); return }
         labelTask = Task { [weak self, labeler] in
             let error = await AutoLabel.run(objects: todo, labeler: labeler) { new in
                 guard let self else { return }
@@ -687,14 +689,14 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             }
             self?.labelingEnded(error)
         }
-        updateLabelsItem()
+        showLabelsProgress()
     }
 
     private func labelingEnded(_ error: Error?) {
         labelTask = nil
         labelError = error
         if let error { print("⚠️ \(labeler.name) stopped: \(error)") }
-        updateLabelsItem()
+        showLabelsProgress()
     }
 
     private var unlabeledCount: Int {
@@ -702,13 +704,18 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         return room.objects.filter { !tagged.contains($0.identifier.uuidString) }.count
     }
 
-    private func updateLabelsItem() {
+    private func showLabelsProgress() {
         let count = tags.filter(\.isPending).count
-        if labelTask != nil { labelsItem.title = "Labeling \(room.objects.count - unlabeledCount)/\(room.objects.count)" }
-        else { labelsItem.title = count > 0 ? "Labels (\(count))" : unlabeledCount > 0 ? "Labels !" : "Labels ✓" }
+        if labelTask != nil {
+            let done = "\(room.objects.count - unlabeledCount)/\(room.objects.count)"
+            dock.showLabels("Labeling \(done)", badge: done, color: .systemBlue)
+        }
+        else if count > 0 { dock.showLabels("Labels (\(count))", badge: "\(count)", color: .systemOrange) }      // waiting for your answer
+        else if unlabeledCount > 0 { dock.showLabels("Labels !", badge: "!", color: .systemRed) }                // some objects have no label
+        else { dock.showLabels("Labels ✓", badge: nil, color: .clear) }
     }
 
-    @objc private func labelsTapped() {
+    private func labelsTapped() {
         let pending = tags.filter(\.isPending)
         if !pending.isEmpty { review(pending); return }         // works while more are still loading
         guard labelTask == nil else { return }
@@ -739,37 +746,28 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     // MARK: - Rundown (what it says: RoomFacts.swift; the card, voice and glow: RundownView.swift)
 
-    @objc private func rundownTapped() {
+    private func rundownTapped() {
         guard rundownCard == nil, !rundownLoading, placedAnchor != nil else { return }
         rundownLoading = true
-        factsButton.configuration?.title = "Working it out…"
+        dock.rundownButton.isBusy = true
         let folder = scan.url
         Task { [weak self] in
             // Checking every photo against the floor takes a moment, so it's done off the main thread
             let steps = await Task.detached(priority: .userInitiated) { try? Rundown.steps(RoomFacts.make(from: folder).inputs) }.value
             guard let self else { return }
             self.rundownLoading = false
-            self.factsButton.configuration?.title = "▶ Rundown"
+            self.dock.rundownButton.isBusy = false
             guard self.placedAnchor != nil, self.view.window != nil else { return }      // left or re-placed meanwhile
-            if let steps { self.startRundown(steps) } else { self.hintLabel.text = "  Couldn't read this scan's files.  " }
+            if let steps { self.startRundown(steps) } else { self.say("Couldn't read this scan's files.", fades: true) }
         }
     }
 
     private func startRundown(_ steps: [RundownStep]) {
-        // Leave whatever mode is on, then put every other control away
-        measure?.setOn(false)
-        equipment?.deselect()
-        if addTagMode { addTagTapped() }
-        if drawMode { drawTapped() }
-        if pickMode != .none {
-            pickMode = .none
-            startButton.configuration?.baseBackgroundColor = RouteLayer.routeColor
-            objectiveButton.configuration?.baseBackgroundColor = RouteLayer.routeColor
-        }
-        let controls = [layerStack, keyButton, legendBox, factsButton, routeButton, startButton, objectiveButton, routeLabel,
-                        tagButton, drawButton, equipmentButton, lifeSizeButton, measureButton, hintLabel]
-        putAway = controls.filter { !$0.isHidden }
-        putAway.forEach { $0.isHidden = true }
+        // Leave whatever mode is on and close any panel, then put the whole bottom of the screen away
+        leaveModes()
+        dock.show(nil)
+        routeResultBeforeRundown = dock.routeResult
+        dock.isHidden = true
 
         let keyframes = KeyframeLookup.load(scanFolder: scan.url)
         let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json"))
@@ -805,8 +803,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         roomContent?.findEntity(named: RundownHighlight.name)?.removeFromParent()
         rundownLayers = nil
         applyLayers()
-        putAway.forEach { $0.isHidden = false }
-        putAway = []
+        // The rundown draws the route too. Its result stays only if one was on screen before.
+        if let before = routeResultBeforeRundown { dock.routeResult = dock.routeResult ?? before } else { dock.routeResult = nil }
+        routeResultBeforeRundown = nil
+        dock.isHidden = false
     }
 
     /// Shows only what this point is about: the room and heat map stay, the route only for its own point, name pins never
@@ -861,13 +861,11 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     // MARK: - Tags
 
-    @objc private func addTagTapped() {
-        addTagMode.toggle()
-        pickMode = .none
-        tagButton.configuration?.baseBackgroundColor = addTagMode ? .systemGreen : TagLayer.pinColor
-        tagButton.configuration?.title = addTagMode ? "Tap the model…" : "＋ Tag"
-        hintLabel.text = addTagMode ? "  Tap an object (or the floor) to drop a pin.  "
-                                    : "  Pinch to scale, twist with two fingers to rotate, drag to move. Walk around it.  "
+    private func addTagTapped() {
+        let start = !addTagMode                              // choosing it again cancels
+        leaveModes()
+        addTagMode = start
+        showMode()
     }
 
     /// A ray from the camera through the screen point, in the room's own coordinates (meters, scan frame)
@@ -900,7 +898,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         let tag = TagStore.newTag(at: position, anchorObjectId: anchor)
         tags.append(tag)
         saveTags()
-        addTagTapped()                                        // leave add mode (one pin per tap on the button)
+        leaveModes()                                          // one pin per tap on the button
         edit(tag, isNew: true)
     }
 
@@ -976,7 +974,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private func saveTags() {
         do { try TagStore.save(tags, to: scan.url.appendingPathComponent("tags.json")) }
         catch { print("⚠️ Could not save tags.json: \(error)") }
-        updateLabelsItem()
+        showLabelsProgress()
         rebuildTagLayer()
     }
 
@@ -990,69 +988,11 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     // MARK: - Suggest route
 
-    private func setupRouteUI() {
-        var config = UIButton.Configuration.filled()
-        config.title = "Suggest route"
-        config.baseBackgroundColor = RouteLayer.routeColor
-        config.baseForegroundColor = .white
-        config.cornerStyle = .capsule
-        routeButton.configuration = config
-        routeButton.isHidden = true
-        routeButton.addTarget(self, action: #selector(suggestRouteTapped), for: .touchUpInside)
-        routeButton.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(routeButton)
-
-        for (button, title, action) in [(startButton, "Set start", #selector(setStartTapped)), (objectiveButton, "Set objective", #selector(setObjectiveTapped))] {
-            var c = UIButton.Configuration.tinted()
-            c.title = title
-            c.baseBackgroundColor = RouteLayer.routeColor
-            c.baseForegroundColor = .white
-            c.cornerStyle = .capsule
-            c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .systemFont(ofSize: 13, weight: .semibold); return a }
-            button.configuration = c
-            button.isHidden = true
-            button.addTarget(self, action: action, for: .touchUpInside)
-            button.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(button)
-        }
-        NSLayoutConstraint.activate([
-            startButton.trailingAnchor.constraint(equalTo: routeButton.leadingAnchor, constant: -8),
-            startButton.centerYAnchor.constraint(equalTo: routeButton.centerYAnchor),
-            objectiveButton.leadingAnchor.constraint(equalTo: routeButton.trailingAnchor, constant: 8),
-            objectiveButton.centerYAnchor.constraint(equalTo: routeButton.centerYAnchor),
-        ])
-
-        routeLabel.numberOfLines = 0
-        routeLabel.textAlignment = .center
-        routeLabel.textColor = .white
-        routeLabel.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
-        routeLabel.backgroundColor = UIColor.black.withAlphaComponent(0.7)
-        routeLabel.layer.cornerRadius = 10
-        routeLabel.clipsToBounds = true
-        routeLabel.isHidden = true
-        routeLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(routeLabel)
-
-        NSLayoutConstraint.activate([
-            routeButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            routeButton.bottomAnchor.constraint(equalTo: hintLabel.topAnchor, constant: -10),
-            routeLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
-            routeLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
-            routeLabel.bottomAnchor.constraint(equalTo: routeButton.topAnchor, constant: -8),
-        ])
-    }
-
-    @objc private func setStartTapped() { beginPick(.start) }
-    @objc private func setObjectiveTapped() { beginPick(.objective) }
-
     private func beginPick(_ mode: PickMode) {
-        editedAnchors = nil                                 // a new start or objective = a fresh automatic route
-        editedFollowsDrawing = false
-        pickMode = (pickMode == mode) ? .none : mode        // tapping the button again cancels
-        startButton.configuration?.baseBackgroundColor = pickMode == .start ? .systemOrange : RouteLayer.routeColor
-        objectiveButton.configuration?.baseBackgroundColor = pickMode == .objective ? .systemOrange : RouteLayer.routeColor
-        hintLabel.text = pickMode == .none ? "  Pinch to scale, twist with two fingers to rotate, drag to move. Walk around it.  "
-            : "  Tap the floor of the model to set the \(pickMode == .start ? "start" : "objective").  "
+        let start = pickMode != mode                        // choosing it again cancels
+        leaveModes()
+        if start { pickMode = mode }
+        showMode()
     }
 
     /// Turns a screen tap into a spot on the model's floor: a ray from the camera through the tap, cut with
@@ -1066,22 +1006,20 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         let local = roomContent.convert(position: ray.origin + ray.direction * t, from: nil)
         let spot = SIMD2(local.x, local.z)
         if pickMode == .start { chosenEntry = spot } else { chosenObjective = spot }
-        pickMode = .none
-        startButton.configuration?.baseBackgroundColor = RouteLayer.routeColor
-        objectiveButton.configuration?.baseBackgroundColor = RouteLayer.routeColor
-        hintLabel.text = "  Pinch to scale, twist with two fingers to rotate, drag to move. Walk around it.  "
+        editedAnchors = nil                                 // a new start or objective = a fresh automatic route
+        editedFollowsDrawing = false
+        leaveModes()
         suggestRouteTapped()                                 // re-plan and redraw with the new point
     }
 
     /// Plans (the router, Router.swift) and draws the route. Tapping again replays it.
-    @objc private func suggestRouteTapped() {
+    private func suggestRouteTapped() {
         guard let survey else { return }
-        routeLabel.isHidden = true
+        dock.routeResult = nil
         guard let (plan, grid) = RouteLayer.plan(scan: scan, survey: survey, entry: chosenEntry, objective: chosenObjective, tags: tags,
                                                  anchors: editedAnchors, objectiveAnchor: editedObjectiveAnchor, followStraight: editedFollowsDrawing) else {
             clearRouteDrawing()
-            routeLabel.text = "  No route found (the hottest spot can't be reached from the survey start).  "
-            routeLabel.isHidden = rundownCard != nil
+            dock.routeResult = "No route found (the hottest spot can't be reached from the survey start)."
             return
         }
         showRoute(plan, grid, animate: true)
@@ -1092,6 +1030,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         routeAnimation?.root.removeFromParent()
         roomContent?.findEntity(named: "RouteHandles")?.removeFromParent()
         routeAnimation = nil
+        dock.suggestButton.isEnabled = true
     }
 
     /// Draws a route (animated, or all at once while dragging), saves route.json, and fills in the dose label.
@@ -1111,10 +1050,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         let text = RouteLayer.summary(plan, settings: grid.settings)
         let finished = { [weak self] in
             guard let self, self.currentPlan != nil else { return }
-            self.routeLabel.text = "  " + text.replacingOccurrences(of: "\n", with: "\n  ") + "  "
-            self.routeLabel.isHidden = self.rundownCard != nil
-            self.routeButton.configuration?.title = "Replay route"
-            self.routeButton.isEnabled = true
+            self.dock.routeResult = text
+            self.dock.suggestButton.label = "Replay route"
+            self.dock.suggestButton.isEnabled = true
             let handles = RouteLayer.makeHandles(plan: plan, floorY: floorY)
             handles.isEnabled = self.isOn("Route") && self.rundownCard == nil
             roomContent.addChild(handles)
@@ -1124,7 +1062,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         animation.root.isEnabled = isOn("Route")
         routeAnimation = animation
         if animate {
-            routeButton.isEnabled = false          // not while it is drawing
+            dock.suggestButton.isEnabled = false          // not while it is drawing
             animation.play()
         } else {
             animation.showAll()
@@ -1134,17 +1072,18 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     // MARK: - Drawing a route with a finger
 
-    @objc private func drawTapped() {
-        drawMode.toggle()
-        addTagMode = false
-        pickMode = .none
-        rootGestures.forEach { $0.isEnabled = !drawMode }                  // no sliding or turning the model while drawing
-        drawButton.configuration?.baseBackgroundColor = drawMode ? .systemGreen : RouteLayer.routeColor
-        drawButton.configuration?.title = drawMode ? "Drawing…  tap to cancel" : "✎ Draw route"
+    private func drawTapped() {
+        let start = !drawMode                                // choosing it again cancels
+        leaveModes()
+        if start { setDrawing(true) }
+        showMode()
+    }
+
+    private func setDrawing(_ on: Bool) {
+        drawMode = on
+        rootGestures.forEach { $0.isEnabled = !on }                        // no sliding or turning the model while drawing
         roomContent?.findEntity(named: "DrawPreview")?.removeFromParent()
         drawStroke = []
-        hintLabel.text = drawMode ? "  Drag your finger across the model's floor: start where you enter, end at the objective.  "
-                                  : "  Pinch to scale, twist with two fingers to rotate, drag to move. Walk around it.  "
     }
 
     @objc private func handleDrawPan(_ g: UIPanGestureRecognizer) {
@@ -1182,13 +1121,13 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         drawStroke = []
         roomContent?.findEntity(named: "DrawPreview")?.removeFromParent()
         guard let survey, stroke.count >= 2,
-              let (_, grid) = RouteLayer.plan(scan: scan, survey: survey, tags: tags) else { drawTapped(); return }
+              let (_, grid) = RouteLayer.plan(scan: scan, survey: survey, tags: tags) else { leaveModes(); return }
         let key = grid.cleanSketch(stroke)
-        guard key.count >= 2 else { drawTapped(); return }
+        guard key.count >= 2 else { leaveModes(); return }
         editedAnchors = key + key.dropLast().reversed()      // walk the drawn path, then retrace it back (never a new path that crosses it)
         editedFollowsDrawing = true
         editedObjectiveAnchor = key.count - 1
-        drawTapped()                                         // leave draw mode (turns the model's gestures back on)
+        leaveModes()                                         // leave draw mode (turns the model's gestures back on)
         suggestRouteTapped()
     }
 
@@ -1262,30 +1201,6 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
     }
 
-    // MARK: - Hint label
-
-    private func setupHint() {
-        hintLabel.numberOfLines = 0
-        hintLabel.textAlignment = .center
-        hintLabel.textColor = .white
-        hintLabel.backgroundColor = UIColor.black.withAlphaComponent(0.6)
-        hintLabel.font = .preferredFont(forTextStyle: .callout)
-        hintLabel.layer.cornerRadius = 10
-        hintLabel.clipsToBounds = true
-        hintLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(hintLabel)
-        NSLayoutConstraint.activate([
-            hintLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-            hintLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
-            hintLabel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
-        ])
-    }
-
-    private func updateHint(placed: Bool) {
-        hintLabel.text = placed
-            ? "  Pinch to scale, twist with two fingers to rotate, drag to move. Walk around it.  "
-            : "  Move the phone slowly to find a floor or table, then tap to place the model.  "
-    }
 }
 
 private extension UIFont {

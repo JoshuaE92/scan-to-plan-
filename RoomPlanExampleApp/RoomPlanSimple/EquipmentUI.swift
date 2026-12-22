@@ -200,7 +200,10 @@ final class EquipmentEditor {
 
     private(set) var items: [EquipmentPlacement]
     private(set) var selectedId: String?
-    private(set) var mode = Mode.idle
+    private(set) var mode = Mode.idle { didSet { onModeChange?() } }
+    /// Called when it starts or stops waiting for a tap on the floor (Workspace shows that with a Cancel button)
+    var onModeChange: (() -> Void)?
+    var isWaitingForTap: Bool { if case .idle = mode { return false } else { return true } }
     var isVisible = true { didSet { rebuild() } }
     /// Called after anything changes (Walkthrough rebuilds its collision; Workspace saves the layer state)
     var onChange: (() -> Void)?
@@ -218,13 +221,14 @@ final class EquipmentEditor {
     private let cardBox = UIView()
     private let bar = UIStackView()
 
-    init(scanFolder: URL, layout: RoomLayout?, floorY: Float, host: UIViewController) {
+    /// `cardStack`: where the card goes (Workspace's bottom stack). nil = pinned to the bottom of the screen (Walkthrough).
+    init(scanFolder: URL, layout: RoomLayout?, floorY: Float, host: UIViewController, cardStack: UIStackView? = nil) {
         self.scanFolder = scanFolder
         self.layout = layout
         self.floorY = floorY
         self.host = host
         self.items = EquipmentStore.load(scanFolder: scanFolder)
-        setupUI(in: host.view)
+        setupUI(in: host.view, cardStack: cardStack)
     }
 
     /// Put (or move) the equipment layer under this room content. Call again when the view rebuilds its room.
@@ -379,10 +383,10 @@ final class EquipmentEditor {
         card.text = text
         bar.isHidden = !buttons
         cardBox.isHidden = false
-        host?.view.bringSubviewToFront(cardBox)
+        if let view = host?.view, cardBox.superview === view { view.bringSubviewToFront(cardBox) }
     }
 
-    private func setupUI(in view: UIView) {
+    private func setupUI(in view: UIView, cardStack: UIStackView?) {
         cardBox.backgroundColor = UIColor.black.withAlphaComponent(0.78)
         cardBox.layer.cornerRadius = 12
         cardBox.isHidden = true
@@ -425,13 +429,17 @@ final class EquipmentEditor {
         inner.axis = .vertical
         inner.spacing = 8
         inner.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(cardBox)
         cardBox.addSubview(inner)
-        let g = view.safeAreaLayoutGuide
+        if let cardStack { cardStack.addArrangedSubview(cardBox) } else {
+            view.addSubview(cardBox)
+            let g = view.safeAreaLayoutGuide
+            NSLayoutConstraint.activate([
+                cardBox.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 10),
+                cardBox.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -10),
+                cardBox.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -10),
+            ])
+        }
         NSLayoutConstraint.activate([
-            cardBox.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 10),
-            cardBox.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -10),
-            cardBox.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -10),
             inner.topAnchor.constraint(equalTo: cardBox.topAnchor, constant: 10),
             inner.leadingAnchor.constraint(equalTo: cardBox.leadingAnchor, constant: 10),
             inner.trailingAnchor.constraint(equalTo: cardBox.trailingAnchor, constant: -10),

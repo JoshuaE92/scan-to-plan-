@@ -43,11 +43,6 @@ class HomeViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         updateRecentScans()
-
-        #if DEBUG
-        // Print storage debug info to help diagnose iCloud issues
-        RoomStorageManager.shared.debugStorageInfo()
-        #endif
     }
 
     // MARK: - Setup

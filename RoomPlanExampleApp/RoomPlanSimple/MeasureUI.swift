@@ -25,12 +25,13 @@ final class MeasureTool {
     private let clearButton = UIButton(type: .system)
 
     /// `includeCeiling`: true in Walkthrough (you are inside), false in Workspace (you look from outside, a ceiling would block everything)
-    init(scanFolder: URL, floorY: Float, includeCeiling: Bool, host: UIViewController, extraBoxes: @escaping () -> [MeasureBox] = { [] }) {
+    /// `cardStack`: where the distance card goes (Workspace's bottom stack). nil = pinned to the bottom of the screen (Walkthrough).
+    init(scanFolder: URL, floorY: Float, includeCeiling: Bool, host: UIViewController, cardStack: UIStackView? = nil, extraBoxes: @escaping () -> [MeasureBox] = { [] }) {
         self.surfaces = try? MeasureSurfaces.load(from: scanFolder.appendingPathComponent("room.json"), floorY: floorY)
         self.includeCeiling = includeCeiling
         self.extraBoxes = extraBoxes
         self.host = host
-        setupUI(in: host.view)
+        setupUI(in: host.view, cardStack: cardStack)
     }
 
     func attach(to content: Entity) {
@@ -101,10 +102,10 @@ final class MeasureTool {
         card.text = text
         clearButton.isHidden = !canClear
         cardBox.isHidden = false
-        host?.view.bringSubviewToFront(cardBox)
+        if let view = host?.view, cardBox.superview === view { view.bringSubviewToFront(cardBox) }
     }
 
-    private func setupUI(in view: UIView) {
+    private func setupUI(in view: UIView, cardStack: UIStackView?) {
         cardBox.backgroundColor = UIColor.black.withAlphaComponent(0.78)
         cardBox.layer.cornerRadius = 12
         cardBox.isHidden = true
@@ -130,13 +131,17 @@ final class MeasureTool {
         row.alignment = .center
         clearButton.setContentHuggingPriority(.required, for: .horizontal)
         row.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(cardBox)
         cardBox.addSubview(row)
-        let g = view.safeAreaLayoutGuide
+        if let cardStack { cardStack.addArrangedSubview(cardBox) } else {
+            view.addSubview(cardBox)
+            let g = view.safeAreaLayoutGuide
+            NSLayoutConstraint.activate([
+                cardBox.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 10),
+                cardBox.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -10),
+                cardBox.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -10),
+            ])
+        }
         NSLayoutConstraint.activate([
-            cardBox.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 10),
-            cardBox.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -10),
-            cardBox.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -10),
             row.topAnchor.constraint(equalTo: cardBox.topAnchor, constant: 10),
             row.leadingAnchor.constraint(equalTo: cardBox.leadingAnchor, constant: 12),
             row.trailingAnchor.constraint(equalTo: cardBox.trailingAnchor, constant: -10),
