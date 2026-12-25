@@ -30,5 +30,15 @@ Counts per second. Luck alone (a detector's count jumps around by itself) is abo
 
 **Don't quote 47% alone.** It's the easy version.
 
+## What we missed
+The **What we missed** button on the same screen marks the floor no reading was within 0.5 m of (the same rule as above) and plans where to send the robot back. PRD S5.
+
+- **Real:** the gaps. They come from where the robot drove. In LUNL it checked 80% of the open floor.
+- **Simulated:** the trip back. It shows which floor *would* get checked (80% → 96%, 5 stops), never what the reading would be. We have no robot to send.
+- **Assumed:** the robot needs 25 cm around its middle. Gaps smaller than 0.25 m² don't get a stop, they just stay marked.
+- **Order:** gaps beside hot floor first, then the biggest. In LUNL no gap that gets a stop is beside hot floor, so it's by size.
+
+Say: "This floor was never checked, so we don't know." Don't say "it's safe" or "it's hot".
+
 ## Checks
-`tools/run_robot_selftest.sh`: numbers match the original file, the drive never crosses a wall or the object, the map is hottest where the robot read the most, the replay is right.
+`tools/run_robot_selftest.sh`: numbers match the original file, the drive never crosses a wall or the object, the map is hottest where the robot read the most, the replay is right, the gaps match the readings, and the trip back never goes through a wall.

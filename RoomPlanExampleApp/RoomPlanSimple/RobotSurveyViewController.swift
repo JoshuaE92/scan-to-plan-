@@ -3,6 +3,8 @@ Scan-to-Plan addition.
 
 Shows a real robot's survey (RobotSurvey.swift): the room in 3D, and a replay of the drive.
 Press play and the robot drives its real path while the heat map fills in behind it.
+"What we missed" marks the floor no reading was close to, and where to send the robot back (RobotGaps.swift).
+There, play shows a SIMULATED trip: it shows which floor would get checked, and never makes up a reading.
 
 A screen of its own. It never touches My rooms, their files, or a live room.
 The heat map tiles and the path are drawn by the same code the Workspace uses (HeatMapLayer, SurveyLayer).
@@ -35,6 +37,22 @@ final class RobotSurveyViewController: UIViewController {
     private var drawnCount = 0                           // how many readings the heat map on screen was made from
     private var isBuilding = false
 
+    // What we missed
+    private lazy var gaps = RobotGaps(survey: survey, readings: survey.readings)
+    private var showsGaps = false
+    private var driven: Float = 0                        // meters of the trip back
+    private static let tripSpeed: Float = 1.2            // meters a second on screen
+    private var gapFloor: Entity?
+    private var tripLine: Entity?
+    private var drawnChecked: [Bool]?
+    private var pins: [UIButton] = []
+    private static let missedColor = UIColor(red: 0.66, green: 0.33, blue: 0.97, alpha: 1)
+
+    private let modeControl = UISegmentedControl(items: ["The drive", "What we missed"])
+    private let badge = UILabel()
+    private let badgeBox = UIView()
+    private let noteLabel = UILabel()
+    private var legendView: UIView?
     private let playButton = UIButton(type: .system)
     private let slider = UISlider()
     private let clockLabel = UILabel()
@@ -226,11 +244,13 @@ final class RobotSurveyViewController: UIViewController {
         content.addChild(robot)
     }
 
-    private static func tiles(_ g: HeatMapGrid) -> MeshResource? {
+    private static func tiles(_ g: HeatMapGrid, only cells: [Bool]? = nil) -> MeshResource? {
+        let cells = cells ?? g.inside
+        guard cells.contains(true) else { return nil }
         var points: [SIMD3<Float>] = [], triangles: [UInt32] = []
         let r = g.resolution
         for row in 0..<g.height {
-            for col in 0..<g.width where g.inside[row * g.width + col] {
+            for col in 0..<g.width where cells[row * g.width + col] {
                 let x = g.originX + Float(col) * r, z = g.originZ + Float(row) * r, n = UInt32(points.count)
                 points += [SIMD3(x, 0, z), SIMD3(x + r, 0, z), SIMD3(x + r, 0, z + r), SIMD3(x, 0, z + r)]
                 triangles += [n, n + 2, n + 1, n, n + 3, n + 2]
@@ -245,19 +265,135 @@ final class RobotSurveyViewController: UIViewController {
     // MARK: - Replay
 
     private func tick(_ seconds: Double) {
-        if isPlaying {
+        if isPlaying, showsGaps, let gaps {
+            show(driven: min(driven + Float(min(seconds, 0.1)) * Self.tripSpeed, gaps.tripLength))
+            if driven >= gaps.tripLength { setPlaying(false) }
+        } else if isPlaying {
             show(time: min(time + min(seconds, 0.1) * Self.speed, survey.duration))
             if time >= survey.duration { setPlaying(false) }
         }
         refreshHeat()
+        if showsGaps { movePins() }
     }
 
     private func setPlaying(_ on: Bool) {
-        if on, time >= survey.duration - 0.5 { show(time: 0) }                    // at the end, play starts over
+        if on, showsGaps, let gaps, driven >= gaps.tripLength - 0.01 { show(driven: 0) }
+        if on, !showsGaps, time >= survey.duration - 0.5 { show(time: 0) }                    // at the end, play starts over
         isPlaying = on
         playButton.configuration?.image = UIImage(systemName: on ? "pause.fill" : "play.fill")
-        playButton.accessibilityLabel = on ? "Pause" : "Play the robot's drive"
-        if on { hintLabel.text = nil }
+        playButton.accessibilityLabel = on ? "Pause" : showsGaps ? "Play the simulated trip back" : "Play the robot's drive"
+        if on { hintLabel.text = showsGaps ? "Simulated: where the robot would go, and what it would check on the way." : nil }
+    }
+
+    // MARK: - What we missed
+
+    private func setGapsShown(_ on: Bool) {
+        setPlaying(false)
+        showsGaps = on
+        legendView?.isHidden = on
+        trail?.isEnabled = !on
+        gapFloor?.removeFromParent(); gapFloor = nil
+        tripLine?.removeFromParent(); tripLine = nil
+        pins.forEach { $0.removeFromSuperview() }
+        pins = []
+        drawnChecked = nil
+        badge.text = on ? "Real gaps · the trip back is SIMULATED" : "Real robot readings · counts per second, not dose"
+        badgeBox.backgroundColor = on ? UIColor(red: 0.42, green: 0.20, blue: 0.62, alpha: 0.95) : UIColor(red: 0.10, green: 0.42, blue: 0.30, alpha: 0.95)
+        noteLabel.text = on ? "Purple = no reading within \(String(format: "%.1f", RobotSurvey.reach)) m. Unknown, not safe. White = the robot would check it on the way; there's still no reading."
+                            : Self.driveNote
+        slider.accessibilityLabel = on ? "How far along the trip back" : "Moment of the drive"
+        slider.maximumValue = on ? max(gaps?.tripLength ?? 0, 0.1) : Float(survey.duration)
+        show(time: survey.duration)                          // the finished heat map, both ways
+        playButton.accessibilityLabel = on ? "Play the simulated trip back" : "Play the robot's drive"
+        guard on, let gaps else { hintLabel.text = nil; return }
+        if let line = Self.line(along: gaps.trip) {
+            content.addChild(line)
+            tripLine = line
+        }
+        for (i, stop) in gaps.stops.enumerated() {
+            let pin = UIButton(type: .custom)
+            pin.setTitle("\(i + 1)", for: .normal)
+            pin.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
+            pin.backgroundColor = UIColor(red: 0.36, green: 0.13, blue: 0.60, alpha: 1)
+            pin.layer.cornerRadius = 16
+            pin.layer.borderWidth = 2
+            pin.layer.borderColor = UIColor.white.cgColor
+            pin.bounds = CGRect(x: 0, y: 0, width: 32, height: 32)
+            pin.isHidden = true
+            pin.accessibilityLabel = "Stop \(i + 1)"
+            pin.addAction(UIAction { [weak self] _ in self?.hintLabel.text = self?.why(i, stop) }, for: .touchUpInside)
+            view.insertSubview(pin, aboveSubview: arView)
+            pins.append(pin)
+        }
+        show(driven: 0)
+        hintLabel.text = gaps.stops.isEmpty ? "No gap here is big enough to send the robot back for."
+            : "Go back to \(gaps.stops.count) place\(gaps.stops.count == 1 ? "" : "s"), in this order. Tap a number to see why, or press play."
+    }
+
+    private func why(_ i: Int, _ stop: RobotGaps.Stop) -> String {
+        let hot = SurveyLayer.band(forFractionOfPeak: stop.nearby / survey.peak) >= RobotGaps.hotBand
+        return "Stop \(i + 1): \(String(format: "%.1f", stop.area)) m² here was never checked. "
+            + (hot ? "It's right beside hot floor, so it comes first." : "The floor around it read low (up to \(String(format: "%.1f", stop.nearby)) counts/s), but nobody measured here.")
+    }
+
+    /// Puts the robot this many meters into the trip back
+    private func show(driven meters: Float) {
+        guard let gaps else { return }
+        driven = meters
+        let p = gaps.place(after: meters)
+        robot.position = SIMD3(p.position.x, 0, p.position.y)
+        if let h = p.heading { robot.orientation = simd_quatf(angle: -atan2(h.y, h.x), axis: [0, 1, 0]) }
+        if !slider.isTracking { slider.value = meters }
+        let checked = gaps.wouldCheck(after: meters)
+        guard checked != drawnChecked else { return }
+        drawnChecked = checked
+        let before = Int((gaps.checkedShare * 100).rounded())
+        let now = Int(((gaps.checkedShare + gaps.area(checked) / max(gaps.area(gaps.floor), 0.0001)) * 100).rounded())
+        clockLabel.text = now == before ? "\(before)% of the floor was checked" : "\(before)% checked → would be \(now)%"
+        gapFloor?.removeFromParent()
+        let layer = Entity()
+        for (cells, color, opacity) in [(gaps.missed.indices.map { gaps.missed[$0] && !checked[$0] }, Self.missedColor, Float(0.8)), (checked, UIColor.white, 0.75)] {
+            guard let mesh = Self.tiles(gaps.grid, only: cells) else { continue }
+            var m = UnlitMaterial(color: color)
+            m.blending = .transparent(opacity: .init(floatLiteral: opacity))
+            let tiles = ModelEntity(mesh: mesh, materials: [m])
+            tiles.position.y = 0.02
+            RoomModelBuilder.setDrawOrder(tiles, 12)         // over the heat map's tiles, under the walls
+            layer.addChild(tiles)
+        }
+        content.addChild(layer)
+        gapFloor = layer
+    }
+
+    /// The numbers are flat buttons kept over their spots, so they read the right way up from any side
+    private func movePins() {
+        guard let gaps else { return }
+        for (pin, stop) in zip(pins, gaps.stops) {
+            let world = content.convert(position: SIMD3(stop.position.x, 0.25, stop.position.y), to: nil)
+            let camera = arView.cameraTransform, ahead = simd_dot(world - camera.translation, camera.rotation.act([0, 0, -1])) > 0
+            guard anchor != nil, ahead, let p = arView.project(world) else { pin.isHidden = true; continue }
+            pin.center = arView.convert(p, to: view)
+            pin.isHidden = false
+        }
+    }
+
+    private static func line(along path: [SIMD2<Float>]) -> Entity? {
+        let line = Entity()
+        for (a, b) in zip(path, path.dropFirst()) {
+            let d = b - a, length = simd_length(d)
+            guard length > 0.001 else { continue }
+            // Dashes: a plan, not a drive that happened
+            var at: Float = 0
+            while at < length {
+                let dash = min(0.14, length - at), p = a + d / length * (at + dash / 2)
+                let e = ModelEntity(mesh: .generateBox(size: [dash, 0.02, 0.04]), materials: [UnlitMaterial(color: .white)])
+                e.position = SIMD3(p.x, 0.05, p.y)
+                e.orientation = simd_quatf(angle: -atan2(d.y, d.x), axis: [0, 1, 0])
+                line.addChild(e)
+                at += 0.24
+            }
+        }
+        return line.children.isEmpty ? nil : line
     }
 
     /// Puts everything at this moment of the drive
@@ -294,6 +430,7 @@ final class RobotSurveyViewController: UIViewController {
             if let line = SurveyLayer.makeTrail(Array(survey.readings.prefix(count))) {
                 if let end = Array(line.children).last { end.removeFromParent() }     // the ball at the end: the robot is there
                 self.content.addChild(line)
+                line.isEnabled = !self.showsGaps
                 self.trail = line
             }
         }
@@ -311,10 +448,21 @@ final class RobotSurveyViewController: UIViewController {
         return l
     }
 
+    private static let driveNote = "Counts per second. Green doesn't mean safe. Bare floor = the robot didn't get close enough to say."
+
     private func setupPanel() {
-        let badge = label("Real robot readings · counts per second, not dose", .footnote)
+        badge.text = "Real robot readings · counts per second, not dose"
+        badge.textColor = .white
+        badge.font = .preferredFont(forTextStyle: .footnote)
+        badge.numberOfLines = 0
+        modeControl.selectedSegmentIndex = 0
+        modeControl.overrideUserInterfaceStyle = .dark
+        modeControl.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            guard self.anchor != nil else { self.modeControl.selectedSegmentIndex = 0; return }      // no room placed yet
+            self.setGapsShown(self.modeControl.selectedSegmentIndex == 1)
+        }, for: .valueChanged)
         badge.textAlignment = .center
-        let badgeBox = UIView()
         badgeBox.backgroundColor = UIColor(red: 0.10, green: 0.42, blue: 0.30, alpha: 0.95)
         badgeBox.layer.cornerRadius = 8
 
@@ -332,7 +480,7 @@ final class RobotSurveyViewController: UIViewController {
         slider.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             self.setPlaying(false)
-            self.show(time: Double(self.slider.value))
+            if self.showsGaps { self.show(driven: self.slider.value) } else { self.show(time: Double(self.slider.value)) }
         }, for: .valueChanged)
 
         clockLabel.textColor = .white
@@ -364,10 +512,14 @@ final class RobotSurveyViewController: UIViewController {
         })
         legend.distribution = .fillEqually
         legend.spacing = 4
-        let note = label("Counts per second. Green doesn't mean safe. Bare floor = the robot didn't get close enough to say.", .caption2, UIColor.white.withAlphaComponent(0.75))
+        legendView = legend
+        noteLabel.text = Self.driveNote
+        noteLabel.textColor = UIColor.white.withAlphaComponent(0.75)
+        noteLabel.font = .preferredFont(forTextStyle: .caption2)
+        noteLabel.numberOfLines = 0
         let credit = label("Data: University of Manchester, CC BY 4.0", .caption2, UIColor.white.withAlphaComponent(0.75))
 
-        let stack = UIStackView(arrangedSubviews: [hintLabel, clockLabel, controls, legend, note, credit])
+        let stack = UIStackView(arrangedSubviews: [modeControl, hintLabel, clockLabel, controls, legend, noteLabel, credit])
         stack.axis = .vertical
         stack.spacing = 8
         let panel = UIView()
@@ -404,6 +556,8 @@ final class RobotSurveyViewController: UIViewController {
         Real: the readings, the path, and where the walls and the big object are.
 
         Assumed: every height, because the robot's map is flat. Walls are drawn \(String(format: "%.1f", Self.wallsDrawn)) m tall so you can look in, the object \(String(format: "%.1f", i.objectHeight)) m. The robot is a simple marker, not its real shape. Small things on the map are left out.
+
+        What we missed: the gaps are real, worked out from where the robot drove. The trip back is simulated. It shows which floor the robot would check, never what it would read. The \(String(format: "%.1f", RobotSurvey.reach)) m limit comes from testing this heat map on hidden readings. How much space the robot needs is assumed.
 
         No dose: that needs the calibration of the robot's detector, which we don't have.
 
