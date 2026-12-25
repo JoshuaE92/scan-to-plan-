@@ -3,8 +3,8 @@ Scan-to-Plan addition.
 
 Shows a real robot's survey (RobotSurvey.swift): the room in 3D, and a replay of the drive.
 Press play and the robot drives its real path while the heat map fills in behind it.
-"What we missed" marks the floor no reading was close to, and where to send the robot back (RobotGaps.swift).
-There, play shows a SIMULATED trip: it shows which floor would get checked, and never makes up a reading.
+"Next drone" shows what that scan still doesn't tell us and plays the flight that would fix the most on one battery
+(NextFlight.swift). That flight is SIMULATED: it shows what would get measured, and never makes up a reading.
 
 A screen of its own. It never touches My rooms, their files, or a live room.
 The heat map tiles and the path are drawn by the same code the Workspace uses (HeatMapLayer, SurveyLayer).
@@ -37,18 +37,31 @@ final class RobotSurveyViewController: UIViewController {
     private var drawnCount = 0                           // how many readings the heat map on screen was made from
     private var isBuilding = false
 
-    // What we missed
-    private lazy var gaps = RobotGaps(survey: survey, readings: survey.readings)
-    private var showsGaps = false
-    private var driven: Float = 0                        // meters of the trip back
-    private static let tripSpeed: Float = 1.2            // meters a second on screen
-    private var gapFloor: Entity?
-    private var tripLine: Entity?
-    private var drawnChecked: [Bool]?
-    private var pins: [UIButton] = []
-    private static let missedColor = UIColor(red: 0.66, green: 0.33, blue: 0.97, alpha: 1)
+    // Next drone
+    private var flight: NextFlight?
+    private var flightNumber = 1
+    private var showsFlight = false
+    private var flown = 0.0                              // seconds into the flight
+    private var battery: Float = 0                       // seconds
+    private var planning = 0                             // goes up with every new plan, so an old answer can't replace a newer one
+    private var unknownFloor: Entity?
+    private var flightLine: Entity?
+    private var drawnKnowledge: [NextFlight.Knowledge?]?
+    private var pins: [(button: UIButton, spot: SIMD2<Float>)] = []
+    private let drone = Entity()
+    private var rotors: [Entity] = []
+    private static let neverColor = UIColor(red: 0.66, green: 0.33, blue: 0.97, alpha: 1)
+    private static let quickLookColor = UIColor(red: 0.45, green: 0.62, blue: 1.00, alpha: 1)
 
-    private let modeControl = UISegmentedControl(items: ["The drive", "What we missed"])
+    private let batteryBar = UIProgressView(progressViewStyle: .default)
+    private let batteryLabel = UILabel()
+    private let batteryControl = UISegmentedControl()
+    private let nextButton = UIButton(type: .system)
+    private lazy var batteryChoices: [(title: String, seconds: Float)] =
+        [("3 min", 180), ("5 min", 300), ("Same as robot", Float(survey.duration)), ("10 min", 600), ("15 min", 900)]
+    private var flightViews: [UIView] = []
+
+    private let modeControl = UISegmentedControl(items: ["First scan", "Next drone"])
     private let badge = UILabel()
     private let badgeBox = UIView()
     private let noteLabel = UILabel()
@@ -242,6 +255,7 @@ final class RobotSurveyViewController: UIViewController {
         ball.position = [0, 0.39, 0]
         robot.addChild(ball)
         content.addChild(robot)
+        buildDrone()
     }
 
     private static func tiles(_ g: HeatMapGrid, only cells: [Bool]? = nil) -> MeshResource? {
@@ -265,111 +279,218 @@ final class RobotSurveyViewController: UIViewController {
     // MARK: - Replay
 
     private func tick(_ seconds: Double) {
-        if isPlaying, showsGaps, let gaps {
-            show(driven: min(driven + Float(min(seconds, 0.1)) * Self.tripSpeed, gaps.tripLength))
-            if driven >= gaps.tripLength { setPlaying(false) }
+        if isPlaying, showsFlight, let flight {
+            show(flown: min(flown + min(seconds, 0.1) * Self.speed, Double(flight.duration)))
+            if flown >= Double(flight.duration) { setPlaying(false); showResult() }
         } else if isPlaying {
             show(time: min(time + min(seconds, 0.1) * Self.speed, survey.duration))
             if time >= survey.duration { setPlaying(false) }
         }
         refreshHeat()
-        if showsGaps { movePins() }
+        if showsFlight {
+            movePins()
+            for (i, rotor) in rotors.enumerated() { rotor.orientation = simd_quatf(angle: (i % 2 == 0 ? 1 : -1) * Float(seconds) * 25, axis: [0, 1, 0]) * rotor.orientation }
+        }
     }
 
     private func setPlaying(_ on: Bool) {
-        if on, showsGaps, let gaps, driven >= gaps.tripLength - 0.01 { show(driven: 0) }
-        if on, !showsGaps, time >= survey.duration - 0.5 { show(time: 0) }                    // at the end, play starts over
+        if on, showsFlight {
+            guard let flight, !flight.stops.isEmpty else { return }
+            if flown >= Double(flight.duration) - 0.01 { show(flown: 0) }
+        }
+        if on, !showsFlight, time >= survey.duration - 0.5 { show(time: 0) }                    // at the end, play starts over
         isPlaying = on
         playButton.configuration?.image = UIImage(systemName: on ? "pause.fill" : "play.fill")
-        playButton.accessibilityLabel = on ? "Pause" : showsGaps ? "Play the simulated trip back" : "Play the robot's drive"
-        if on { hintLabel.text = showsGaps ? "Simulated: where the robot would go, and what it would check on the way." : nil }
+        playButton.accessibilityLabel = on ? "Pause" : showsFlight ? "Play the simulated flight" : "Play the robot's drive"
+        if on { hintLabel.text = showsFlight ? "Simulated flight. It shows what would get measured, not what the readings would be." : nil }
     }
 
-    // MARK: - What we missed
+    // MARK: - Next drone
 
-    private func setGapsShown(_ on: Bool) {
+    private func setFlightShown(_ on: Bool) {
         setPlaying(false)
-        showsGaps = on
+        showsFlight = on
         legendView?.isHidden = on
+        flightViews.forEach { $0.isHidden = !on }
         trail?.isEnabled = !on
-        gapFloor?.removeFromParent(); gapFloor = nil
-        tripLine?.removeFromParent(); tripLine = nil
-        pins.forEach { $0.removeFromSuperview() }
-        pins = []
-        drawnChecked = nil
-        badge.text = on ? "Real gaps · the trip back is SIMULATED" : "Real robot readings · counts per second, not dose"
+        robot.isEnabled = !on
+        drone.isEnabled = false
+        clearFlight()
+        badge.text = on ? "SIMULATED flight · planned from a real scan" : "Real robot readings · counts per second, not dose"
         badgeBox.backgroundColor = on ? UIColor(red: 0.42, green: 0.20, blue: 0.62, alpha: 0.95) : UIColor(red: 0.10, green: 0.42, blue: 0.30, alpha: 0.95)
-        noteLabel.text = on ? "Purple = no reading within \(String(format: "%.1f", RobotSurvey.reach)) m. Unknown, not safe. White = the robot would check it on the way; there's still no reading."
-                            : Self.driveNote
-        slider.accessibilityLabel = on ? "How far along the trip back" : "Moment of the drive"
-        slider.maximumValue = on ? max(gaps?.tripLength ?? 0, 0.1) : Float(survey.duration)
+        noteLabel.text = on ? "Unknown doesn't mean safe." : Self.driveNote
+        slider.accessibilityLabel = on ? "Moment of the flight" : "Moment of the drive"
+        slider.maximumValue = Float(survey.duration)
         show(time: survey.duration)                          // the finished heat map, both ways
-        playButton.accessibilityLabel = on ? "Play the simulated trip back" : "Play the robot's drive"
-        guard on, let gaps else { hintLabel.text = nil; return }
-        if let line = Self.line(along: gaps.trip) {
+        playButton.accessibilityLabel = on ? "Play the simulated flight" : "Play the robot's drive"
+        hintLabel.text = nil
+        if on { planFlight(after: nil) } else { planning += 1; flight = nil }
+    }
+
+    private func clearFlight() {
+        unknownFloor?.removeFromParent(); unknownFloor = nil
+        flightLine?.removeFromParent(); flightLine = nil
+        pins.forEach { $0.button.removeFromSuperview() }
+        pins = []
+        drawnKnowledge = nil
+        nextButton.isHidden = true
+    }
+
+    /// Works out the flight off the main thread, then shows it
+    private func planFlight(after previous: NextFlight?) {
+        setPlaying(false)
+        planning += 1
+        let ticket = planning, survey = survey, battery = battery
+        flight = nil
+        clockLabel.text = "Planning the flight…"
+        Task { [weak self] in
+            let plan = await Task.detached(priority: .userInitiated) { NextFlight(survey: survey, readings: survey.readings, battery: battery, after: previous) }.value
+            guard let self, self.planning == ticket, self.showsFlight else { return }
+            self.flightNumber = previous == nil ? 1 : self.flightNumber + 1
+            self.present(plan)
+        }
+    }
+
+    private func present(_ plan: NextFlight?) {
+        clearFlight()
+        flight = plan
+        drone.isEnabled = plan != nil
+        guard let plan else { clockLabel.text = "Couldn't plan a flight for this scan."; return }
+        if let line = Self.line(along: plan.path) {
             content.addChild(line)
-            tripLine = line
+            flightLine = line
         }
-        for (i, stop) in gaps.stops.enumerated() {
-            let pin = UIButton(type: .custom)
-            pin.setTitle("\(i + 1)", for: .normal)
-            pin.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
-            pin.backgroundColor = UIColor(red: 0.36, green: 0.13, blue: 0.60, alpha: 1)
-            pin.layer.cornerRadius = 16
-            pin.layer.borderWidth = 2
-            pin.layer.borderColor = UIColor.white.cgColor
-            pin.bounds = CGRect(x: 0, y: 0, width: 32, height: 32)
-            pin.isHidden = true
-            pin.accessibilityLabel = "Stop \(i + 1)"
-            pin.addAction(UIAction { [weak self] _ in self?.hintLabel.text = self?.why(i, stop) }, for: .touchUpInside)
-            view.insertSubview(pin, aboveSubview: arView)
-            pins.append(pin)
+        for (i, stop) in plan.stops.enumerated() { addPin(stop, number: i + 1) }
+        for stop in plan.later { addPin(stop, number: nil) }
+        slider.maximumValue = max(plan.duration, 0.1)
+        show(flown: 0)
+        let all = plan.stops.count + plan.later.count
+        if all == 0 { hintLabel.text = "Nothing big enough is left to send a drone back for." }
+        else if plan.stops.isEmpty { hintLabel.text = "This battery isn't enough to reach a useful spot and get home." }
+        else {
+            hintLabel.text = (flightNumber > 1 ? "Flight \(flightNumber). " : "")
+                + (plan.later.isEmpty ? "Go to \(all) place\(all == 1 ? "" : "s")." : "\(plan.stops.count) of \(all) places fit on this battery.")
+                + " Tap a pin to see why, or press play."
         }
-        show(driven: 0)
-        hintLabel.text = gaps.stops.isEmpty ? "No gap here is big enough to send the robot back for."
-            : "Go back to \(gaps.stops.count) place\(gaps.stops.count == 1 ? "" : "s"), in this order. Tap a number to see why, or press play."
     }
 
-    private func why(_ i: Int, _ stop: RobotGaps.Stop) -> String {
-        let hot = SurveyLayer.band(forFractionOfPeak: stop.nearby / survey.peak) >= RobotGaps.hotBand
-        return "Stop \(i + 1): \(String(format: "%.1f", stop.area)) m² here was never checked. "
-            + (hot ? "It's right beside hot floor, so it comes first." : "The floor around it read low (up to \(String(format: "%.1f", stop.nearby)) counts/s), but nobody measured here.")
+    private func addPin(_ stop: NextFlight.Stop, number: Int?) {
+        let pin = UIButton(type: .custom)
+        var isPhoto = false
+        if case .photo = stop.reason { isPhoto = true }
+        if isPhoto {
+            pin.setImage(UIImage(systemName: "camera.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)), for: .normal)
+            pin.tintColor = .white
+        } else {
+            pin.setTitle(number.map(String.init) ?? "?", for: .normal)
+            pin.titleLabel?.font = .systemFont(ofSize: 14, weight: .bold)
+        }
+        pin.backgroundColor = number == nil ? UIColor(white: 0.35, alpha: 1) : UIColor(red: 0.36, green: 0.13, blue: 0.60, alpha: 1)
+        pin.bounds = CGRect(x: 0, y: 0, width: 28, height: 28)
+        pin.layer.cornerRadius = 14
+        pin.layer.borderWidth = 2
+        pin.layer.borderColor = UIColor.white.cgColor
+        pin.isHidden = true
+        pin.accessibilityLabel = (number.map { "Stop \($0)" } ?? "Left for another flight") + (isPhoto ? ", photo" : "")
+        pin.addAction(UIAction { [weak self] _ in self?.hintLabel.text = Self.why(stop, number: number) }, for: .touchUpInside)
+        view.insertSubview(pin, aboveSubview: arView)
+        pins.append((pin, stop.position))
     }
 
-    /// Puts the robot this many meters into the trip back
-    private func show(driven meters: Float) {
-        guard let gaps else { return }
-        driven = meters
-        let p = gaps.place(after: meters)
-        robot.position = SIMD3(p.position.x, 0, p.position.y)
-        if let h = p.heading { robot.orientation = simd_quatf(angle: -atan2(h.y, h.x), axis: [0, 1, 0]) }
-        if !slider.isTracking { slider.value = meters }
-        let checked = gaps.wouldCheck(after: meters)
-        guard checked != drawnChecked else { return }
-        drawnChecked = checked
-        let before = Int((gaps.checkedShare * 100).rounded())
-        let now = Int(((gaps.checkedShare + gaps.area(checked) / max(gaps.area(gaps.floor), 0.0001)) * 100).rounded())
-        clockLabel.text = now == before ? "\(before)% of the floor was checked" : "\(before)% checked → would be \(now)%"
-        gapFloor?.removeFromParent()
+    private static func why(_ stop: NextFlight.Stop, number: Int?) -> String {
+        var text = number.map { "Stop \($0): " } ?? "Not on this battery: "
+        switch stop.reason {
+        case .photo:
+            text += "take a photo. The scan found something big here but can't say what it is."
+            if stop.isBesideHot { text += " The hottest floor is right beside it." }
+        case let .floor(never, quickLook):
+            var parts: [String] = []
+            if never >= 0.05 { parts.append("\(String(format: "%.1f", never)) m² was never measured") }
+            if quickLook >= 0.05 { parts.append("\(String(format: "%.1f", quickLook)) m² only got a quick look") }
+            text += parts.joined(separator: " and ") + "."
+            if stop.isBesideHot { text += " It's beside hot floor, so it matters more." }
+        }
+        return text
+    }
+
+    /// Puts the drone at this moment of the flight
+    private func show(flown t: Double) {
+        guard let flight else { return }
+        flown = t
+        let p = flight.place(at: Float(t))
+        drone.position = SIMD3(p.position.x, 0, p.position.y)
+        if let h = p.heading { drone.orientation = simd_quatf(angle: -atan2(h.y, h.x), axis: [0, 1, 0]) }
+        if !slider.isTracking { slider.value = Float(t) }
+        let left = max(0, flight.battery - Float(t))
+        batteryBar.progress = left / flight.battery
+        batteryBar.progressTintColor = left > flight.battery * 0.5 ? .systemGreen : left > flight.reserve ? .systemYellow : .systemOrange
+        batteryLabel.text = "Battery \(Self.clock(Double(left))) left · stop \(flight.stopsDone(at: Float(t))) of \(flight.stops.count)"
+
+        let now = flight.knowledge(at: Float(t))
+        guard now != drawnKnowledge else { return }
+        drawnKnowledge = now
+        func percent(_ k: [NextFlight.Knowledge?]) -> Int { Int((NextFlight.share(k, .well) * 100).rounded()) }
+        let before = percent(flight.knowledge(at: 0)), after = percent(now)
+        clockLabel.text = after == before ? "\(before)% of the floor measured well" : "Measured well: \(before)% → would be \(after)%"
+        let start = flight.knowledge(at: 0)
+        unknownFloor?.removeFromParent()
         let layer = Entity()
-        for (cells, color, opacity) in [(gaps.missed.indices.map { gaps.missed[$0] && !checked[$0] }, Self.missedColor, Float(0.8)), (checked, UIColor.white, 0.75)] {
-            guard let mesh = Self.tiles(gaps.grid, only: cells) else { continue }
+        for (cells, color) in [(now.map { $0 == .never }, Self.neverColor), (now.map { $0 == .quickLook }, Self.quickLookColor),
+                               (now.indices.map { now[$0] == .well && start[$0] != .well }, UIColor.white)] {
+            guard let mesh = Self.tiles(flight.grid, only: cells) else { continue }
             var m = UnlitMaterial(color: color)
-            m.blending = .transparent(opacity: .init(floatLiteral: opacity))
+            m.blending = .transparent(opacity: 0.85)
             let tiles = ModelEntity(mesh: mesh, materials: [m])
-            tiles.position.y = 0.02
+            tiles.position.y = 0.025
             RoomModelBuilder.setDrawOrder(tiles, 12)         // over the heat map's tiles, under the walls
             layer.addChild(tiles)
         }
         content.addChild(layer)
-        gapFloor = layer
+        unknownFloor = layer
+    }
+
+    /// Home again: what one battery got, and what it didn't
+    private func showResult() {
+        guard let flight else { return }
+        let left = flight.battery - flight.duration
+        let end = flight.knowledge(at: flight.duration), open = 100 - Int((NextFlight.share(end, .well) * 100).rounded())
+        hintLabel.text = "Home with \(Self.clock(Double(left))) of battery left. \(open)% would still need a closer look."
+        nextButton.isHidden = open == 0
+    }
+
+    private func buildDrone() {
+        func part(_ mesh: MeshResource, _ color: UIColor, at p: SIMD3<Float>, turned: Float = 0) -> ModelEntity {
+            let e = ModelEntity(mesh: mesh, materials: [UnlitMaterial(color: color)])
+            e.position = p
+            e.orientation = simd_quatf(angle: turned, axis: [0, 1, 0])
+            drone.addChild(e)
+            return e
+        }
+        // A marker, not a real model. The front is +x. It flies at the height the robot's detector was
+        let y: Float = 0.39, dark = UIColor(white: 0.13, alpha: 1)
+        _ = part(.generateBox(size: [0.20, 0.07, 0.13], cornerRadius: 0.03), .white, at: [0, y, 0])
+        _ = part(.generateBox(size: [0.03, 0.04, 0.07], cornerRadius: 0.01), UIColor(red: 0.98, green: 0.72, blue: 0.10, alpha: 1), at: [0.10, y, 0])
+        for turn in [Float.pi / 4, -Float.pi / 4] { _ = part(.generateBox(size: [0.46, 0.02, 0.03]), dark, at: [0, y + 0.01, 0], turned: turn) }
+        for (x, z) in [(1, 1), (1, -1), (-1, -1), (-1, 1)] as [(Float, Float)] {
+            let spot = SIMD3<Float>(x * 0.163, y + 0.045, z * 0.163)
+            _ = part(.generateBox(size: [0.035, 0.05, 0.035], cornerRadius: 0.01), dark, at: spot - [0, 0.02, 0])
+            rotors.append(part(.generateBox(size: [0.20, 0.008, 0.022]), UIColor(white: 0.75, alpha: 1), at: spot))
+        }
+        // The floor it can measure from here
+        var glow = UnlitMaterial(color: UIColor(red: 0.35, green: 0.95, blue: 1, alpha: 1))
+        glow.blending = .transparent(opacity: 0.30)
+        let circle = ModelEntity(mesh: .generatePlane(width: RobotSurvey.reach * 2, depth: RobotSurvey.reach * 2, cornerRadius: RobotSurvey.reach), materials: [glow])
+        circle.position.y = 0.04
+        RoomModelBuilder.setDrawOrder(circle, 14)
+        drone.addChild(circle)
+        drone.isEnabled = false
+        content.addChild(drone)
     }
 
     /// The numbers are flat buttons kept over their spots, so they read the right way up from any side
     private func movePins() {
-        guard let gaps else { return }
-        for (pin, stop) in zip(pins, gaps.stops) {
-            let world = content.convert(position: SIMD3(stop.position.x, 0.25, stop.position.y), to: nil)
+        for (pin, spot) in pins {
+            let world = content.convert(position: SIMD3(spot.x, 0.1, spot.y), to: nil)
             let camera = arView.cameraTransform, ahead = simd_dot(world - camera.translation, camera.rotation.act([0, 0, -1])) > 0
             guard anchor != nil, ahead, let p = arView.project(world) else { pin.isHidden = true; continue }
             pin.center = arView.convert(p, to: view)
@@ -430,7 +551,7 @@ final class RobotSurveyViewController: UIViewController {
             if let line = SurveyLayer.makeTrail(Array(survey.readings.prefix(count))) {
                 if let end = Array(line.children).last { end.removeFromParent() }     // the ball at the end: the robot is there
                 self.content.addChild(line)
-                line.isEnabled = !self.showsGaps
+                line.isEnabled = !self.showsFlight
                 self.trail = line
             }
         }
@@ -460,7 +581,7 @@ final class RobotSurveyViewController: UIViewController {
         modeControl.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             guard self.anchor != nil else { self.modeControl.selectedSegmentIndex = 0; return }      // no room placed yet
-            self.setGapsShown(self.modeControl.selectedSegmentIndex == 1)
+            self.setFlightShown(self.modeControl.selectedSegmentIndex == 1)
         }, for: .valueChanged)
         badge.textAlignment = .center
         badgeBox.backgroundColor = UIColor(red: 0.10, green: 0.42, blue: 0.30, alpha: 0.95)
@@ -480,7 +601,7 @@ final class RobotSurveyViewController: UIViewController {
         slider.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             self.setPlaying(false)
-            if self.showsGaps { self.show(driven: self.slider.value) } else { self.show(time: Double(self.slider.value)) }
+            if self.showsFlight { self.show(flown: Double(self.slider.value)) } else { self.show(time: Double(self.slider.value)) }
         }, for: .valueChanged)
 
         clockLabel.textColor = .white
@@ -513,13 +634,56 @@ final class RobotSurveyViewController: UIViewController {
         legend.distribution = .fillEqually
         legend.spacing = 4
         legendView = legend
+
+        // Next drone: battery, and what the unknown colors mean
+        battery = Float(survey.duration)
+        for (i, c) in batteryChoices.enumerated() { batteryControl.insertSegment(withTitle: c.title, at: i, animated: false) }
+        batteryControl.selectedSegmentIndex = 2
+        batteryControl.apportionsSegmentWidthsByContent = true
+        batteryControl.overrideUserInterfaceStyle = .dark
+        batteryControl.accessibilityLabel = "Battery"
+        batteryControl.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.battery = self.batteryChoices[self.batteryControl.selectedSegmentIndex].seconds
+            self.planFlight(after: nil)
+        }, for: .valueChanged)
+        batteryLabel.textColor = .white
+        batteryLabel.font = .monospacedDigitSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .regular)
+        batteryBar.trackTintColor = UIColor(white: 1, alpha: 0.2)
+        nextButton.configuration = {
+            var c = UIButton.Configuration.tinted()
+            c.title = "Plan the flight after this one"
+            c.buttonSize = .small
+            return c
+        }()
+        nextButton.isHidden = true
+        nextButton.addAction(UIAction { [weak self] _ in guard let self, let flight = self.flight else { return }; self.planFlight(after: flight) }, for: .touchUpInside)
+        let key = UIStackView(arrangedSubviews: [(Self.neverColor, "Never measured"), (Self.quickLookColor, "Quick look only"), (UIColor.white, "Would be measured")].map { color, text in
+            let swatch = UIView()
+            swatch.backgroundColor = color
+            swatch.layer.cornerRadius = 2
+            swatch.heightAnchor.constraint(equalToConstant: 8).isActive = true
+            let caption = label(text, .caption2)
+            caption.textAlignment = .center
+            let s = UIStackView(arrangedSubviews: [swatch, caption])
+            s.axis = .vertical
+            s.spacing = 3
+            return s
+        })
+        key.distribution = .fillEqually
+        key.spacing = 6
+        let batteryRow = UIStackView(arrangedSubviews: [batteryLabel, batteryBar])
+        batteryRow.axis = .vertical
+        batteryRow.spacing = 5
+        flightViews = [batteryRow, batteryControl, key]
+        flightViews.forEach { $0.isHidden = true }
         noteLabel.text = Self.driveNote
         noteLabel.textColor = UIColor.white.withAlphaComponent(0.75)
         noteLabel.font = .preferredFont(forTextStyle: .caption2)
         noteLabel.numberOfLines = 0
         let credit = label("Data: University of Manchester, CC BY 4.0", .caption2, UIColor.white.withAlphaComponent(0.75))
 
-        let stack = UIStackView(arrangedSubviews: [modeControl, hintLabel, clockLabel, controls, legend, noteLabel, credit])
+        let stack = UIStackView(arrangedSubviews: [modeControl, clockLabel, hintLabel, nextButton, batteryRow, controls, batteryControl, legend, key, noteLabel, credit])
         stack.axis = .vertical
         stack.spacing = 8
         let panel = UIView()
@@ -557,7 +721,9 @@ final class RobotSurveyViewController: UIViewController {
 
         Assumed: every height, because the robot's map is flat. Walls are drawn \(String(format: "%.1f", Self.wallsDrawn)) m tall so you can look in, the object \(String(format: "%.1f", i.objectHeight)) m. The robot is a simple marker, not its real shape. Small things on the map are left out.
 
-        What we missed: the gaps are real, worked out from where the robot drove. The trip back is simulated. It shows which floor the robot would check, never what it would read. The \(String(format: "%.1f", RobotSurvey.reach)) m limit comes from testing this heat map on hidden readings. How much space the robot needs is assumed.
+        Next drone: what we don't know is real, worked out from where the robot drove and for how long. The drone, its battery and its flight are simulated. They show what would get measured, never what it would read.
+
+        Assumed for the drone: it moves as slowly as the robot did (\(String(format: "%.2f", NextFlight.speed)) m/s, because a detector needs time), flies as low as the robot's detector, hovers \(Int(NextFlight.hoverSeconds)) s per stop and \(Int(NextFlight.photoSeconds)) s for a photo, and keeps \(Int(NextFlight.reserveShare * 100))% of the battery to spare. "Measured well" means \(Int(NextFlight.enoughSeconds)) s of readings within \(String(format: "%.1f", RobotSurvey.reach)) m.
 
         No dose: that needs the calibration of the robot's detector, which we don't have.
 

@@ -30,15 +30,22 @@ Counts per second. Luck alone (a detector's count jumps around by itself) is abo
 
 **Don't quote 47% alone.** It's the easy version.
 
-## What we missed
-The **What we missed** button on the same screen marks the floor no reading was within 0.5 m of (the same rule as above) and plans where to send the robot back. PRD S5.
+## Next drone
+After the first scan: what don't we know, and what should the next drone do about it on one battery? (`NextFlight.swift`)
 
-- **Real:** the gaps. They come from where the robot drove. In LUNL it checked 80% of the open floor.
-- **Simulated:** the trip back. It shows which floor *would* get checked (80% → 96%, 5 stops), never what the reading would be. We have no robot to send.
-- **Assumed:** the robot needs 25 cm around its middle. Gaps smaller than 0.25 m² don't get a stop, they just stay marked.
-- **Order:** gaps beside hot floor first, then the biggest. In LUNL no gap that gets a stop is beside hot floor, so it's by size.
+**What we don't know (real, from where the robot drove and how long it measured):**
+| | Rule | LUNL |
+|---|---|---|
+| Never measured | no reading within 0.5 m | 20% |
+| Quick look only | under 10 s of readings that close, so the count could be luck | 22% |
+| Measured well | 10 s or more | 58% |
+| Unidentified | a big object with no photo | 1, beside the hottest floor |
 
-Say: "This floor was never checked, so we don't know." Don't say "it's safe" or "it's hot".
+**The flight (SIMULATED):** it picks up to 12 useful places, tries every combination, and keeps the one worth the most that still gets home with 20% of the battery left. Simple rules, not AI. It shows what *would* be measured, never what the reading would be. With the same 6:43 as the robot: 58% → 94%.
+
+**Assumed:** 0.09 m/s (the robot's own middle speed when moving), 10 s per hover, 20 s per photo, 25 cm of room around the drone, flying at the detector's height, objects can't be flown over. Never measured counts double a quick look. Unknown floor beside hot floor counts double.
+
+Say: "This floor was never measured, so we don't know." Don't say "it's safe" or "it's hot".
 
 ## Checks
-`tools/run_robot_selftest.sh`: numbers match the original file, the drive never crosses a wall or the object, the map is hottest where the robot read the most, the replay is right, the gaps match the readings, and the trip back never goes through a wall.
+`tools/run_robot_selftest.sh`: numbers match the original file, the drive never crosses a wall or the object, the map is hottest where the robot read the most, the replay is right, what's unknown matches the readings, and the flight gets home in time without going through a wall.

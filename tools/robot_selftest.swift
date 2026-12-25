@@ -35,24 +35,35 @@ check("replay: count at the start, middle and end", survey.count(at: 0) == 1 && 
 check("replay: the robot is where it was at each reading", survey.readings.allSatisfy { simd_distance(survey.position(at: $0.timestamp), $0.position) < 0.001 })
 check("replay: before and after the drive it stays at the ends", survey.position(at: -5) == survey.readings[0].position && survey.position(at: 9999) == survey.readings[402].position)
 
-// What we missed. Checked against the readings and walls directly, not against the code's own answers
-let gaps = RobotGaps(survey: survey, readings: survey.readings)!
-let cellsAll = gaps.floor.indices.filter { gaps.floor[$0] }
-check("gaps: missed = open floor with no reading within 0.5 m", cellsAll.allSatisfy { i in gaps.missed[i] == !flat.contains { simd_distance($0, gaps.center(i)) <= 0.5 } })
-check("gaps: checked and missed floor add up", abs(gaps.checkedShare - Double(cellsAll.filter { !gaps.missed[$0] }.count) / Double(cellsAll.count)) < 1e-9, String(format: "%.0f%% checked", gaps.checkedShare * 100))
-check("gaps: they are the same squares the heat map leaves empty", cellsAll.allSatisfy { gaps.missed[$0] == !g.inside[$0] })
-check("gaps: every stop is a real gap away from walls and the object", !gaps.stops.isEmpty && gaps.stops.allSatisfy { s in
-    s.area >= 0.249 && blockers.allSatisfy { RobotGaps.distance(s.position, $0.a, $0.b) >= 0.25 } && survey.layout.objects.allSatisfy { RobotGaps.distance(s.position, to: $0) >= 0.25 } }, "\(gaps.stops.count) stops")
-let steps = (0...400).map { gaps.place(after: gaps.tripLength * Float($0) / 400).position }
-check("trip: starts where the robot ended", simd_distance(steps[0], flat.last!) < 0.001)
-check("trip: visits every stop, in order", { var from = 0; return gaps.stops.allSatisfy { s in guard let k = steps[from...].firstIndex(where: { simd_distance($0, s.position) < 0.05 }) else { return false }; from = k; return true } }())
-check("trip: never crosses a wall or enters the object", !zip(steps, steps.dropFirst()).contains { a, b in blockers.contains { RoomLayout.intersection(a, b, $0.a, $0.b) != nil } }
-    && !steps.contains { p in survey.layout.objects.contains { $0.contains(p) } }, String(format: "%.1f m", gaps.tripLength))
-let done = gaps.wouldCheck(after: gaps.tripLength), half = gaps.wouldCheck(after: gaps.tripLength / 2)
-check("trip: only ever checks missed floor, and more as it goes", done.indices.allSatisfy { (!done[$0] || gaps.missed[$0]) && (!half[$0] || done[$0]) } && gaps.area(half) < gaps.area(done))
-check("trip: ends better than it began", gaps.checkedShareAfterTrip > gaps.checkedShare && gaps.checkedShareAfterTrip <= 1, String(format: "would be %.0f%%", gaps.checkedShareAfterTrip * 100))
-let early = RobotGaps(survey: survey, readings: Array(survey.readings.prefix(150)))!
-check("gaps: a shorter drive misses more", early.checkedShare < gaps.checkedShare, String(format: "%.0f%% after 150 readings", early.checkedShare * 100))
-check("gaps: no readings, no answer", RobotGaps(survey: survey, readings: []) == nil)
+// The next drone. Checked against the readings and walls directly, not against the code's own answers
+let sameBattery = Float(survey.duration)
+let flight = NextFlight(survey: survey, readings: survey.readings, battery: sameBattery)!
+let open = flight.floor.indices.filter { flight.floor[$0] }
+let seconds = open.map { i in flat.filter { simd_distance($0, flight.center(i)) <= 0.5 }.count }
+let atStart = flight.knowledge(at: 0), atEnd = flight.knowledge(at: flight.duration)
+check("unknown: never / quick look / well match the readings", zip(open, seconds).allSatisfy { i, n in atStart[i] == (n == 0 ? .never : n < 10 ? .quickLook : .well) },
+      [NextFlight.Knowledge.never, .quickLook, .well].map { String(format: "%.0f%%", NextFlight.share(atStart, $0) * 100) }.joined(separator: " / "))
+check("unknown: never measured = what the heat map leaves empty", open.allSatisfy { (atStart[$0] == .never) == !g.inside[$0] })
+for minutes in [1, 2, 3, 5, 6.72, 10, 15] as [Float] {
+    let f = NextFlight(survey: survey, readings: survey.readings, battery: minutes * 60)!
+    let track = (0...3000).map { f.place(at: f.duration * Float($0) / 3000).position }
+    let a = f.knowledge(at: 0), b = f.knowledge(at: f.duration / 2), c = f.knowledge(at: f.duration)
+    let distance = zip(track, track.dropFirst()).reduce(Float(0)) { $0 + simd_distance($1.0, $1.1) }
+    let ok = [f.duration <= f.battery * 0.8 + 0.01,                                                        // home before the reserve
+              simd_distance(track[0], track[3000]) < 0.01,                                                 // back where it started
+              !zip(track, track.dropFirst()).contains { p, q in blockers.contains { RoomLayout.intersection(p, q, $0.a, $0.b) != nil } },
+              !track.contains { p in survey.layout.objects.contains { $0.contains(p) } },
+              f.stops.allSatisfy { s in track.contains { simd_distance($0, s.position) < 0.02 } },         // goes to every stop
+              abs(distance / 0.09 + f.stops.reduce(0) { $0 + $1.seconds } - f.duration) < 2,               // the clock adds up
+              open.allSatisfy { a[$0]!.rawValue <= b[$0]!.rawValue && b[$0]!.rawValue <= c[$0]!.rawValue },  // never knows less
+              f.stopsDone(at: 0) == 0 && f.stopsDone(at: f.duration) == f.stops.count]
+    check("flight on \(minutes) min", ok.allSatisfy { $0 }, "\(f.stops.count) stops, \(f.later.count) left, well \(Int(NextFlight.share(a, .well) * 100))% -> \(Int(NextFlight.share(c, .well) * 100))% \(ok.allSatisfy { $0 } ? "" : "\(ok)")")
+}
+check("flight: hovering gives every stop its 10 seconds", flight.stops.allSatisfy { s in open.filter { simd_distance(flight.center($0), s.position) < 0.05 }.allSatisfy { atEnd[$0] == .well } })
+let second = NextFlight(survey: survey, readings: survey.readings, battery: sameBattery, after: flight)!
+check("second flight starts from what the first would know, and takes no second photo", second.knowledge(at: 0) == atEnd
+      && !(second.stops + second.later).contains { if case .photo = $0.reason { return true } else { return false } })
+check("no battery: no stops, no crash", NextFlight(survey: survey, readings: survey.readings, battery: 0)!.stops.isEmpty)
+check("no readings: no plan", NextFlight(survey: survey, readings: [], battery: 300) == nil)
 print(failed == 0 ? "ALL PASS" : "\(failed) FAILED")
 exit(failed == 0 ? 0 : 1)
