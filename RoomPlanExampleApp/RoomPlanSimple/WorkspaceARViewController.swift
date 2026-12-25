@@ -47,6 +47,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var rundownLoading = false
     private var rundownLayers: [String: Bool]?          // replaces the layer toggles meanwhile; the person's own choices aren't touched
     private var routeResultBeforeRundown: String?
+    private var labelBeforePlayer: String?
+    private var player: PlanPlayer?                      // "Get the source out" (PlanPlayer.swift): puts everything else away too
     private var placedAnchor: AnchorEntity?
     private var survey: SurveyData?
     private var roomContent: Entity?
@@ -225,6 +227,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             self?.faceLabels()
             self?.whilePlacing()
             self?.shareWhereIAm()
+            self?.player?.tick()
             if let glow = self?.roomContent?.findEntity(named: RundownHighlight.name) { RundownHighlight.pulse(glow, time: CACurrentMediaTime()) }
         }
     }
@@ -246,6 +249,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         endRundown()
+        endPlayer()
         if arStarted, Self.hasAR { arView.session.pause() }
     }
 
@@ -259,6 +263,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
         guard rundownCard == nil else { return }    // the rundown has its own buttons
+        if let player { player.tapped(floorSpot(at: gesture.location(in: arView))); return }
         if dock.openPanel != nil { dock.show(nil); return }     // a tap outside the open panel closes it
         guard placedAnchor == nil else {            // after placing, touches are scale/rotate/move gestures...
             let point = gesture.location(in: arView)
@@ -414,6 +419,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     private func replaceTapped() {
         endRundown()
+        endPlayer()
         leaveModes()
         if let anchor = placedAnchor {
             arView.scene.removeAnchor(anchor)
@@ -455,6 +461,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         dock.onTap(dock.drawButton) { [weak self] in self?.drawTapped() }
         dock.onTap(dock.startButton) { [weak self] in self?.beginPick(.start) }
         dock.onTap(dock.objectiveButton) { [weak self] in self?.beginPick(.objective) }
+        dock.onTap(dock.sourceButton) { [weak self] in self?.startPlayer() }
         // Tools
         dock.onTap(dock.tagButton) { [weak self] in self?.addTagTapped() }
         dock.onTap(dock.equipmentButton) { [weak self] in self?.equipmentTapped() }
@@ -511,6 +518,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         var doing: String?
         if let openTagName { doing = "on \(openTagName)" }
         else if rundownCard != nil { doing = "in the Rundown" }
+        else if player != nil { doing = "playing a plan" }
         else if dragAnchor != nil { doing = "moving the route" }
         else if drawMode { doing = "drawing a route" }
         else if pickMode != .none { doing = pickMode == .start ? "setting the start" : "setting the objective" }
@@ -635,7 +643,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         rows.append(row(color: SurveyLayer.trailColor, text: "path the phone walked", line: true))
         rows.append(row(color: SurveyLayer.startColor, text: "survey start", round: true))
         rows.append(row(color: SurveyLayer.endColor, text: "survey end", round: true))
-        rows.append(label("Suggested route (Route, then Suggest route)", bold: true))
+        rows.append(label("Suggested route (Plan, then Suggest route)", bold: true))
         rows.append(row(color: RouteLayer.routeColor, text: "route in and out, least dose", line: true))
         rows.append(row(color: RouteLayer.pulseColor, text: "pulses where it crosses the hottest zone", round: true))
         rows.append(row(color: RouteLayer.routeColor, text: "objective: free floor nearest the hottest spot", round: true))
@@ -699,14 +707,14 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         guard let content = roomContent else { return }
         let layerEntityNames = Set(Self.surveyLayerNames.values)
         for child in content.children {
-            if layerEntityNames.contains(child.name) { continue }
+            if layerEntityNames.contains(child.name) || child.name == PlanStage.name { continue }
             child.isEnabled = isOn("Room")          // everything else in the room content is the scan's boxes
         }
         for (toggle, entityName) in Self.surveyLayerNames {
             content.findEntity(named: entityName)?.isEnabled = isOn(toggle)
         }
         content.findEntity(named: "RouteHandles")?.isEnabled = isOn("Route") && rundownCard == nil
-        if let equipment, equipment.isVisible != (layerOn["Equipment"] ?? true) { equipment.isVisible = layerOn["Equipment"] ?? true }
+        if let equipment, equipment.isVisible != isOn("Equipment") { equipment.isVisible = isOn("Equipment") }
     }
 
     // MARK: - Finish, Edit, Restore, versions and copies (the files: PlanVersions.swift)
@@ -718,7 +726,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         stepButton.configuration?.baseBackgroundColor = step == .restore ? .systemGray : .systemBlue
         // Finish only once the model is placed: people should see what they agree to
         // In someone else's live room, the host finishes: one plan, not one per phone
-        stepButton.isHidden = rundownCard != nil || LiveSession.shared.role == .guest || (step == .finish && placedAnchor == nil)
+        stepButton.isHidden = rundownCard != nil || player != nil || LiveSession.shared.role == .guest || (step == .finish && placedAnchor == nil)
     }
 
     private func stepTapped() {
@@ -740,6 +748,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     /// Changes which version is open. A fresh screen, so nothing from the old version can linger or save itself.
     private func switchTo(_ change: (ScanFolder) throws -> ScanFolder) {
         endRundown()
+        endPlayer()
         leaveModes()
         isLeaving = true
         labelTask?.cancel()
@@ -1051,6 +1060,56 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             self.saveTags()
         }
         present(screen, animated: true)
+    }
+
+    // MARK: - Get the source out (the engine: SourceRetrieval.swift; what you see: PlanPlayer.swift)
+
+    private func startPlayer() {
+        guard player == nil, rundownCard == nil, placedAnchor != nil, let roomContent, let survey, let first = survey.readings.first,
+              let heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")),
+              let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")) else { return }
+        // The way in and the hot spot are the route's, so both plans talk about the same room
+        let door = chosenEntry ?? lastRoute?.points.first.map { SIMD2($0[0], $0[2]) } ?? SIMD2(first.position.x, first.position.z)
+        let safe = layout.avoiding(tags)
+        guard let hot = chosenObjective ?? RouteGrid(heat: heat, room: safe).planMission(entry: door, objective: nil)?.objective else {
+            say("The hottest spot can't be reached from the way in. Move the start first.", fades: true); return
+        }
+        leaveModes()
+        dock.show(nil)
+        let new = PlanPlayer(heat: heat, room: safe, floorY: RoomModelBuilder.floorY(of: room), door: door, source: hot)
+        new.onClose = { [weak self] in self?.endPlayer() }
+        player = new
+        roomContent.addChild(new.stage.root)
+        dock.isHidden = true
+        stepButton.isHidden = true
+        // Only the room and what's happening in it. Its own floor colors replace the heat map: this source is made up and much stronger
+        rundownLayers = Dictionary(uniqueKeysWithValues: layerNames.map { ($0, $0 == "Room") })
+        applyLayers()
+        labelBeforePlayer = simulatedLabel.text
+        simulatedLabel.text = "  SIMULATED: a made-up strong source  "
+        new.card.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(new.card)
+        let g = view.safeAreaLayoutGuide, width = new.card.widthAnchor.constraint(equalTo: g.widthAnchor, constant: -24)
+        width.priority = .init(999)
+        NSLayoutConstraint.activate([
+            new.card.centerXAnchor.constraint(equalTo: g.centerXAnchor), width,
+            new.card.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+            new.card.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -8),
+        ])
+        showDoing()
+    }
+
+    private func endPlayer() {
+        guard let old = player else { return }
+        player = nil
+        old.card.removeFromSuperview()
+        old.stage.root.removeFromParent()
+        rundownLayers = nil
+        applyLayers()
+        simulatedLabel.text = labelBeforePlayer
+        dock.isHidden = false
+        refreshStepButton()
+        showDoing()
     }
 
     // MARK: - Rundown (what it says: RoomFacts.swift; the card, voice and glow: RundownView.swift)

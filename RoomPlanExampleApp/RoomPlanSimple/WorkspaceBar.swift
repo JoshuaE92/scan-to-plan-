@@ -4,7 +4,7 @@ Scan-to-Plan addition: everything at the bottom of the Workspace screen.
     [ cards: measure, equipment ]  [ route result ]  [ hint ]
     [ the mode that is on, with its Cancel button ]
     [ one open panel: Layers, Route or Tools ]
-    [ Rundown | Layers | Route | Tools ]
+    [ Rundown | Layers | Plan | Tools ]
 
 It's all ONE vertical stack, so nothing can overlap: when a panel opens, what's above it moves up or steps aside.
 This file is only how it looks. What each button does lives in WorkspaceARViewController.
@@ -113,7 +113,7 @@ final class WorkspaceDock: UIStackView {
     // The bar
     let rundownButton = IconButton("Rundown", "play.circle.fill", .bar)
     private let layersButton = IconButton("Layers", "square.3.layers.3d", .bar)
-    private let routeButton = IconButton("Route", "point.topleft.down.to.point.bottomright.curvepath", .bar)
+    private let routeButton = IconButton("Plan", "point.topleft.down.to.point.bottomright.curvepath", .bar)
     private let toolsButton = IconButton("Tools", "wrench.and.screwdriver", .bar)
     // Before the model is placed: only the two things that don't need it
     let earlyLabelsButton = IconButton("Labels", "checklist", .bar)
@@ -124,6 +124,7 @@ final class WorkspaceDock: UIStackView {
     let drawButton = IconButton("Draw route", "hand.draw")
     let startButton = IconButton("Set start", "flag")
     let objectiveButton = IconButton("Set objective", "scope")
+    let sourceButton = IconButton("Get the source out", "shippingbox", .wide)                 // PlanPlayer.swift
     // Tools panel
     let tagButton = IconButton("Add tag", "mappin.and.ellipse")
     let equipmentButton = IconButton("Equipment", "shippingbox")
@@ -171,7 +172,7 @@ final class WorkspaceDock: UIStackView {
     private let layerRows = UIStackView()
     private lazy var layersPanel = PanelBox(content: layerRows)
     private lazy var routePanel = PanelBox(content: WorkspaceDock.column([
-        suggestButton, newRouteButton, shapeRow]))
+        suggestButton, newRouteButton, shapeRow, sourceButton]))
     private lazy var shapeRow = WorkspaceDock.row([drawButton, startButton, objectiveButton])
     private lazy var toolsPanel = PanelBox(content: WorkspaceDock.column([
         WorkspaceDock.row([tagButton, equipmentButton, measureButton, lifeSizeButton]),

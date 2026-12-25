@@ -53,7 +53,7 @@ In order:
   - [x] 💻 Make it look good in 3D on the Mac: the hospital, people who walk, the pole, the radiation moving on the floor, seen from above, following, or standing inside. `tools/run_plan_viewer.sh`. Reviewed Dec 25 by an engineer agent and a DOE-expert agent (AI, not real experts). Joshua checked it Dec 25: good, but the pole went through the bed. Fixed: they lift it over low furniture and go around tall
   - [x] 💻 "Will the equipment fit?" engine: the Genie and the Brokk drive from the entrance to a spot, or it says why not (door, thing in the way, turn). `tools/run_trip_selftest.sh`, 44 checks
   - [ ] 💻 A team that goes in together; people swap only when someone runs out of time
-  - [ ] 🍏 One worker in Workspace with Play / Pause and a dose counter (after the live workspace settles: it uses the same screens)
+  - [ ] 🍏 In Workspace: Plan, then **Get the source out**. Tap where the container goes, press Play; one card at a time; pauses where the plan breaks, says why and offers up to 3 fixes (1 to 4 people). The crew looks like the live workspace's little robots but stands for people. Uses its own made-up strong source, labeled SIMULATED. Built and checked in the iPhone simulator Dec 25; **not on the phone or in AR yet, doesn't save the plan yet, ignores placed equipment**
   - [ ] 🍏 Whole crew, waiting spot, red reasons
   - [ ] 🍏 The equipment check on a placed machine in Workspace (engine done, see above)
   - [ ] 🍏 The same playback in Walkthrough, then the surprise reading

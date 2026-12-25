@@ -1,0 +1,588 @@
+/*
+Scan-to-Plan addition: "Get the source out" on the phone (Play the plan, PRD S8).
+
+What shows where, so it never becomes a wall of numbers:
+  In the room      only things that have a real spot in it: the person, the pole, the source, the container, the way in, and the floor
+                   colors that move with the source. No floating text.
+  On the card      one thing at a time: where does the container go -> Play -> what's happening and their dose -> why it breaks and the fixes.
+  Change numbers   everything else, hidden until you ask.
+The Workspace puts its own buttons and layers away while this is open, like it does for the Rundown.
+
+The math is SourceRetrieval.swift, the figures are PlanFigures.swift (both shared with the Mac preview). This file is PlanStage (3D),
+PlanCard (the card) and PlanPlayer (what happens when). The source is MADE UP and much stronger than the scan's own simulated
+survey, whose dose would never reach a limit. Everything is SIMULATED; under the limit here is not a clearance to go in.
+*/
+
+import RealityKit
+import UIKit
+import simd
+
+private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv / 10) }
+
+// MARK: - In the room
+
+/// Everything sits in the scan's frame, `floorY` up, so it moves and scales with the room.
+@MainActor final class PlanStage {
+    static let name = "PlanStage"
+    static let stripes = [EquipmentModels.color(0.20, 0.45, 0.95), EquipmentModels.color(0.15, 0.70, 0.45), EquipmentModels.color(0.75, 0.30, 0.85), EquipmentModels.color(0.98, 0.80, 0.20)]
+    let root = Entity()
+    private let heat: HeatMapGrid, room: RoomLayout
+    private let source = PlanFigures.source(), box = PlanFigures.container(), doorMark = Entity(), glow: ModelEntity
+    private var people: [PersonFigure] = [], walked: [[Float]] = []
+    private var texture: TextureResource?, glowKey = "", glowAt = 0.0
+    private var run: RetrievalRun?, plan: RetrievalPlan?, speed = 0.5, limit = 1000.0
+
+    init(heat: HeatMapGrid, room: RoomLayout, floorY: Float) {
+        self.heat = heat; self.room = room
+        let w = Float(heat.width) * heat.resolution, d = Float(heat.height) * heat.resolution
+        glow = ModelEntity(mesh: .generatePlane(width: w, depth: d), materials: [])
+        glow.position = [heat.originX + w / 2, 0.025, heat.originZ + d / 2]
+        glow.isEnabled = false
+        RoomModelBuilder.setDrawOrder(glow, 1)                              // on the floor, under the see-through walls
+        root.name = Self.name
+        root.position.y = floorY
+        for (i, halo) in source.children.enumerated() { if let halo = halo as? ModelEntity { RoomModelBuilder.setDrawOrder(halo, 100_010 + Int32(i)) } }
+        // The way in: a green ring on the floor
+        for k in 0..<20 {
+            let a = Float(k) / 20 * 2 * .pi, dot = EquipmentModels.box([0.11, 0.03, 0.06], at: [cos(a) * 0.32, 0.04, sin(a) * 0.32], EquipmentModels.color(0.20, 0.85, 0.40))
+            dot.orientation = simd_quatf(angle: -a + .pi / 2, axis: [0, 1, 0])
+            doorMark.addChild(dot)
+        }
+        for e in [glow, source, box.root, doorMark] { root.addChild(e) }
+        box.root.isEnabled = false
+    }
+
+    /// Before there's a run: just where things are
+    func place(_ plan: RetrievalPlan, hasContainer: Bool) {
+        self.plan = plan; run = nil
+        clearPeople()
+        source.isEnabled = true; source.position = [plan.source.x, 0.1, plan.source.y]
+        doorMark.position = [plan.door.x, 0, plan.door.y]
+        box.root.isEnabled = hasContainer; box.root.position = [plan.container.x, 0, plan.container.y]
+        box.lid.position = [0, 0.62, 0]; box.lid.isEnabled = true
+        paintFloor(plan.source, inContainer: false)
+    }
+
+    func load(_ run: RetrievalRun, _ plan: RetrievalPlan, speed: Double) {
+        place(plan, hasContainer: true)
+        self.run = run; self.speed = speed; limit = run.limit
+        people = run.people.map { PersonFigure(stripe: Self.stripes[($0.number - 1) % 4]) }
+        for p in people { RoomModelBuilder.setDrawOrder(p.shadow, 2); root.addChild(p.root); root.addChild(p.poleEntity) }
+        walked = run.people.map { p in
+            p.keyframes.indices.reduce(into: [Float]()) { $0.append($1 == 0 ? 0 : $0[$1 - 1] + simd_distance(p.keyframes[$1 - 1].position, p.keyframes[$1].position)) }
+        }
+        show(0)
+    }
+
+    private func clearPeople() {
+        for p in people { p.root.removeFromParent(); p.poleEntity.removeFromParent() }
+        people = []
+    }
+
+    /// Everything as it is `t` seconds after Play
+    func show(_ t: Double) {
+        guard let run, let plan else { return }
+        let (s, inside) = run.sourceNow(t), end = run.source.last!.time
+        var height: Float = 0.08
+        if let who = run.people.first(where: { [.carrying, .puttingAway].contains($0.now(t).step) }) {
+            height = RetrievalRun.carryHeight(at: t, in: room) { let u = min(max($0, 0), end - 0.01); return (who.now(u).at, run.sourceNow(u).at) }
+            if t > end - plan.putAwaySeconds {                              // up over the rim, then down into it
+                let f = Float((t - (end - plan.putAwaySeconds)) / plan.putAwaySeconds)
+                height += (1 - height) * min(f * 2, 1) * (f < 0.8 ? 1 : (1 - f) / 0.2 * 0.6 + 0.4)
+            }
+        }
+        source.isEnabled = !inside
+        source.position = [s.x, height, s.y]
+        box.lid.isEnabled = inside || t < end - plan.putAwaySeconds         // open while it goes in
+        for (k, p) in run.people.enumerated() { pose(people[k], p, k, t, source: [s.x, height, s.y], run: run) }
+        paintFloor(s, inContainer: inside)
+    }
+
+    private func pose(_ figure: PersonFigure, _ p: RetrievalPerson, _ k: Int, _ t: Double, source: SIMD3<Float>, run: RetrievalRun) {
+        let q = p.now(t), frames = p.keyframes, last = frames.last!.time
+        var at = q.at, pace: Float = 0, far = walked[k][q.index]
+        if q.index + 1 < frames.count {
+            let d = simd_distance(frames[q.index].position, frames[q.index + 1].position)
+            far += d * q.part
+            if d > 1e-4 { pace = Float(speed) }
+        }
+        // Facing: averaged over 1.4 s so nobody snaps around. Working: towards the source. Carrying: the way they walk, turned a little to the pole
+        func face(_ u: Double) -> SIMD2<Float> {
+            let u = min(max(u, 0), last), w = p.now(u), pole = simd_normalize(run.sourceNow(u).at - w.at + SIMD2(1e-4, 0))
+            let go = p.now(min(u + 0.4, last)).at - p.now(max(u - 0.4, 0)).at, ahead = simd_length(go) > 0.05 ? simd_normalize(go) : pole
+            if [.pickingUp, .grabbing, .settingDown, .puttingAway].contains(w.step) { return pole }
+            return w.step == .carrying ? simd_normalize(ahead + pole * 0.45 + SIMD2(1e-4, 0)) : ahead
+        }
+        let ahead = (0..<9).reduce(SIMD2<Float>.zero) { $0 + face(t + (Double($1) / 8 - 0.5) * 1.4) }
+        // More than one person: they wait and stand next to each other, not inside each other
+        let slot = SIMD2<Float>(0, (Float(k) - Float(run.people.count - 1) / 2) * 0.6)
+        if q.step == .waiting || q.step == .walkingIn { at += slot * max(0, 1 - far / 2) }
+        if q.step == .out || q.step == .walkingOut { at += slot * max(0, 1 - (walked[k].last! - far)) }
+        let working = [.pickingUp, .grabbing, .carrying, .settingDown, .puttingAway].contains(q.step)
+        figure.pose(at: [at.x, 0, at.y], heading: simd_length(ahead) > 1e-3 ? simd_normalize(ahead) : SIMD2(1, 0), walked: far, speed: pace,
+                    poleTo: working ? source : nil, busy: Float(t))
+        figure.alarm(q.dose > limit * 1.0001)
+    }
+
+    /// The radiation on the floor right now, from the same formula and walls as the engine. A new picture at most 10 times a second
+    private func paintFloor(_ s: SIMD2<Float>, inContainer: Bool) {
+        guard let plan else { return }
+        let key = String(format: "%.2f %.2f %.0f", s.x, s.y, plan.sourceRateAt1m) + "\(inContainer)", now = CACurrentMediaTime()
+        guard key != glowKey, glowKey.isEmpty || now - glowAt > 0.1 else { return }
+        glowKey = key; glowAt = now
+        let w = heat.width, h = heat.height, heat = heat, room = room
+        let strength = plan.sourceRateAt1m * (inContainer ? LeadShield.transmission(thickness: plan.containerLead) : 1)
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        pixels.withUnsafeMutableBufferPointer { b in
+            nonisolated(unsafe) let out = b
+            DispatchQueue.concurrentPerform(iterations: h) { row in
+                for col in 0..<w where heat.inside[row * w + col] {
+                    let p = heat.cellCenter(col: col, row: row), r = max(Double(simd_distance(p, s)), RadiationPhysics.minDistance)
+                    let c = Self.color(strength * room.transmission(from: SIMD3(s.x, 1, s.y), to: SIMD3(p.x, 1, p.y)) / (r * r)), i = (row * w + col) * 4
+                    for k in 0..<3 { out[i + k] = UInt8(c[k] * c.w * 255) }
+                    out[i + 3] = UInt8(c.w * 255)
+                }
+            }
+        }
+        guard let data = CGDataProvider(data: Data(pixels) as CFData),
+              let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return }
+        if let texture { try? texture.replace(withImage: image, options: .init(semantic: .color)); return }
+        guard let new = try? TextureResource.generate(from: image, options: .init(semantic: .color)) else { return }
+        texture = new
+        var m = UnlitMaterial()
+        m.color = .init(tint: .white, texture: .init(new))
+        m.blending = .transparent(opacity: 1.0)
+        glow.model?.materials = [m]
+        glow.isEnabled = true
+    }
+
+    /// uSv/h -> color and opacity: one step per factor of ten, from 1 mrem/h (pale yellow) to 10,000 (dark red). Same scale as the Mac preview
+    nonisolated private static func color(_ v: Double) -> SIMD4<Double> {
+        let bands: [SIMD4<Double>] = [[1, 0.93, 0.45, 0.8], [1, 0.75, 0.2, 0.85], [0.97, 0.47, 0.1, 0.9], [0.82, 0.13, 0.1, 0.92], [0.42, 0.02, 0.18, 0.95]]
+        guard v >= 10 else { return .zero }
+        let l = min(log10(v / 10), 4), i = min(Int(l), 3)
+        return bands[i] + (bands[i + 1] - bands[i]) * (l - Double(i))
+    }
+}
+
+extension RetrievalPerson {
+    /// Where they are, their dose and what they're doing at a moment. `index` = the keyframe before it, `part` = how far to the next one
+    func now(_ t: Double) -> (at: SIMD2<Float>, dose: Double, step: RetrievalStep, index: Int, part: Float) {
+        guard let n = keyframes.firstIndex(where: { $0.time > t }) else { let l = keyframes.last!; return (l.position, l.dose, .out, keyframes.count - 1, 0) }
+        guard n > 0 else { return (keyframes[0].position, 0, keyframes[0].step, 0, 0) }
+        let a = keyframes[n - 1], b = keyframes[n], f = (t - a.time) / (b.time - a.time)
+        return (a.position + (b.position - a.position) * Float(f), a.dose + (b.dose - a.dose) * f, a.step, n - 1, Float(f))
+    }
+}
+
+extension RetrievalRun {
+    func sourceNow(_ t: Double) -> (at: SIMD2<Float>, inContainer: Bool) {
+        guard let n = source.firstIndex(where: { $0.time > t }), n > 0 else { let l = t <= 0 ? source[0] : source.last!; return (l.position, l.inContainer) }
+        let a = source[n - 1], b = source[n]
+        return (a.position + (b.position - a.position) * Float((t - a.time) / (b.time - a.time)), false)
+    }
+}
+
+// MARK: - The card
+
+/// Shows one state at a time; PlanPlayer decides which.
+@MainActor final class PlanCard: UIView {
+    private let stack = UIStackView()
+
+    init() {
+        super.init(frame: .zero)
+        overrideUserInterfaceStyle = .dark
+        maximumContentSizeCategory = .accessibilityMedium
+        backgroundColor = UIColor.black.withAlphaComponent(0.8)
+        layer.cornerRadius = 18
+        stack.axis = .vertical
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func fill(_ rows: [UIView], alarm: Bool = false) {
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        rows.forEach(stack.addArrangedSubview)
+        layer.borderWidth = alarm ? 2 : 0
+        layer.borderColor = UIColor.systemRed.cgColor
+        UIAccessibility.post(notification: .layoutChanged, argument: rows.first)
+    }
+
+    static func text(_ s: String, _ style: UIFont.TextStyle = .subheadline, bold: Bool = false, color: UIColor = .white) -> UILabel {
+        let l = UILabel()
+        l.text = s
+        let base = UIFont.preferredFont(forTextStyle: style)
+        l.font = bold ? UIFontMetrics(forTextStyle: style).scaledFont(for: .systemFont(ofSize: UIFont.preferredFont(forTextStyle: style, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize, weight: .semibold)) : base
+        l.adjustsFontForContentSizeCategory = true
+        l.textColor = color
+        l.numberOfLines = 0
+        return l
+    }
+
+    static func header(_ title: String, color: UIColor = .white, close: @escaping () -> Void) -> UIView {
+        let x = symbol("xmark", "Close", close)
+        let row = UIStackView(arrangedSubviews: [text(title, .headline, color: color), x])
+        row.alignment = .center
+        return row
+    }
+
+    static func symbol(_ name: String, _ label: String, _ action: @escaping () -> Void) -> UIButton {
+        var c = UIButton.Configuration.plain()
+        c.image = UIImage(systemName: name)
+        c.baseForegroundColor = .white
+        c.contentInsets = .zero
+        let b = UIButton(configuration: c, primaryAction: UIAction { _ in action() })
+        b.accessibilityLabel = label
+        b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        b.setContentHuggingPriority(.required, for: .horizontal)
+        return b
+    }
+
+    static func button(_ title: String, _ image: String? = nil, main: Bool = false, _ action: @escaping () -> Void) -> UIButton {
+        var c = UIButton.Configuration.filled()
+        c.title = title
+        c.image = image.flatMap { UIImage(systemName: $0) }
+        c.imagePadding = 8
+        c.baseForegroundColor = .white
+        c.baseBackgroundColor = main ? RouteLayer.routeColor : UIColor.white.withAlphaComponent(0.16)
+        c.background.cornerRadius = 12
+        c.titleTextAttributesTransformer = .init { var a = $0; a.font = .preferredFont(forTextStyle: .headline); return a }
+        let b = UIButton(configuration: c, primaryAction: UIAction { _ in action() })
+        b.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+        return b
+    }
+
+    /// Words on the left, a value on the right
+    static func pair(_ left: UILabel, _ right: UILabel) -> UIStackView {
+        right.textAlignment = .right
+        right.setContentCompressionResistancePriority(.required, for: .horizontal)
+        right.setContentHuggingPriority(.required, for: .horizontal)
+        let row = UIStackView(arrangedSubviews: [left, right])
+        row.spacing = 12
+        return row
+    }
+}
+
+// MARK: - What happens when
+
+@MainActor final class PlanPlayer {
+    static let curies = 120.0                                               // the made-up source, the same as in the Mac preview
+    static let ratePerCurie = 2900.0                                        // uSv/h at 1 m per Ci, Cs-137 (docs/SOURCES.md)
+
+    enum Target: Int { case container, source, door }
+
+    let card = PlanCard(), stage: PlanStage
+    var onClose: (() -> Void)?
+    private let heat: HeatMapGrid, room: RoomLayout
+    private var settings = RouterSettings()
+    private var plan: RetrievalPlan
+    private var curies = PlanPlayer.curies { didSet { plan.sourceRateAt1m = curies * Self.ratePerCurie } }
+    private var hasContainer = false, target = Target.container
+    private var run: RetrievalRun?, fixes: [RetrievalFix]?                  // nil = still being worked out
+    private var time = 0.0, playing = false, rate = 4.0, lastTick = 0.0, passedStop = false, showsBreak = false
+    private var job = 0                                                     // counts up, so an old answer that comes in late is ignored
+    // What changes while it plays
+    private let stepLabel = PlanCard.text("", .headline), clock = PlanCard.text("0:00"), slider = UISlider()
+    private var doseLabels: [UILabel] = [], doseBars: [UIProgressView] = []
+    private var playButton: UIButton?
+
+    init(heat: HeatMapGrid, room: RoomLayout, floorY: Float, door: SIMD2<Float>, source: SIMD2<Float>) {
+        self.heat = heat; self.room = room
+        settings.doseLimitMicroSv = 1000                                    // 100 mrem, an example
+        plan = RetrievalPlan(door: door, source: source, sourceRateAt1m: Self.curies * Self.ratePerCurie, container: source)
+        stage = PlanStage(heat: heat, room: room, floorY: floorY)
+        stage.place(plan, hasContainer: false)
+        slider.minimumTrackTintColor = .white
+        slider.accessibilityLabel = "Time"
+        slider.addAction(UIAction { [weak self] _ in self?.scrub() }, for: .valueChanged)
+        clock.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium)
+        askWhere()
+    }
+
+    // MARK: Before Play
+
+    private var header: UIView { PlanCard.header("Get the source out") { [weak self] in self?.onClose?() } }
+
+    private func askWhere(problem: String? = nil) {
+        playing = false
+        var rows = [header]
+        let ask = ["Where does the lead container go?", "Where is the source?", "Where do people come in?"][target.rawValue]
+        rows.append(PlanCard.text(ask, .title3, bold: true))
+        rows.append(PlanCard.text(problem ?? "Tap the floor of the model.", color: problem == nil ? .lightGray : .systemOrange))
+        rows.append(targets())
+        card.fill(rows)
+    }
+
+    private func targets() -> UIView {
+        let s = UISegmentedControl(items: ["Container", "Source", "Way in"])
+        s.selectedSegmentIndex = target.rawValue
+        s.addAction(UIAction { [weak self, weak s] _ in
+            guard let self, let s, let t = Target(rawValue: s.selectedSegmentIndex) else { return }
+            self.target = t
+            if self.hasContainer, self.run != nil { self.ready() } else { self.askWhere() }
+        }, for: .valueChanged)
+        s.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        return s
+    }
+
+    private func ready() {
+        playing = false
+        showsBreak = false
+        let people = plan.crew == 1 ? "1 person" : "Up to \(plan.crew) people"
+        card.fill([header,
+                   PlanCard.pair(PlanCard.text("\(people) · \(String(format: "%g", plan.poleLength)) m pole"), PlanCard.text("Limit \(mrem(settings.doseLimitMicroSv)) mrem")),
+                   targets(),
+                   PlanCard.text("Tap the floor to move the \(["container", "source", "way in"][target.rawValue]).", .footnote, color: .lightGray),
+                   PlanCard.button("Play the plan", "play.fill", main: true) { [weak self] in self?.play(from: 0) },
+                   PlanCard.button("Change numbers") { [weak self] in self?.numbers() }])
+    }
+
+    /// A tap on the floor of the model
+    func tapped(_ spot: SIMD2<Float>?) {
+        guard !playing, let spot, time == 0 || run == nil else { return }
+        let before = plan
+        switch target {
+        case .container: plan.container = spot; hasContainer = true
+        case .source: plan.source = spot
+        case .door: plan.door = spot
+        }
+        work(near: target == .container, before: before)
+    }
+
+    /// Plays the plan through the engine, away from the main thread. A container spot that doesn't fit moves to the closest one that does
+    private func work(near: Bool = false, before: RetrievalPlan? = nil, thenPlay: Bool = false) {
+        guard hasContainer else { target = .container; stage.place(plan, hasContainer: false); askWhere(); return }
+        job += 1
+        stage.place(plan, hasContainer: true)                               // you see your tap at once
+        card.fill([header, PlanCard.text("Working it out…", color: .lightGray)])
+        let id = job, wanted = plan, heat = heat, room = room, settings = settings
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let grid = RouteGrid(heat: heat, room: room, settings: settings)
+            var spots = [wanted.container]
+            if near {
+                let all = (0..<(heat.width * heat.height)).filter { heat.inside[$0] }.map { heat.cellCenter(col: $0 % heat.width, row: $0 / heat.width) }
+                spots += all.filter { simd_distance($0, wanted.container) < 0.8 }.sorted { simd_distance($0, wanted.container) < simd_distance($1, wanted.container) }
+            }
+            var found: (RetrievalPlan, RetrievalRun)?, problem: RetrievalError?
+            for spot in spots {
+                var p = wanted; p.container = spot
+                do { found = (p, try RetrievalSimulator.run(p, grid: grid, room: room)); break } catch { problem = problem ?? error as? RetrievalError }
+            }
+            let result = found, why = problem
+            await MainActor.run { self?.worked(id, result, why, before, thenPlay) }
+            // The fixes take longer (many plans played through), so they come in while you're already watching
+            guard let (p, x) = result, x.problem != nil else { return }
+            let fixes = RetrievalSimulator.fixes(p, grid: grid, room: room)
+            await MainActor.run { self?.gotFixes(id, fixes) }
+        }
+    }
+
+    private func worked(_ id: Int, _ found: (RetrievalPlan, RetrievalRun)?, _ why: RetrievalError?, _ before: RetrievalPlan?, _ thenPlay: Bool) {
+        guard id == job else { return }
+        guard let (p, r) = found else {
+            if let before { plan = before; hasContainer = run != nil }      // that tap didn't work: everything stays where it was
+            else { run = nil }
+            if hasContainer, let run { stage.load(run, plan, speed: settings.walkingSpeed) } else { stage.place(plan, hasContainer: false) }
+            askWhere(problem: why?.rawValue)
+            return
+        }
+        plan = p; run = r; fixes = nil; time = 0; passedStop = false
+        stage.load(r, p, speed: settings.walkingSpeed)
+        if thenPlay { play(from: 0) } else { ready() }
+    }
+
+    private func gotFixes(_ id: Int, _ new: [RetrievalFix]) {
+        guard id == job else { return }
+        fixes = new
+        if showsBreak, let run, let problem = run.problem { broke(problem, run) }
+    }
+
+    // MARK: Change numbers
+
+    private func numbers() {
+        var rows: [UIView] = [PlanCard.header("Change numbers") { [weak self] in self?.work() }]
+        func slide(_ name: String, _ value: Double, _ range: ClosedRange<Double>, _ step: Double, _ show: @escaping (Double) -> String, _ set: @escaping (PlanPlayer, Double) -> Void) {
+            let label = PlanCard.text(show(value)), s = UISlider()
+            s.minimumValue = Float(range.lowerBound); s.maximumValue = Float(range.upperBound); s.value = Float(value)
+            s.minimumTrackTintColor = RouteLayer.routeColor
+            s.accessibilityLabel = name
+            s.addAction(UIAction { [weak self, weak s, weak label] _ in
+                guard let self, let s else { return }
+                let v = (Double(s.value) / step).rounded() * step
+                label?.text = show(v); s.accessibilityValue = show(v); set(self, v)
+            }, for: .valueChanged)
+            let title = PlanCard.text(name, .footnote)
+            title.widthAnchor.constraint(equalToConstant: 96).isActive = true
+            label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+            label.textAlignment = .right
+            label.widthAnchor.constraint(equalToConstant: 74).isActive = true
+            let row = UIStackView(arrangedSubviews: [title, s, label])
+            row.spacing = 10; row.alignment = .center
+            rows.append(row)
+        }
+        slide("People", Double(plan.crew), 1...4, 1, { String(format: "%.0f", $0) }) { $0.plan.crew = Int($1) }
+        slide("Limit, each", settings.doseLimitMicroSv / 10, 50...1000, 50, { String(format: "%.0f mrem", $0) }) { $0.settings.doseLimitMicroSv = $1 * 10 }
+        slide("Source", curies, 10...300, 10, { String(format: "%.0f Ci", $0) }) { $0.curies = $1 }
+        slide("Pole", Double(plan.poleLength), 1...4, 0.5, { String(format: "%.1f m", $0) }) { $0.plan.poleLength = Float($1) }
+        slide("Walking", settings.walkingSpeed, 0.3...1.5, 0.1, { String(format: "%.1f m/s", $0) }) { $0.settings.walkingSpeed = $1 }
+        slide("Picking it up", plan.pickUpSeconds, 5...60, 5, { String(format: "%.0f s", $0) }) { $0.plan.pickUpSeconds = $1 }
+        slide("Putting it in", plan.putAwaySeconds, 5...60, 5, { String(format: "%.0f s", $0) }) { $0.plan.putAwaySeconds = $1 }
+        rows.append(PlanCard.text("Example numbers and estimates, SIMULATED.", .caption1, color: .lightGray))
+        rows.append(PlanCard.button("Done", main: true) { [weak self] in self?.work() })
+        card.fill(rows)
+    }
+
+    // MARK: Playing
+
+    private func play(from t: Double) {
+        guard let run else { return }
+        time = t
+        showsBreak = false
+        if t == 0 { passedStop = false }
+        slider.maximumValue = Float(run.duration)
+        doseLabels = run.people.map { _ in let l = PlanCard.text(""); l.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium); return l }
+        doseBars = run.people.map { _ in let b = UIProgressView(progressViewStyle: .bar); b.trackTintColor = UIColor.white.withAlphaComponent(0.18)
+            b.heightAnchor.constraint(equalToConstant: 8).isActive = true; b.layer.cornerRadius = 4; b.clipsToBounds = true; return b }
+        var rows: [UIView] = []
+        let top = UIStackView(arrangedSubviews: [stepLabel, PlanCard.symbol("xmark", "Stop") { [weak self] in self?.stopPlaying() }])
+        top.alignment = .center
+        rows.append(top)
+        for (k, p) in run.people.enumerated() {
+            let who = PlanCard.text(""), name = NSMutableAttributedString(string: "●  ", attributes: [.foregroundColor: PlanStage.stripes[(p.number - 1) % 4]])
+            name.append(NSAttributedString(string: run.people.count == 1 ? "Their dose" : "Person \(p.number)"))
+            who.attributedText = name                                       // the dot is the color they have in the room
+            rows.append(PlanCard.pair(who, doseLabels[k]))
+            rows.append(doseBars[k])
+        }
+        let toggle = PlanCard.symbol("pause.fill", "Pause") { [weak self] in self?.togglePlay() }
+        toggle.configuration?.background.backgroundColor = RouteLayer.routeColor
+        toggle.configuration?.background.cornerRadius = 22
+        playButton = toggle
+        let faster = PlanCard.button("\(Int(rate))x") { }
+        faster.accessibilityLabel = "Speed"
+        faster.addAction(UIAction { [weak self, weak faster] _ in
+            guard let self else { return }
+            self.rate = self.rate == 1 ? 4 : self.rate == 4 ? 8 : 1
+            faster?.configuration?.title = "\(Int(self.rate))x"
+        }, for: .touchUpInside)
+        faster.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        clock.widthAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        let controls = UIStackView(arrangedSubviews: [toggle, slider, clock, faster])
+        controls.spacing = 10; controls.alignment = .center
+        rows.append(controls)
+        card.fill(rows)
+        setPlaying(true)
+        show()
+    }
+
+    private func setPlaying(_ on: Bool) {
+        playing = on
+        lastTick = CACurrentMediaTime()
+        playButton?.configuration?.image = UIImage(systemName: on ? "pause.fill" : "play.fill")
+        playButton?.accessibilityLabel = on ? "Pause" : "Play"
+    }
+
+    private func togglePlay() { setPlaying(!playing) }
+
+    private func stopPlaying() {
+        time = 0; passedStop = false
+        setPlaying(false)
+        stage.show(0)
+        ready()
+    }
+
+    private func scrub() {
+        guard let run else { return }
+        setPlaying(false)
+        time = Double(slider.value)
+        if let stop = run.problem?.time { passedStop = time >= stop }        // they looked past it themselves
+        show()
+    }
+
+    /// Every frame
+    func tick() {
+        guard playing, let run else { return }
+        let now = CACurrentMediaTime()
+        time += min(now - lastTick, 0.1) * rate
+        lastTick = now
+        if let problem = run.problem, !passedStop, time >= problem.time {
+            time = problem.time; passedStop = true
+            show(); setPlaying(false); broke(problem, run)
+            return
+        }
+        if time >= run.duration { time = run.duration; show(); setPlaying(false); finished(run); return }
+        show()
+    }
+
+    private func show() {
+        guard let run else { return }
+        stage.show(time)
+        slider.value = Float(time)
+        clock.text = String(format: "%d:%02d", Int(time) / 60, Int(time) % 60)
+        let states = run.people.map { $0.now(time) }
+        if let busy = states.first(where: { ![.waiting, .out].contains($0.step) }) ?? states.last { stepLabel.text = busy.step.inWords.prefix(1).uppercased() + busy.step.inWords.dropFirst() }
+        for (k, s) in states.enumerated() {
+            let part = s.dose / run.limit
+            doseLabels[k].text = "\(mrem(s.dose)) of \(mrem(run.limit)) mrem"
+            doseBars[k].progress = Float(min(part, 1))
+            doseBars[k].progressTintColor = part > 1.0001 ? .systemRed : part > 0.5 ? .systemOrange : .systemYellow
+        }
+    }
+
+    // MARK: How it ends
+
+    private func broke(_ problem: RetrievalProblem, _ run: RetrievalRun) {
+        showsBreak = true
+        var why = "They would go over \(mrem(run.limit)) mrem while \(problem.overStep.inWords)"
+        if let left = problem.metersLeftToCarry { why += ", \(String(format: "%.0f", max(left, 1))) m from the container" }
+        var rows = [PlanCard.header("This plan breaks", color: .systemRed) { [weak self] in self?.stopPlaying() },
+                    PlanCard.text(why + ". " + (problem.time > 0 && problem.shareOfLimit > 0 ? "This is the last moment to turn back." : "Don't go in."))]
+        let fixes = fixes ?? []
+        if self.fixes == nil { rows.append(PlanCard.text("Looking for a fix…", color: .lightGray)) }
+        else if fixes.isEmpty { rows.append(PlanCard.text("No single change tried here is enough.", color: .lightGray)) }
+        else {
+            rows.append(PlanCard.pair(PlanCard.text("Try a fix", .footnote, color: .lightGray), PlanCard.text("Highest dose, mrem", .footnote, color: .lightGray)))
+            for fix in fixes.prefix(3) {
+                let b = PlanCard.button(fix.title) { [weak self] in self?.use(fix) }
+                b.contentHorizontalAlignment = .leading
+                let n = PlanCard.text(mrem(fix.highestDose), .headline)
+                n.translatesAutoresizingMaskIntoConstraints = false
+                n.isUserInteractionEnabled = false
+                b.addSubview(n)
+                NSLayoutConstraint.activate([n.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -14), n.centerYAnchor.constraint(equalTo: b.centerYAnchor)])
+                b.accessibilityValue = "highest dose \(mrem(fix.highestDose)) millirem"
+                rows.append(b)
+            }
+        }
+        rows.append(PlanCard.button("Keep watching", "play.fill") { [weak self] in guard let self else { return }; self.play(from: self.time) })
+        card.fill(rows, alarm: true)
+    }
+
+    private func use(_ fix: RetrievalFix) {
+        plan = fix.plan
+        showsBreak = false
+        work(thenPlay: true)
+    }
+
+    private func finished(_ run: RetrievalRun) {
+        let over = run.problem != nil
+        var rows = [PlanCard.header(over ? "Over the limit" : "Under the limit in this simulation", color: over ? .systemRed : .white) { [weak self] in self?.stopPlaying() },
+                    PlanCard.pair(PlanCard.text(run.people.count == 1 ? "Their dose" : "Highest of \(run.people.count) people"), PlanCard.text("\(mrem(run.highestDose)) of \(mrem(run.limit)) mrem"))]
+        if run.placingDose >= 10 { rows.append(PlanCard.text("Putting the container there first: about \(mrem(run.placingDose)) mrem for whoever does it.", .footnote, color: .lightGray)) }
+        rows.append(PlanCard.button("Play again", "arrow.counterclockwise", main: true) { [weak self] in self?.play(from: 0) })
+        rows.append(PlanCard.button("Change the plan") { [weak self] in self?.stopPlaying() })
+        rows.append(PlanCard.text("Not a clearance to go in. Your team decides.", .caption1, color: .lightGray))
+        card.fill(rows, alarm: over)
+    }
+}

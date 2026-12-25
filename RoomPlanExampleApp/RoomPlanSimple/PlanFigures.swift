@@ -1,126 +1,176 @@
 /*
-Scan-to-Plan addition: what "Play the plan" looks like in 3D. A simulated person who walks, the pole, the source and the lead container,
-built from simple shapes in code like the equipment (EquipmentModels.swift), so the phone and the Mac preview share them.
+Scan-to-Plan addition: what "Play the plan" looks like in 3D: the crew, the pole, the source and the lead container.
+Built from simple shapes in code like the equipment (EquipmentModels.swift), so the phone and the Mac preview share them.
 
-The person is an average adult, all ESTIMATES: 1.75 m tall, 0.5 m wide at the shoulders (the simulation keeps the same 0.25 m to each
-side free), a step of about 0.45 m at a slow 0.5 m/s and longer when faster. The legs move with the DISTANCE walked, not with time,
-so the feet stay nearly put (a few cm of drift per step). One knee bends while that leg swings forward, and the hips drop a little when the legs are apart.
+The crew looks like the teammates in the live workspace (LiveFigure in LiveUI.swift) and the app icon: a round white helmet with a dark
+visor over a smooth body in that person's color. They still stand for PEOPLE: they take dose. Two things tell them apart from a live
+teammate: they stay just above the floor (with a shadow under them) and they have eyes and hands.
+As tall as a person (about 1.65 m) and 0.6 m wide at the helmet; the simulation keeps 0.25 m to each side free. Sizes are ESTIMATES.
 
-Local frame: origin on the floor between the feet, +x = forward, +y = up, +z = their right.
+Local frame: origin on the floor under them, +x = forward, +y = up, +z = their right.
 */
 
+import CoreGraphics
+import Foundation
 import RealityKit
 import simd
 
 @MainActor final class PersonFigure {
-    static let height: Float = 1.75, leg: Float = 0.86                      // ESTIMATES: overall height, hip to sole
+    static let height: Float = 1.65
     let root = Entity()
-    private let hips = Entity(), legs: [Entity], knees: [Entity], arms: [Entity], elbows: [Entity]
-    private let suit: [ModelEntity]
-    private let pole: ModelEntity
-    private let normal: EquipmentColor
+    /// See-through, so whoever shows it sets its draw order: after the floor colors
+    let shadow: ModelEntity
+    private let float = Entity(), head = Entity(), hands: [ModelEntity]
+    private let body: ModelEntity, eyes: [ModelEntity], pole: ModelEntity
+    private let color: EquipmentColor
     private var alarmed = false
+    private static let helmet = SIMD3<Float>(0.29, 0.275, 0.29), helmetY: Float = 1.37, glow = EquipmentModels.color(0.55, 0.93, 1)
 
     /// `stripe` = the color that tells people apart
     init(stripe: EquipmentColor) {
-        let yellow = EquipmentModels.color(0.97, 0.78, 0.16), shade = EquipmentModels.color(0.86, 0.66, 0.10), dark = EquipmentModels.color(0.16, 0.18, 0.21), skin = EquipmentModels.color(0.80, 0.60, 0.46)
-        normal = yellow
-        root.addChild(hips); hips.position.y = Self.leg
-        var parts: [ModelEntity] = []
-        func soft(_ size: SIMD3<Float>, _ at: SIMD3<Float>, _ c: EquipmentColor, into e: Entity, round: Float = 0.05) -> ModelEntity {
-            let m = ModelEntity(mesh: .generateBox(size: size, cornerRadius: min(round, size.min() / 2 * 0.98)), materials: [PlanFigures.finish(c)])
-            m.position = at; e.addChild(m); return m
+        color = stripe
+        var dark = EquipmentModels.material(EquipmentModels.color(0, 0, 0))
+        dark.blending = .transparent(opacity: 0.35)
+        shadow = ModelEntity(mesh: Self.turned([(r: 0, y: 0), (r: 0.24, y: 0)]), materials: [dark])
+        // A drop: wide at the shoulders, narrow at the bottom
+        let outline: [(r: Float, y: Float)] = (0...24).map { i in
+            let f = Float(i) / 24, wide = 0.245 * pow(sin(.pi * pow(f, 0.62)), 0.72)
+            return (r: i == 0 || i == 24 ? 0 : wide, y: 1.13 - f * 0.93)
         }
-        parts.append(soft([0.24, 0.20, 0.34], [0, 0.04, 0], yellow, into: hips))
-        parts.append(soft([0.25, 0.46, 0.34], [0, 0.33, 0], yellow, into: hips, round: 0.09))
-        _ = soft([0.262, 0.07, 0.352], [0, 0.36, 0], stripe, into: hips, round: 0.03)
-        parts.append(soft([0.13, 0.12, 0.13], [0, 0.60, 0], shade, into: hips, round: 0.04))
-        // Head: hood, face, mask
-        parts.append(soft([0.23, 0.27, 0.22], [0, 0.755, 0], yellow, into: hips, round: 0.10))
-        _ = soft([0.05, 0.13, 0.15], [0.10, 0.775, 0], skin, into: hips, round: 0.02)
-        _ = soft([0.07, 0.07, 0.11], [0.115, 0.715, 0], dark, into: hips, round: 0.03)
-        var legs: [Entity] = [], knees: [Entity] = [], arms: [Entity] = [], elbows: [Entity] = []
-        for side: Float in [-1, 1] {
-            let hip = Entity(), knee = Entity()
-            hip.position = [0, 0, side * 0.095]; hips.addChild(hip); legs.append(hip)
-            parts.append(soft([0.15, 0.46, 0.15], [0, -0.21, 0], shade, into: hip, round: 0.06))
-            knee.position = [0, -0.42, 0]; hip.addChild(knee); knees.append(knee)
-            parts.append(soft([0.13, 0.40, 0.13], [0, -0.18, 0], shade, into: knee, round: 0.05))
-            _ = soft([0.27, 0.09, 0.11], [0.05, -0.395, 0], dark, into: knee, round: 0.03)
-            let shoulder = Entity(), elbow = Entity()
-            shoulder.position = [0, 0.50, side * 0.195]; hips.addChild(shoulder); arms.append(shoulder)
-            parts.append(soft([0.11, 0.32, 0.10], [0, -0.14, 0], shade, into: shoulder, round: 0.045))
-            elbow.position = [0, -0.28, 0]; shoulder.addChild(elbow); elbows.append(elbow)
-            parts.append(soft([0.095, 0.27, 0.09], [0, -0.12, 0], shade, into: elbow, round: 0.04))
-            _ = soft([0.09, 0.10, 0.09], [0, -0.28, 0], dark, into: elbow, round: 0.04)
+        body = ModelEntity(mesh: Self.turned(outline), materials: [Self.paint(stripe)])
+        let egg: [(r: Float, y: Float)] = (0...20).map { let a = Float($0) / 20 * .pi; return (r: Self.helmet.x * sin(a), y: Self.helmet.y * cos(a)) }
+        let white = ModelEntity(mesh: Self.turned(egg), materials: [Self.paint(EquipmentModels.color(1, 1, 1))])
+        let visor = ModelEntity(mesh: Self.visor(), materials: [EquipmentModels.material(EquipmentModels.color(0.05, 0.06, 0.10))])
+        eyes = [Float(-1), 1].map { side in
+            let e = ModelEntity(mesh: .generateSphere(radius: 0.045), materials: [EquipmentModels.material(Self.glow)])
+            let a = side * 0.36                                              // around the helmet, on the visor
+            e.position = SIMD3(cos(a) * Self.helmet.x, 0, sin(a) * Self.helmet.z) * 1.035
+            e.orientation = simd_quatf(angle: -a, axis: [0, 1, 0])
+            e.scale = [0.25, 1.35, 0.85]
+            return e
         }
-        self.legs = legs; self.knees = knees; self.arms = arms; self.elbows = elbows; suit = parts
-        pole = EquipmentModels.box([1, 0.028, 0.028], at: .zero, EquipmentModels.color(0.45, 0.48, 0.52))
+        hands = (0..<2).map { _ in ModelEntity(mesh: .generateSphere(radius: 0.068), materials: [Self.paint(EquipmentModels.color(1, 1, 1))]) }
+        pole = EquipmentModels.box([1, 0.034, 0.034], at: .zero, EquipmentModels.color(0.80, 0.83, 0.88))
         pole.isEnabled = false
+
+        for part in [white, visor] + eyes { head.addChild(part) }
+        head.position.y = Self.helmetY
+        for part in [body, head] + hands { float.addChild(part) }
+        root.addChild(float)
+        shadow.position.y = 0.045
+        root.addChild(shadow)
     }
 
     /// The pole is in room coordinates, so it goes next to the figure and not inside it
     var poleEntity: Entity { pole }
 
-    /// How far one full cycle (two steps) takes them at this speed. ESTIMATE
-    static func stride(at speed: Float) -> Float { 0.6 + 0.6 * max(speed, 0.2) }
-
     /// `at` = spot on the floor (scan frame), `heading` = the way they face, `walked` = meters so far, `speed` = m/s now (0 = standing),
-    /// `poleTo` = the far end of the pole while they handle the source
+    /// `poleTo` = the far end of the pole while they handle the source, `busy` = the time, for the small movements
     func pose(at p: SIMD3<Float>, heading: SIMD2<Float>, walked: Float, speed: Float, poleTo end: SIMD3<Float>?, busy: Float = 0) {
         root.position = p
-        let yaw = atan2(-heading.y, heading.x), turn = simd_quatf(angle: yaw, axis: [0, 1, 0])
+        let turn = simd_quatf(angle: atan2(-heading.y, heading.x), axis: [0, 1, 0])
         root.orientation = turn
-        let moving: Float = speed > 0.05 ? 1 : 0, stride = Self.stride(at: speed)
-        let swing = asin(min(stride / 4 / Self.leg, 0.6)) * moving, phase = walked / stride * 2 * .pi
-        for (i, side) in [Float(0), .pi].enumerated() {
-            let s = sin(phase + side)
-            legs[i].orientation = simd_quatf(angle: swing * s, axis: [0, 0, 1])
-            knees[i].orientation = simd_quatf(angle: -1.0 * moving * max(cos(phase + side), 0) * min(swing / 0.27, 1.4), axis: [0, 0, 1])       // bent while this leg swings forward
-        }
-        hips.position.y = Self.leg * cos(swing * abs(sin(phase)))
-        // Lean in a little while working
-        hips.orientation = simd_quatf(angle: end != nil && moving == 0 ? -0.14 : -0.03 * moving, axis: [0, 0, 1])
+        // They glide: a light bob with the distance walked, leaning into it
+        let moving: Float = speed > 0.05 ? 1 : 0, phase = walked * 2 * .pi / 0.9
+        float.position.y = 0.02 + (moving > 0 ? 0.022 * sin(phase) : 0.010 * sin(busy * 1.8))
+        float.orientation = simd_quatf(angle: -0.07 * moving, axis: [0, 0, 1]) * simd_quatf(angle: 0.035 * moving * sin(phase / 2), axis: [1, 0, 0])
         guard let end else {
             pole.isEnabled = false
-            for (i, side) in [Float(0), .pi].enumerated() {                 // arms swing against the legs
-                arms[i].orientation = simd_quatf(angle: -swing * 0.9 * sin(phase + side), axis: [0, 0, 1])
-                elbows[i].orientation = simd_quatf(angle: 0.25 * moving + 0.08, axis: [0, 0, 1])
+            head.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
+            for (i, side) in [Float(-1), 1].enumerated() {                  // hands at their sides, swinging a little
+                hands[i].position = [0.05 + 0.07 * moving * sin(phase / 2 + (i == 0 ? 0 : .pi)), 0.78, side * 0.30]
             }
             return
         }
-        // Both hands on the pole, on the side the source is
-        let local = turn.inverse.act(end - p), behind = local.x < 0
-        let grip = p + turn.act([behind ? -0.05 : 0.27, 0.98 + 0.02 * sin(busy * 5), (behind ? 0.24 : 0.06) * (local.z >= 0 ? 1 : -1)])
-        let d = end - grip, length = max(simd_length(d), 0.01)
-        let butt = grip - d / length * 0.35
-        // Hands on the pole: both when it is in front, the near one when it trails behind
-        for i in 0..<2 {
-            let near = (i == 1) == (local.z >= 0)
-            guard !behind || near else {
-                arms[i].orientation = simd_quatf(angle: -swing * 0.9 * sin(phase + (i == 0 ? 0 : .pi)), axis: [0, 0, 1]); elbows[i].orientation = simd_quatf(angle: 0.3, axis: [0, 0, 1]); continue
-            }
-            hold(i, turn.inverse.act(grip + d / length * (near ? 0.12 : -0.08) - p))
-        }
+        // Both hands on the pole, on the side the source is. The helmet looks at the source, as far as a neck turns
+        let local = turn.inverse.act(end - p), side: Float = local.z >= 0 ? 1 : -1, behind = local.x < 0
+        head.orientation = simd_quatf(angle: -max(-1.1, min(1.1, atan2(local.z, local.x))), axis: [0, 1, 0])
+        let grip = p + turn.act([behind ? 0 : 0.30, 0.98, (behind ? 0.33 : 0.12) * side]), d = end - grip, length = max(simd_length(d), 0.01), way = d / length
+        let butt = grip - way * 0.22
+        for (i, along) in [Float(-0.10), 0.12].enumerated() { hands[i].setPosition(grip + way * along, relativeTo: root.parent) }
         pole.isEnabled = true
-        pole.scale = [length + 0.35, 1, 1]; pole.position = (butt + end) / 2
-        pole.orientation = simd_quatf(from: [1, 0, 0], to: d / length)
+        pole.scale = [length + 0.22, 1, 1]; pole.position = (butt + end) / 2
+        pole.orientation = simd_quatf(from: [1, 0, 0], to: way)
     }
 
-    /// Bend one arm so its hand reaches a point (in the figure's own frame): two equal bones, so the elbow angle follows from the distance
-    private func hold(_ i: Int, _ target: SIMD3<Float>) {
-        let bone: Float = 0.28, to = hips.orientation.inverse.act(target - hips.position) - arms[i].position
-        let far = min(max(simd_length(to), 0.08), bone * 1.98), bend = acos(far / 2 / bone)
-        arms[i].orientation = simd_quatf(from: [0, -1, 0], to: simd_normalize(to)) * simd_quatf(angle: -bend, axis: [0, 0, 1])
-        elbows[i].orientation = simd_quatf(angle: 2 * bend, axis: [0, 0, 1])
-    }
-
+    /// Over the limit: the body and the eyes turn red
     func alarm(_ on: Bool) {
         guard on != alarmed else { return }
         alarmed = on
-        for m in suit {
-            m.model?.materials = [PlanFigures.finish(on ? EquipmentModels.color(0.88, 0.16, 0.13) : normal)]
+        let red = EquipmentModels.color(0.93, 0.13, 0.12)
+        body.model?.materials = [Self.paint(on ? red : color)]
+        for e in eyes { e.model?.materials = [EquipmentModels.material(on ? EquipmentModels.color(1, 0.35, 0.3) : Self.glow)] }
+    }
+
+    // MARK: Shapes and paint (lit materials crashed on the big scan, see RoomModelBuilder, so the round shading is painted on)
+
+    /// Turns an outline (radius, height; top to bottom) around the y axis, like clay on a wheel
+    private static func turned(_ outline: [(r: Float, y: Float)]) -> MeshResource {
+        let sides = 32
+        var points: [SIMD3<Float>] = [], uv: [SIMD2<Float>] = []
+        for (i, p) in outline.enumerated() {
+            for s in 0...sides {
+                let a = Float(s) / Float(sides) * 2 * .pi                    // starts at the back, so the front is the middle of the picture
+                points.append([-cos(a) * p.r, p.y, sin(a) * p.r])
+                uv.append([Float(s) / Float(sides), 1 - Float(i) / Float(outline.count - 1)])
+            }
         }
+        return mesh(points, uv, across: sides, down: outline.count - 1)
+    }
+
+    /// A rounded patch on the front of the helmet
+    private static func visor() -> MeshResource {
+        let n = 20
+        var points: [SIMD3<Float>] = [], uv: [SIMD2<Float>] = []
+        for j in 0...n {
+            let v = Float(j) / Float(n) * 2 - 1, half = 0.92 * pow(max(0, 1 - pow(abs(v), 3)), 1 / 3)      // a box with very round corners
+            for i in 0...n {
+                let a = (Float(i) / Float(n) * 2 - 1) * half, up = -v * 0.48
+                points.append(SIMD3(cos(a) * cos(up), sin(up), sin(a) * cos(up)) * helmet * 1.025)
+                uv.append([0, 0])
+            }
+        }
+        return mesh(points, uv, across: n, down: n)
+    }
+
+    /// Both sides of every triangle, so it shows whichever way it is wound
+    private static func mesh(_ points: [SIMD3<Float>], _ uv: [SIMD2<Float>], across: Int, down: Int) -> MeshResource {
+        var corners: [UInt32] = []
+        for j in 0..<down {
+            for i in 0..<across {
+                let a = UInt32(j * (across + 1) + i), b = a + 1, c = a + UInt32(across + 1), d = c + 1
+                corners += [a, c, b, b, c, d, a, b, c, b, d, c]
+            }
+        }
+        var d = MeshDescriptor(name: "crew")
+        d.positions = MeshBuffers.Positions(points)
+        d.textureCoordinates = MeshBuffers.TextureCoordinates(uv)
+        d.primitives = .triangles(corners)
+        return (try? MeshResource.generate(from: [d])) ?? .generateSphere(radius: 0.2)
+    }
+
+    /// Lighter at the top, darker toward the bottom and the back
+    private static func paint(_ color: EquipmentColor) -> UnlitMaterial {
+        var m = UnlitMaterial()
+        if #available(iOS 18.0, macOS 15.0, *) { m = UnlitMaterial(applyPostProcessToneMap: false) }     // otherwise white comes out a bit gray
+        m.color = .init(tint: color)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let n = 64
+        var px = [UInt8](repeating: 255, count: n * n * 4)
+        for y in 0..<n {
+            for x in 0..<n {
+                let down = Double(y) / Double(n), front = (1 - cos(Double(x) / Double(n) * 2 * .pi)) / 2
+                let dark = 0.42 * pow(down, 1.3) + 0.12 * (1 - front), shine = max(0, 0.3 - down) * 0.9
+                for (k, c) in [r, g, b].enumerated() { let v = Double(c) * (1 - dark); px[(y * n + x) * 4 + k] = UInt8(max(0, min(1, v + (1 - v) * shine)) * 255) }
+            }
+        }
+        guard let data = CGDataProvider(data: Data(px) as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let image = CGImage(width: n, height: n, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: n * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                  provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent),
+              let texture = try? TextureResource.generate(from: image, options: .init(semantic: .color)) else { return m }
+        m.color = .init(tint: EquipmentModels.color(1, 1, 1), texture: .init(texture))
+        return m
     }
 }
 

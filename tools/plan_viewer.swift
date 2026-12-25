@@ -262,6 +262,8 @@ enum CameraKind: String, CaseIterable { case above = "From above", follow = "Fol
             shownRun = id; lastGlow = -1
             for p in people { p.root.removeFromParent(); p.poleEntity.removeFromParent() }
             people = run.people.map { PersonFigure(stripe: Stage.stripes[($0.number - 1) % 4]) }
+            glow.components.set(ModelSortGroupComponent(group: order, order: 0))         // floor colors first, then the shadows
+            for p in people { p.shadow.components.set(ModelSortGroupComponent(group: order, order: 1)) }
             for p in people { planThings.addChild(p.root); planThings.addChild(p.poleEntity) }
             walked = run.people.map { p in p.keyframes.indices.reduce(into: [Float]()) { $0.append($1 == 0 ? 0 : $0[$1 - 1] + simd_distance(p.keyframes[$1 - 1].position, p.keyframes[$1].position)) } }
         }
@@ -339,6 +341,7 @@ enum CameraKind: String, CaseIterable { case above = "From above", follow = "Fol
             var m = UnlitMaterial(); m.color = .init(tint: .white, texture: .init(new)); m.blending = .transparent(opacity: 1.0); glow.model!.materials = [m]
         }
     }
+    private let order = ModelSortGroup()
     private var glowTime = Date.distantPast, texture: TextureResource?
 
     /// mrem/h bands shared with the legend
