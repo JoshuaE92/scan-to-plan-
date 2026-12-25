@@ -48,7 +48,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var rundownLayers: [String: Bool]?          // replaces the layer toggles meanwhile; the person's own choices aren't touched
     private var routeResultBeforeRundown: RouteResult?
     private var labelBeforePlayer: String?
-    private var crew: WaitingCrew?                       // waits at the way in until you make a plan
+    private var guide: RoomGuide?                        // the little robot: stands on the menu, and flies into the room for the Rundown or a plan
+    private var menuTop: CGFloat?                        // the height they stand at on the screen
     private var player: (any RoomPlayer)?                      // "Get the source out" (PlanPlayer.swift): puts everything else away too
     private var placedAnchor: AnchorEntity?
     private var survey: SurveyData?
@@ -390,9 +391,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             } else {
                 editedAnchors = nil; editedFollowsDrawing = false
             }
-            let waiting = WaitingCrew(floorY: RoomModelBuilder.floorY(of: room))
-            roomContent.addChild(waiting.root)
-            crew = waiting
+            let robot = RoomGuide(floorY: RoomModelBuilder.floorY(of: room), room: try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")),
+                                  floor: try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")))
+            roomContent.addChild(robot.root)
+            guide = robot
             rebuildTagLayer()
             simulatedLabel.text = "  SIMULATED radiation  "
         } else {
@@ -714,7 +716,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         guard let content = roomContent else { return }
         let layerEntityNames = Set(Self.surveyLayerNames.values)
         for child in content.children {
-            if layerEntityNames.contains(child.name) || [PlanStage.name, WaitingCrew.name].contains(child.name) { continue }
+            if layerEntityNames.contains(child.name) || [PlanStage.name, RoomGuide.name].contains(child.name) { continue }
             child.isEnabled = isOn("Room")          // everything else in the room content is the scan's boxes
         }
         for (toggle, entityName) in Self.surveyLayerNames {
@@ -1077,25 +1079,40 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         chosenEntry ?? lastRoute?.points.first.map { SIMD2($0[0], $0[2]) } ?? survey?.readings.first.map { SIMD2($0.position.x, $0.position.z) }
     }
 
-    /// Every frame. The waiting one steps aside for a playing plan, the Rundown and a route on the floor (its start handle is on the same spot)
+    /// The robot's place on the screen (on top of the menu, on the right) as a place in the room: very close to the camera, and very small
+    private func menuSpot() -> Transform? {
+        guard let guide, guide.root.scene != nil else { return nil }
+        if !dock.isHidden { menuTop = menuTop.map { $0 + (dock.frame.minY - $0) * 0.2 } ?? dock.frame.minY }        // a panel opened: they ride up on it
+        guard let menuTop else { return nil }
+        let camera = arView.cameraTransform, turn = simd_float3x3(camera.rotation), ahead = -turn.columns.2, depth: Float = 0.2, tall: CGFloat = 64
+        func spot(_ y: CGFloat) -> SIMD3<Float>? {
+            arView.ray(through: view.convert(CGPoint(x: view.bounds.maxX - 52, y: y), to: arView)).map { $0.origin + $0.direction * (depth / simd_dot($0.direction, ahead)) }
+        }
+        guard let feet = spot(menuTop), let top = spot(menuTop - tall) else { return nil }
+        let upright = simd_quatf(simd_float3x3(columns: (turn.columns.2, turn.columns.1, -turn.columns.0)))         // their front to you, their up = the screen's up
+        return Transform(scale: SIMD3(repeating: simd_distance(feet, top) / PersonFigure.height / guide.root.scale(relativeTo: nil).x),
+                         rotation: guide.root.orientation(relativeTo: nil).inverse * upright, translation: guide.root.convert(position: feet, from: nil))
+    }
+
+    /// Every frame. While a plan plays, its first person is the robot, so this one is away
     private func moveCrew() {
         let eye = arView.cameraTransform.translation
         player?.tick(eye: eye)
-        guard let crew else { return }
-        let route = Self.surveyLayerNames["Route"].flatMap { roomContent?.findEntity(named: $0) }
-        crew.root.isEnabled = player == nil && rundownLayers == nil && isOn("Room") && !(route?.isEnabled ?? false)
-        if crew.root.isEnabled, let wayIn { crew.tick(at: wayIn, eye: eye) }
+        guard let guide else { return }
+        guard player == nil, let wayIn, let menu = menuSpot() else { guide.root.isEnabled = false; return }
+        guide.root.isEnabled = true
+        guide.tick(menu: menu, door: wayIn, eye: eye)
     }
 
     private func tappedCrew(at point: CGPoint) -> Bool {
-        guard let crew, crew.root.isEnabled else { return false }
+        guard let guide, guide.root.isEnabled else { return false }
         let camera = arView.cameraTransform, ahead = camera.rotation.act(SIMD3(0, 0, -1))
-        let near = crew.body.contains { spot in                             // anywhere from the feet to the helmet, and not behind you
+        let near = guide.body.contains { spot in                             // anywhere from the feet to the helmet, and not behind you
             guard simd_dot(spot - camera.translation, ahead) > 0.01, let p = arView.project(spot) else { return false }
             return hypot(p.x - point.x, p.y - point.y) < 30
         }
         guard near else { return false }
-        crew.cheer()
+        guide.cheer()
         dock.show(.route)
         return true
     }
@@ -1119,6 +1136,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             }
         }
         new.onClose = { [weak self] in self?.endPlayer() }
+        new.menu = { [weak self] in self?.menuSpot() }
         open(new, label: "SIMULATED: a made-up strong source")
     }
 
@@ -1162,6 +1180,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private func endPlayer() {
         guard let old = player else { return }
         player = nil
+        if let plan = old as? PlanPlayer { guide?.comeBack(from: plan.wayIn) }
         old.card.removeFromSuperview()
         old.stageRoot.removeFromParent()
         rundownLayers = nil
@@ -1230,6 +1249,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private func endRundown() {
         guard let card = rundownCard else { return }
         rundownCard = nil
+        guide?.finish()
         card.stop()
         card.removeFromSuperview()
         roomContent?.findEntity(named: RundownHighlight.name)?.removeFromParent()
@@ -1249,6 +1269,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         rundownLayers = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Tags": false, "Route": step.part == .plan]
         applyLayers()
         if let glow = RundownHighlight.make(step.target, room: room, floorY: RoomModelBuilder.floorY(of: room)) { roomContent.addChild(glow) }
+        guide?.explain(step, eye: arView.cameraTransform.translation)
         if step.target == .route { suggestRouteTapped() }      // it draws itself while you listen
     }
 

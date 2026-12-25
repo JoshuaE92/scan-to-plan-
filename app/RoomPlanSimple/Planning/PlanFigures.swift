@@ -68,6 +68,7 @@ import simd
     /// `poleTo` = the far end of the pole while they handle the source, `busy` = the time, for the small movements
     func pose(at p: SIMD3<Float>, heading: SIMD2<Float>, walked: Float, speed: Float, poleTo end: SIMD3<Float>?, busy: Float = 0) {
         root.position = p
+        groundShadow(p.y)
         float.scale = .one
         openEyes(1)
         let turn = simd_quatf(angle: atan2(-heading.y, heading.x), axis: [0, 1, 0])
@@ -99,6 +100,7 @@ import simd
     /// `facing` = turn the body this way instead. `cheer` 0...1 = one "ready!" (two small hops, hands up), `wave` 0...1 = one wave
     func wait(at p: SIMD3<Float>, look: SIMD3<Float>, facing: SIMD2<Float>? = nil, time: Double, cheer: Float = 0, wave: Float = 0) {
         root.position = p
+        groundShadow(p.y)
         pole.isEnabled = false
         let to = look - (p + [0, Self.helmetY, 0]), way = facing ?? SIMD2(to.x, to.z)
         if simd_length(way) > 0.01 {                                        // turns around smoothly, never snaps
@@ -119,6 +121,100 @@ import simd
             let lift = max(hands, i == 1 ? raised : 0), sway = i == 1 ? raised * 0.09 * sin(wave * 6 * .pi) : 0
             self.hands[i].position = [0.05 + 0.08 * lift, 0.78 + 0.012 * sin(t * 1.8 + 0.6) + 0.42 * lift, side * (0.30 + 0.10 * lift) + sway]
         }
+    }
+
+    /// On the menu: small, upright on the screen and facing you. `spot` = where, turned so its +x points at you
+    func stand(on spot: Transform, time: Double, cheer: Float, wave: Float) {
+        inside(spot) { wait(at: .zero, look: [5, Self.helmetY, 0], time: time, cheer: cheer, wave: wave) }
+    }
+
+    /// Between the menu and the room. `ahead` = the way they face, in the room's frame
+    func fly(through now: Transform, ahead: SIMD3<Float>, time: Double) {
+        let way = now.rotation.inverse.act(ahead)
+        inside(now) { fly(at: .zero, heading: [way.x, way.z], time: time, lean: 1) }
+    }
+
+    /// Poses them as if they stood on a floor, then moves, turns and sizes the whole figure. No shadow: there's no floor
+    private func inside(_ frame: Transform, _ pose: () -> Void) {
+        root.orientation = frame.rotation.inverse * root.orientation
+        pose()
+        root.transform = Transform(scale: frame.scale, rotation: simd_normalize(frame.rotation * root.orientation), translation: frame.translation)
+        shadow.isEnabled = false
+    }
+
+    /// In the air: leans into it, hands trailing. `p.y` = height over the floor; the shadow stays down there
+    func fly(at p: SIMD3<Float>, heading: SIMD2<Float>, time: Double, lean: Float? = nil) {
+        let fast = lean ?? min(simd_distance(root.position, p) / 0.05, 1)
+        moves(to: p, heading: heading, quick: 0.18)
+        let t = Float(time.truncatingRemainder(dividingBy: 1000))
+        head.orientation = simd_slerp(head.orientation, simd_quatf(angle: 0.12, axis: [0, 0, 1]), 0.2)
+        float.orientation = simd_slerp(float.orientation, simd_quatf(angle: -0.30 * fast, axis: [0, 0, 1]), 0.2)
+        place(hands: [[-0.10, 0.74, -0.34], [-0.10, 0.74, 0.34]], breath: 0.02 * sin(t * 6))
+    }
+
+    /// Next to something nobody should get close to: first they point at it, then they turn to you, lean away from it and hold up a hand
+    func warn(at p: SIMD3<Float>, about spot: SIMD3<Float>, look: SIMD3<Float>, t: Double, time: Double) {
+        let there = simd_normalize(SIMD2(spot.x - p.x, spot.z - p.z) + SIMD2(1e-4, 0)), you = simd_normalize(SIMD2(look.x - p.x, look.z - p.z) + SIMD2(1e-4, 0))
+        let cycle = t.truncatingRemainder(dividingBy: 6), pointing = cycle < 2.4
+        // While pointing they stand side-on to you, or their own back would hide the hand
+        let left = SIMD2(-you.y, you.x), across = simd_dot(left, there) >= 0 ? left : -left
+        moves(to: p, heading: pointing ? across + you * 0.7 : you + there * 0.35, quick: 0.12)
+        turnHead(to: pointing ? spot : look)
+        // The hand on the side of the hot spot keeps pointing at it. The other one says stop
+        let local = root.orientation.inverse.act(spot - p), side: Float = local.z >= 0 ? 1 : -1, shoulder = SIMD3<Float>(0.05, 1.0, side * 0.26)
+        let out = shoulder + simd_normalize(local - shoulder) * (0.44 + 0.04 * sin(Float(cycle) * 5))
+        let stop = SIMD3<Float>(0.40, 1.22 + 0.02 * sin(Float(cycle) * 7), -side * 0.34), rest = SIMD3<Float>(0.05, 0.78, -side * 0.30)
+        let a = side < 0 ? out : pointing ? rest : stop, b = side < 0 ? (pointing ? rest : stop) : out
+        place(hands: [a, b], breath: 0)
+        let away = pointing ? SIMD3<Float>.zero : root.orientation.inverse.act([-there.x, 0, -there.y])     // which way to lean, seen from them
+        let lean = simd_quatf(angle: pointing ? 0 : 0.20, axis: simd_normalize(simd_cross([0, 1, 0], away) + [0, 0, 1e-4]))
+        float.orientation = simd_slerp(float.orientation, lean, 0.12)
+        blink(time)
+    }
+
+    /// Looks around the room, then at you: both hands out, head to the side. "The scan can't tell"
+    func shrug(at p: SIMD3<Float>, look: SIMD3<Float>, t: Double, time: Double) {
+        moves(to: p, heading: SIMD2(look.x - p.x, look.z - p.z), quick: 0.12)
+        let cycle = Float(t.truncatingRemainder(dividingBy: 6)), looking = cycle < 2.6
+        let up: Float = looking ? 0 : min(1, 3 * sin(min((cycle - 2.6) / 2.6, 1) * .pi))
+        if looking { head.orientation = simd_slerp(head.orientation, simd_quatf(angle: 0.85 * sin(cycle / 2.6 * 2 * .pi), axis: [0, 1, 0]), 0.15) }
+        else { turnHead(to: look, tilt: 0.30 * up) }
+        place(hands: [Float(-1), 1].map { [0.05 + 0.13 * up, 0.78 + 0.24 * up, $0 * (0.30 + 0.17 * up)] }, breath: 0.012 * sin(Float(time.truncatingRemainder(dividingBy: 1000)) * 1.8))
+        float.position.y += 0.04 * up
+        float.orientation = simd_slerp(float.orientation, simd_quatf(angle: 0, axis: [0, 1, 0]), 0.2)
+        blink(time)
+    }
+
+    private func moves(to p: SIMD3<Float>, heading: SIMD2<Float>, quick: Float) {
+        root.position = p
+        pole.isEnabled = false
+        float.scale = .one
+        openEyes(1)
+        groundShadow(p.y)
+        if simd_length(heading) > 0.01 { root.orientation = simd_slerp(root.orientation, simd_quatf(angle: atan2(-heading.y, heading.x), axis: [0, 1, 0]), quick) }
+    }
+
+    private func turnHead(to look: SIMD3<Float>, tilt: Float = 0) {
+        let local = root.orientation.inverse.act(look - (root.position + [0, Self.helmetY, 0]))
+        let turn = -max(-1.1, min(1.1, atan2(local.z, local.x))), up = max(-0.45, min(0.45, atan2(local.y, simd_length(SIMD2(local.x, local.z)))))
+        let wanted = simd_quatf(angle: turn, axis: [0, 1, 0]) * simd_quatf(angle: up, axis: [0, 0, 1]) * simd_quatf(angle: tilt, axis: [1, 0, 0])
+        head.orientation = simd_slerp(head.orientation, wanted, 0.18)
+    }
+
+    /// Hands move there, they don't jump
+    private func place(hands spots: [SIMD3<Float>], breath: Float) {
+        float.position.y = 0.02 + breath
+        for (hand, spot) in zip(hands, spots) { hand.position += (spot - hand.position) * 0.2 }
+    }
+
+    private func blink(_ time: Double) { openEyes(time.truncatingRemainder(dividingBy: 3.7) < 0.13 ? 0.12 : 1) }
+
+    /// The shadow stays on the floor and fades out as they go up
+    private func groundShadow(_ height: Float) {
+        root.scale = .one                                                   // on a floor they're always life size
+        shadow.position.y = 0.045 - height
+        shadow.isEnabled = height < 2
+        shadow.scale = SIMD3(repeating: max(1 - height / 2, 0.01))
     }
 
     private func openEyes(_ open: Float) { for e in eyes { e.scale = [0.25, 1.35 * open, 0.85] } }

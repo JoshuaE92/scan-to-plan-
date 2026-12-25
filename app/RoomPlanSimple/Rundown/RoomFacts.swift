@@ -487,6 +487,8 @@ struct RundownStep: Equatable {
     let target: Target
     var asksAbout: String? = nil          // object id: show its photo and the Keep / Rename / Reject buttons
     var part = Part.room
+    var act = Act.tell                    // what the guide does while it's said (RoomGuide.swift)
+    enum Act { case tell, keepAway, dontKnow }
 
     /// The same sentence written for a voice
     var spoken: String {
@@ -518,9 +520,9 @@ enum Rundown {
         if let peak = RoomFacts.highestEstimate(f) {
             steps.append(RundownStep(text: intro + "The highest radiation estimate is here: \(RoomFacts.number(peak.rate)) µSv/h, SIMULATED."
                                         + (peak.rate > RoomFacts.radiationAreaRate ? " That's above DOE's radiation area level." : "")
-                                        + " Spend as little time near it as you can.", target: .spot(peak.spot)))
+                                        + " Spend as little time near it as you can.", target: .spot(peak.spot), act: .keepAway))
         } else {
-            steps.append(RundownStep(text: intro + "This scan has no radiation readings, so treat the radiation as unknown.", target: .none))
+            steps.append(RundownStep(text: intro + "This scan has no radiation readings, so treat the radiation as unknown.", target: .none, act: .dontKnow))
         }
 
         // 2. Known hazards
@@ -552,7 +554,7 @@ enum Rundown {
         if let far = RoomFacts.farFromReadings(f), far > 0 { gaps.append("\(RoomFacts.percent(far)) of the floor is far from any reading") }
         steps.append(RundownStep(text: gaps.map { $0 + ". " }.joined() + "The scan can't see contamination, gas or what's inside containers. This is not a clearance to enter."
                                     + (f.route == nil && !f.isFinished ? " Next, plan a route." : ""),
-                                 target: others.isEmpty ? .none : .objects(others.map(\.id))))
+                                 target: others.isEmpty ? .none : .objects(others.map(\.id)), act: .dontKnow))
         return steps
     }
 

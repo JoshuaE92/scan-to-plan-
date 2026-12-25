@@ -29,6 +29,8 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
     private let heat: HeatMapGrid, room: RoomLayout
     private let source = PlanFigures.source(), box = PlanFigures.container(), doorMark = Entity(), waitMark = Entity(), glow: ModelEntity
     private var people: [PersonFigure] = [], walked: [[Float]] = [], gathered: [Float] = []     // meters: all along, and just to the waiting spot
+    var menu: (() -> Transform?)?                                           // the robot's place on the screen, in the room's frame
+    private var came: [Double] = []                                         // when each of them started flying in
     private var texture: TextureResource?, glowKey = "", glowAt = 0.0
     private var run: RetrievalRun?, plan: RetrievalPlan?, speed = 0.5, limit = 1000.0
 
@@ -74,6 +76,16 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
                 go = simd_length(ahead) > 0.05 ? ahead : plan.source - start
             }
             p.root.isEnabled = true
+            // New here: they fly in from the menu, where the first one was standing. The others follow
+            if came.count <= k { came.append(CACurrentMediaTime() + 0.35 * Double(k)) }
+            let land = SIMD3(plan.door.x, 0, plan.door.y + side)
+            if !UIAccessibility.isReduceMotionEnabled,
+               case let s = Float((CACurrentMediaTime() - came[k]) / Flight.seconds), s < 1, let menu = menu?() {
+                let leg = Flight.leg(max(s, 0), from: menu, to: Transform(translation: land), eye: root.convert(position: eye, from: nil))
+                p.root.isEnabled = s >= 0
+                p.fly(through: leg.now, ahead: leg.ahead, time: time)
+                continue
+            }
             p.wait(at: [plan.door.x, 0, plan.door.y + side], look: look, facing: go, time: time, cheer: max(0, min(1, cheer * 1.15 - Float(k) * 0.05)))
         }
     }
@@ -94,6 +106,7 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
     func load(_ run: RetrievalRun, _ plan: RetrievalPlan, speed: Double) {
         place(plan, hasContainer: true)
         self.run = run; self.speed = speed; limit = run.limit
+        came = Array(came.prefix(run.people.count))
         show(run.people.map { PersonFigure(stripe: Self.stripes[($0.number - 1) % 4]) })
         walked = run.people.map { p in
             p.keyframes.indices.reduce(into: [Float]()) { $0.append($1 == 0 ? 0 : $0[$1 - 1] + simd_distance(p.keyframes[$1 - 1].position, p.keyframes[$1].position)) }
@@ -199,34 +212,6 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
         let l = min(log10(v / 10), 4), i = min(Int(l), 3)
         return bands[i] + (bands[i + 1] - bands[i]) * (l - Double(i))
     }
-}
-
-/// The little one who waits at the way in whenever a room is open, and looks at you. Tap them to make a plan.
-@MainActor final class WaitingCrew {
-    static let name = "WaitingCrew"
-    let root = Entity()
-    private let figure = PersonFigure(stripe: PlanStage.stripes[0])
-    private var waveFrom: Double?, cheerFrom = -10.0
-
-    init(floorY: Float) {
-        root.name = Self.name
-        root.position.y = floorY
-        RoomModelBuilder.setDrawOrder(figure.shadow, 100_005)               // after the heat map
-        root.addChild(figure.root)
-    }
-
-    func cheer() { if !UIAccessibility.isReduceMotionEnabled { cheerFrom = CACurrentMediaTime() } }
-
-    func tick(at door: SIMD2<Float>, eye: SIMD3<Float>) {
-        let now = CACurrentMediaTime()
-        if waveFrom == nil { waveFrom = now + 1.2 }                         // says hi once, when the room has opened
-        let wave = Float((now - waveFrom!) / 1.8), cheer = Float((now - cheerFrom) / 1.0)
-        figure.wait(at: [door.x, 0, door.y], look: root.convert(position: eye, from: nil), time: now,
-                    cheer: cheer < 1 ? cheer : 0, wave: wave > 0 && wave < 1 ? wave : 0)
-    }
-
-    /// From the feet to the helmet, in the world, to see if a tap was on them
-    var body: [SIMD3<Float>] { (0...8).map { figure.root.convert(position: [0, 0.1 + 0.19 * Float($0), 0], to: nil) } }
 }
 
 extension RetrievalPerson {
@@ -416,6 +401,9 @@ extension RetrievalRun {
 
     let card = PlanCard(), stage: PlanStage
     var stageRoot: Entity { stage.root }
+    /// Where the crew flies in from, and the way in, where the first one flies back from
+    var menu: (() -> Transform?)? { get { stage.menu } set { stage.menu = newValue } }
+    var wayIn: SIMD2<Float> { plan.door }
     var onClose: (() -> Void)?
     /// Keeps the plan with the room; false = it couldn't. nil = a finished room, nothing in it changes
     var onSave: ((RetrievalFile) -> Bool)?
