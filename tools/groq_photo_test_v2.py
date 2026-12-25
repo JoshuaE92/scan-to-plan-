@@ -74,6 +74,9 @@ def ask(key, image_path):
             if wait > 3600:
                 sys.exit("That's over an hour. Run again later to continue.")
             time.sleep(wait + 1)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:     # the internet dropped: wait, then try again
+            print("connection problem, trying again in 60 s:", error, flush=True)
+            time.sleep(60)
     sys.exit("Groq kept failing. Run again to continue.")
 
 

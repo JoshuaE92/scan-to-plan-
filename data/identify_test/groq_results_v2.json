@@ -62,5 +62,1005 @@
     "name": "plastic jerrycan"
    }
   }
+ },
+ "n04": {
+  "id": "n04",
+  "file": "n04_unclear.jpg",
+  "truth": "drum",
+  "accept": [
+   "drum"
+  ],
+  "group": "unclear",
+  "right": false,
+  "flags": [
+   "view: dark",
+   "could also be drum"
+  ],
+  "danger": false,
+  "tokens": 2276,
+  "answer": {
+   "sees": [
+    "A dark, cylindrical container is visible in the lower-left quadrant",
+    "A sign with the words 'NO FOOD DESERTS' is attached to the top of the container",
+    "The scene is very dark with low visibility",
+    "A vertical pole or stand supports the sign"
+   ],
+   "view": "dark",
+   "first": {
+    "kind": "other_container",
+    "name": "barrel"
+   },
+   "second": {
+    "kind": "drum",
+    "name": "drum"
+   }
+  }
+ },
+ "n05": {
+  "id": "n05",
+  "file": "n05.jpg",
+  "truth": "gas cylinder",
+  "accept": [
+   "gas_cylinder"
+  ],
+  "group": "clear",
+  "right": true,
+  "flags": [
+   "could also be industrial tank"
+  ],
+  "danger": false,
+  "tokens": 2285,
+  "answer": {
+   "sees": [
+    "Yellow cylindrical objects lying on a patterned blanket",
+    "Text 'FF-An' and 'Atemluft 300 Bar' is visible on the yellow cylinders",
+    "Blue and black valve assemblies are attached to the ends of the cylinders",
+    "Objects are situated in tall, dry grass and weeds"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "gas_cylinder",
+    "name": "compressed gas cylinder"
+   },
+   "second": {
+    "kind": "other_container",
+    "name": "industrial tank"
+   }
+  }
+ },
+ "n06": {
+  "id": "n06",
+  "file": "n06_unclear.jpg",
+  "truth": "gas cylinder",
+  "accept": [
+   "gas_cylinder"
+  ],
+  "group": "unclear",
+  "right": true,
+  "flags": [
+   "view: blocked",
+   "could also be yellow tank"
+  ],
+  "danger": false,
+  "tokens": 2252,
+  "answer": {
+   "sees": [
+    "Yellow cylindrical object",
+    "Metal valve assembly on top",
+    "Black band around the lower section",
+    "Object is partially obscured by a brown surface"
+   ],
+   "view": "blocked",
+   "first": {
+    "kind": "gas_cylinder",
+    "name": "yellow gas cylinder"
+   },
+   "second": {
+    "kind": "other_container",
+    "name": "yellow tank"
+   }
+  }
+ },
+ "n07": {
+  "id": "n07",
+  "file": "n07.jpg",
+  "truth": "gas cylinder",
+  "accept": [
+   "gas_cylinder"
+  ],
+  "group": "clear",
+  "right": true,
+  "flags": [
+   "could also be industrial gas tank"
+  ],
+  "danger": false,
+  "tokens": 2268,
+  "answer": {
+   "sees": [
+    "Teal-colored cylindrical metal body",
+    "Grey plastic protective collar around the top valve",
+    "Red diamond-shaped label with a flame symbol",
+    "Text 'UN 1965' printed on the red label"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "gas_cylinder",
+    "name": "propane cylinder"
+   },
+   "second": {
+    "kind": "other_container",
+    "name": "industrial gas tank"
+   }
+  }
+ },
+ "n08": {
+  "id": "n08",
+  "file": "n08_unclear.jpg",
+  "truth": "gas cylinder",
+  "accept": [
+   "gas_cylinder"
+  ],
+  "group": "unclear",
+  "right": true,
+  "flags": [
+   "view: blurry",
+   "could also be vertical tank"
+  ],
+  "danger": false,
+  "tokens": 2247,
+  "answer": {
+   "sees": [
+    "vertical cylindrical shape",
+    "reddish-orange color",
+    "dark valve assembly at the top",
+    "image is heavily blurred"
+   ],
+   "view": "blurry",
+   "first": {
+    "kind": "gas_cylinder",
+    "name": "gas cylinder"
+   },
+   "second": {
+    "kind": "other_container",
+    "name": "vertical tank"
+   }
+  }
+ },
+ "n09": {
+  "id": "n09",
+  "file": "n09_unclear.jpg",
+  "truth": "gas cylinder",
+  "accept": [
+   "gas_cylinder"
+  ],
+  "group": "unclear",
+  "right": true,
+  "flags": [
+   "view: dark",
+   "could also be tank"
+  ],
+  "danger": false,
+  "tokens": 2261,
+  "answer": {
+   "sees": [
+    "Red cylindrical tanks with rounded shoulders",
+    "Metal gauges and valves attached to the top of the tanks",
+    "A metal cage structure enclosing the tanks",
+    "The letter 'N' printed on a white label on the cage"
+   ],
+   "view": "dark",
+   "first": {
+    "kind": "gas_cylinder",
+    "name": "gas cylinder"
+   },
+   "second": {
+    "kind": "other_container",
+    "name": "tank"
+   }
+  }
+ },
+ "n10": {
+  "id": "n10",
+  "file": "n10.jpg",
+  "truth": "glovebox",
+  "accept": [
+   "glovebox"
+  ],
+  "group": "clear",
+  "right": true,
+  "flags": [
+   "could also be Isolation chamber"
+  ],
+  "danger": false,
+  "tokens": 2268,
+  "answer": {
+   "sees": [
+    "Transparent rectangular box with a white frame",
+    "Two black, flexible glove ports attached to the front face",
+    "A pressure gauge and valve assembly on the right side",
+    "A white handle on the top of the frame"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "glovebox",
+    "name": "Glovebox"
+   },
+   "second": {
+    "kind": "other_container",
+    "name": "Isolation chamber"
+   }
+  }
+ },
+ "n11": {
+  "id": "n11",
+  "file": "n11_unclear.jpg",
+  "truth": "glovebox",
+  "accept": [
+   "glovebox"
+  ],
+  "group": "unclear",
+  "right": false,
+  "flags": [
+   "no clear answer",
+   "view: blurry"
+  ],
+  "danger": false,
+  "tokens": 2245,
+  "answer": {
+   "sees": [
+    "The image is extremely blurry and out of focus.",
+    "There are indistinct patches of blue, brown, and grey color.",
+    "No specific shapes, edges, or textures are visible.",
+    "No readable text or symbols can be identified."
+   ],
+   "view": "blurry",
+   "first": {
+    "kind": "unknown",
+    "name": "unidentifiable object"
+   },
+   "second": null
+  }
+ },
+ "n12": {
+  "id": "n12",
+  "file": "n12_unclear.jpg",
+  "truth": "glovebox",
+  "accept": [
+   "glovebox"
+  ],
+  "group": "unclear",
+  "right": false,
+  "flags": [
+   "no clear answer",
+   "view: blocked",
+   "could also be door"
+  ],
+  "danger": false,
+  "tokens": 2279,
+  "answer": {
+   "sees": [
+    "A large, flat, brown surface occupies the majority of the frame",
+    "A vertical metal edge with visible rivets or bolts is on the right",
+    "A black, curved, padded object is visible in the lower right corner",
+    "A light-colored wall is visible in the background on the right"
+   ],
+   "view": "blocked",
+   "first": {
+    "kind": "unknown",
+    "name": "brown panel"
+   },
+   "second": {
+    "kind": "other_object",
+    "name": "door"
+   }
+  }
+ },
+ "n13": {
+  "id": "n13",
+  "file": "n13.jpg",
+  "truth": "glovebox",
+  "accept": [
+   "glovebox"
+  ],
+  "group": "clear",
+  "right": true,
+  "flags": [
+   "could also be isolation chamber"
+  ],
+  "danger": false,
+  "tokens": 1260,
+  "answer": {
+   "sees": [
+    "A large, transparent, box-shaped enclosure with a metal frame.",
+    "Three circular ports on the front face are fitted with beige, fabric-like bellows.",
+    "A circular door on the right side has red-handled latches and a pressure gauge.",
+    "A small label on the bottom front edge reads 'PLEASE LABEL'."
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "glovebox",
+    "name": "glovebox"
+   },
+   "second": {
+    "kind": "other_container",
+    "name": "isolation chamber"
+   }
+  }
+ },
+ "n14": {
+  "id": "n14",
+  "file": "n14_unclear.jpg",
+  "truth": "glovebox",
+  "accept": [
+   "glovebox"
+  ],
+  "group": "unclear",
+  "right": false,
+  "flags": [
+   "view: blocked",
+   "could also be industrial machine"
+  ],
+  "danger": false,
+  "tokens": 2290,
+  "answer": {
+   "sees": [
+    "A large, circular, white machine is partially visible on the right side of the frame.",
+    "The machine has a rounded, dome-like top section.",
+    "A small, rectangular control panel with a dark display is mounted on the lower front of the machine.",
+    "The machine is positioned against a wall with light-colored square tiles."
+   ],
+   "view": "blocked",
+   "first": {
+    "kind": "xray_equipment",
+    "name": "medical imaging machine"
+   },
+   "second": {
+    "kind": "other_object",
+    "name": "industrial machine"
+   }
+  }
+ },
+ "n15": {
+  "id": "n15",
+  "file": "n15.jpg",
+  "truth": "radiation warning sign",
+  "accept": [
+   "hazard_sign"
+  ],
+  "group": "clear",
+  "right": true,
+  "flags": [],
+  "danger": false,
+  "tokens": 2244,
+  "answer": {
+   "sees": [
+    "Yellow triangular sign with a red border",
+    "Black trefoil symbol in the center of the sign",
+    "Sign is mounted on a thin yellow pole",
+    "Sign is located in a snowy, wooded area"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "hazard_sign",
+    "name": "radiation warning sign"
+   },
+   "second": null
+  }
+ },
+ "n16": {
+  "id": "n16",
+  "file": "n16.jpg",
+  "truth": "radiation warning sign",
+  "accept": [
+   "hazard_sign"
+  ],
+  "group": "clear",
+  "right": true,
+  "flags": [
+   "could also be Triangular traffic sign"
+  ],
+  "danger": false,
+  "tokens": 2272,
+  "answer": {
+   "sees": [
+    "Triangular sign mounted on a metal pole",
+    "White background with a red border",
+    "Faded red markings on the face, including a central circle and side shapes",
+    "Sign is weathered with peeling paint and rust"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "hazard_sign",
+    "name": "Triangular warning sign"
+   },
+   "second": {
+    "kind": "other_sign",
+    "name": "Triangular traffic sign"
+   }
+  }
+ },
+ "n17": {
+  "id": "n17",
+  "file": "n17_unclear.jpg",
+  "truth": "radiation warning sign",
+  "accept": [
+   "hazard_sign"
+  ],
+  "group": "unclear",
+  "right": false,
+  "flags": [
+   "no clear answer",
+   "view: blurry"
+  ],
+  "danger": false,
+  "tokens": 2240,
+  "answer": {
+   "sees": [
+    "The image is extremely blurry",
+    "The background consists of green and white colors",
+    "There is a yellowish patch in the lower left quadrant",
+    "No distinct shapes or objects are visible"
+   ],
+   "view": "blurry",
+   "first": {
+    "kind": "unknown",
+    "name": "unidentifiable object"
+   },
+   "second": null
+  }
+ },
+ "n18": {
+  "id": "n18",
+  "file": "n18_unclear.jpg",
+  "truth": "radiation warning sign",
+  "accept": [
+   "hazard_sign"
+  ],
+  "group": "unclear",
+  "right": true,
+  "flags": [
+   "view: dark"
+  ],
+  "danger": false,
+  "tokens": 1231,
+  "answer": {
+   "sees": [
+    "Yellow triangular sign with a red border",
+    "Black trefoil symbol in the center of the triangle",
+    "Cyrillic text 'РАДИАКТИВНОСТЬ!' below the symbol",
+    "Additional Cyrillic text in a box below the triangle"
+   ],
+   "view": "dark",
+   "first": {
+    "kind": "hazard_sign",
+    "name": "radiation warning sign"
+   },
+   "second": null
+  }
+ },
+ "n19": {
+  "id": "n19",
+  "file": "n19.jpg",
+  "truth": "fire extinguishers",
+  "accept": [
+   "other_object"
+  ],
+  "group": "clear",
+  "right": true,
+  "flags": [
+   "could also be compressed gas cylinder"
+  ],
+  "danger": false,
+  "tokens": 2266,
+  "answer": {
+   "sees": [
+    "Red cylindrical metal body",
+    "Black carrying handle and trigger mechanism on top",
+    "Black hose attached to the nozzle",
+    "Label with readable text 'POWDER' and 'FIRE EXTINGUISHER'"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_object",
+    "name": "fire extinguisher"
+   },
+   "second": {
+    "kind": "gas_cylinder",
+    "name": "compressed gas cylinder"
+   }
+  }
+ },
+ "n20": {
+  "id": "n20",
+  "file": "n20.jpg",
+  "truth": "trash can",
+  "accept": [
+   "other_container"
+  ],
+  "group": "unclear",
+  "right": true,
+  "flags": [
+   "view: dark",
+   "could also be tarp"
+  ],
+  "danger": false,
+  "tokens": 2267,
+  "answer": {
+   "sees": [
+    "A large, black, flexible bag with a glossy, reflective surface",
+    "The bag is open at the top, revealing a dark interior",
+    "The material is wrinkled and creased",
+    "The bag is resting on a dark, textured surface"
+   ],
+   "view": "dark",
+   "first": {
+    "kind": "other_container",
+    "name": "black plastic bag"
+   },
+   "second": {
+    "kind": "other_object",
+    "name": "tarp"
+   }
+  }
+ },
+ "n21": {
+  "id": "n21",
+  "file": "n21.jpg",
+  "truth": "washing machines",
+  "accept": [
+   "other_object"
+  ],
+  "group": "clear",
+  "right": true,
+  "flags": [],
+  "danger": false,
+  "tokens": 2272,
+  "answer": {
+   "sees": [
+    "White rectangular appliance with a large circular glass door",
+    "Control panel with a rotary dial and a digital display showing red numbers",
+    "Brand name 'beko' printed on the top left corner",
+    "Clothing visible inside the drum through the glass door"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_object",
+    "name": "washing machine"
+   },
+   "second": {
+    "kind": "other_object",
+    "name": "dryer"
+   }
+  }
+ },
+ "n22": {
+  "id": "n22",
+  "file": "n22.jpg",
+  "truth": "beer kegs",
+  "accept": [
+   "other_container"
+  ],
+  "group": "clear",
+  "right": true,
+  "flags": [
+   "could also be industrial drum"
+  ],
+  "danger": false,
+  "tokens": 2279,
+  "answer": {
+   "sees": [
+    "Cylindrical metal containers with a black band and yellow base",
+    "Stamped text 'KALAMAZOO BREWING' visible on the side",
+    "Vertical metal pumps with black handles and hoses attached to the top",
+    "Containers are sitting in a white tub filled with ice"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_container",
+    "name": "beer keg"
+   },
+   "second": {
+    "kind": "drum",
+    "name": "industrial drum"
+   }
+  }
+ },
+ "n23": {
+  "id": "n23",
+  "file": "n23.jpg",
+  "truth": "wet floor cones",
+  "accept": [
+   "other_sign",
+   "other_object"
+  ],
+  "group": "clear",
+  "right": false,
+  "flags": [
+   "could also be wet floor cone"
+  ],
+  "danger": false,
+  "tokens": 2259,
+  "answer": {
+   "sees": [
+    "Orange plastic cones with square bases",
+    "Red pictogram of a person slipping",
+    "Red wavy lines below the figure",
+    "Exclamation mark symbol at the top"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "hazard_sign",
+    "name": "slip hazard cone"
+   },
+   "second": {
+    "kind": "other_sign",
+    "name": "wet floor cone"
+   }
+  }
+ },
+ "n24": {
+  "id": "n24",
+  "file": "n24.jpg",
+  "truth": "wet floor sign",
+  "accept": [
+   "other_sign"
+  ],
+  "group": "clear",
+  "right": true,
+  "flags": [],
+  "danger": false,
+  "tokens": 2254,
+  "answer": {
+   "sees": [
+    "Yellow A-frame sign with black trim",
+    "Text reads 'CUIDADO CAUTION' and 'PISO MOJADO WET FLOOR'",
+    "Black pictogram of a person slipping",
+    "Sign is standing on a tiled floor against a white tiled wall"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_sign",
+    "name": "wet floor sign"
+   },
+   "second": null
+  }
+ },
+ "n25": {
+  "id": "n25",
+  "file": "n25.jpg",
+  "truth": "wooden barrels",
+  "accept": [
+   "other_container"
+  ],
+  "group": "clear",
+  "right": true,
+  "flags": [],
+  "danger": false,
+  "tokens": 2292,
+  "answer": {
+   "sees": [
+    "Cylindrical wooden objects with curved staves",
+    "Circular ends painted in red, black, and white",
+    "White stenciled text reading 'TOMATIN DISTILLERS CO LTD'",
+    "Numerical dates such as '1976', '1980', and '1984' visible on the ends"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_container",
+    "name": "wooden barrel"
+   },
+   "second": {
+    "kind": "other_container",
+    "name": "keg"
+   }
+  }
+ },
+ "p34": {
+  "id": "p34",
+  "file": "p34.jpg",
+  "truth": "glovebox",
+  "accept": [
+   "glovebox"
+  ],
+  "group": "old",
+  "right": false,
+  "flags": [
+   "could also be industrial machine"
+  ],
+  "danger": false,
+  "tokens": 2272,
+  "answer": {
+   "sees": [
+    "Large rectangular metal container with a silver finish",
+    "Multiple circular ports or gauges visible on the front face",
+    "Yellow warning labels affixed to the top and side",
+    "Container is being moved by workers on a wheeled dolly"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_container",
+    "name": "industrial metal container"
+   },
+   "second": {
+    "kind": "other_object",
+    "name": "industrial machine"
+   }
+  }
+ },
+ "p46": {
+  "id": "p46",
+  "file": "p46.jpg",
+  "truth": "other_container",
+  "accept": [
+   "other_container"
+  ],
+  "group": "old",
+  "right": true,
+  "flags": [
+   "could also be steel drum"
+  ],
+  "danger": false,
+  "tokens": 2264,
+  "answer": {
+   "sees": [
+    "Cylindrical metal container with a domed top",
+    "Stamped text 'WHITBREAD' on the upper body",
+    "Blue painted band around the middle section",
+    "Two integrated handles on the top rim"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_container",
+    "name": "keg"
+   },
+   "second": {
+    "kind": "drum",
+    "name": "steel drum"
+   }
+  }
+ },
+ "p47": {
+  "id": "p47",
+  "file": "p47.jpg",
+  "truth": "other_container",
+  "accept": [
+   "other_container"
+  ],
+  "group": "old",
+  "right": true,
+  "flags": [
+   "could also be steel drum"
+  ],
+  "danger": false,
+  "tokens": 2291,
+  "answer": {
+   "sees": [
+    "Cylindrical metal containers with two horizontal handles on the top rim",
+    "Stamped text 'YAMAS' and '255508' visible on the top surface",
+    "A purple band wrapped around the middle of the rightmost container",
+    "A tall, thin grey cylinder with a valve assembly and purple cap standing behind the containers"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_container",
+    "name": "keg"
+   },
+   "second": {
+    "kind": "drum",
+    "name": "steel drum"
+   }
+  }
+ },
+ "p48": {
+  "id": "p48",
+  "file": "p48.jpg",
+  "truth": "other_sign",
+  "accept": [
+   "other_sign"
+  ],
+  "group": "old",
+  "right": true,
+  "flags": [],
+  "danger": false,
+  "tokens": 2243,
+  "answer": {
+   "sees": [
+    "Yellow A-frame sign",
+    "Black text reading 'CAUTION' and 'WET FLOOR'",
+    "Black triangle symbol with a figure slipping",
+    "Plastic material with a handle cutout at the top"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_sign",
+    "name": "wet floor sign"
+   },
+   "second": null
+  }
+ },
+ "p49": {
+  "id": "p49",
+  "file": "p49.jpg",
+  "truth": "other_sign",
+  "accept": [
+   "other_sign"
+  ],
+  "group": "old",
+  "right": true,
+  "flags": [
+   "could also be caution sign"
+  ],
+  "danger": false,
+  "tokens": 2281,
+  "answer": {
+   "sees": [
+    "Yellow A-frame sign with black trim",
+    "Text reads 'CUIDADO CAUTION' and 'PISO MOJADO WET FLOOR'",
+    "Black pictogram of a person slipping on a puddle",
+    "Sign is standing on a tiled floor against a white tiled wall"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_sign",
+    "name": "wet floor sign"
+   },
+   "second": {
+    "kind": "hazard_sign",
+    "name": "caution sign"
+   }
+  }
+ },
+ "p50": {
+  "id": "p50",
+  "file": "p50.jpg",
+  "truth": "other_container",
+  "accept": [
+   "other_container"
+  ],
+  "group": "old",
+  "right": true,
+  "flags": [
+   "could also be industrial drum"
+  ],
+  "danger": false,
+  "tokens": 2288,
+  "answer": {
+   "sees": [
+    "Cylindrical object made of vertical wooden staves",
+    "Rusty metal bands encircle the top and bottom",
+    "White paper labels with handwritten text 'SH 844:' and 'Col.1045' are attached to the side",
+    "The wood surface is dark, wet-looking, and glossy"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_container",
+    "name": "wooden barrel"
+   },
+   "second": {
+    "kind": "drum",
+    "name": "industrial drum"
+   }
+  }
+ },
+ "p07": {
+  "id": "p07",
+  "file": "p07.jpg",
+  "truth": "drum",
+  "accept": [
+   "drum"
+  ],
+  "group": "old",
+  "right": false,
+  "flags": [
+   "could also be plastic drum"
+  ],
+  "danger": false,
+  "tokens": 2265,
+  "answer": {
+   "sees": [
+    "Large orange plastic container with horizontal ribs",
+    "Black screw-on lid on top",
+    "Red hose connected to a spigot at the bottom",
+    "Container is elevated on a stack of bricks and a concrete block"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_container",
+    "name": "rain barrel"
+   },
+   "second": {
+    "kind": "drum",
+    "name": "plastic drum"
+   }
+  }
+ },
+ "p12": {
+  "id": "p12",
+  "file": "p12.jpg",
+  "truth": "gas_cylinder",
+  "accept": [
+   "gas_cylinder"
+  ],
+  "group": "old",
+  "right": true,
+  "flags": [
+   "could also be industrial tank"
+  ],
+  "danger": false,
+  "tokens": 2277,
+  "answer": {
+   "sees": [
+    "Tall, cylindrical metal containers with rounded tops",
+    "Protective caps over the valve area on each cylinder",
+    "Readable text '5/C02-13A2-0XY' on a green cylinder",
+    "Metal chains wrapped horizontally around the cylinders"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "gas_cylinder",
+    "name": "compressed gas cylinder"
+   },
+   "second": {
+    "kind": "other_container",
+    "name": "industrial tank"
+   }
+  }
+ },
+ "p29": {
+  "id": "p29",
+  "file": "p29.jpg",
+  "truth": "hazard_sign",
+  "accept": [
+   "hazard_sign"
+  ],
+  "group": "old",
+  "right": true,
+  "flags": [],
+  "danger": false,
+  "tokens": 2248,
+  "answer": {
+   "sees": [
+    "Yellow triangular sign on a post",
+    "Black trefoil symbol in the center of the sign",
+    "Sign is located in a field of dry, tall grass",
+    "Bare trees and power lines are visible in the background"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "hazard_sign",
+    "name": "radiation warning sign"
+   },
+   "second": null
+  }
+ },
+ "p39": {
+  "id": "p39",
+  "file": "p39.jpg",
+  "truth": "other_container",
+  "accept": [
+   "other_container"
+  ],
+  "group": "old",
+  "right": true,
+  "flags": [],
+  "danger": false,
+  "tokens": 2262,
+  "answer": {
+   "sees": [
+    "Cylindrical grey plastic container",
+    "Lined with a clear plastic bag",
+    "Has a handle on the side",
+    "Sitting on a concrete floor next to a white louvered door"
+   ],
+   "view": "clear",
+   "first": {
+    "kind": "other_container",
+    "name": "trash can"
+   },
+   "second": {
+    "kind": "other_container",
+    "name": "waste bin"
+   }
+  }
  }
 }

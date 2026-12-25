@@ -53,6 +53,19 @@ Joshua flagged this on Dec 22. Be ready to answer: "How do you know when the AI 
 2. At least 8 of 10 deliberately unclear photos are flagged.
 3. Also report how many clear photos get flagged (too many = useless).
 
+**Result (finished Dec 23): passed 1 and 2; 3 is too high.** Rule: `needs_check` in `tools/groq_photo_test_v2.py`.
+| Photos | Right | Flagged |
+|---|---|---|
+| 14 new, clear | 13 | 10 |
+| 10 new, deliberately unclear | 5 (3 of the other 5 said "unknown") | 10 |
+| 10 old (6 earlier misses + 4 earlier right) | 8 (5 of the 6 misses fixed; p07, right before, is now wrong) | 7 |
+
+- Hazards given an ordinary label with no flag: 0 of 34. All 8 photos without a right answer were flagged.
+- The cost: 10 of 14 clear photos were flagged too, usually "could also be ...". Too many for one list.
+- Tried after the fact: flag a second guess only when an ordinary answer might be a hazard. Clear flags drop to 3 of 14, but p34 (glovebox called a metal container) gets through unflagged. That breaks check 1, so it was NOT adopted.
+- Idea, untested: keep every flag, but show unclear views and possible hazards first and "could also be" as a quieter note.
+- Small test with internet photos. Not accuracy on real scan crops.
+
 ## Groq free limit, measured Dec 22
 - 52 photo requests used up the whole 200,000 tokens/day, about twice what the replies reported (98,850 for the first 50). Reason unknown. **Plan on about 50 photos a day.**
 - It refills gradually: about one photo every 20 minutes once empty. A 24-object room check is about half a day's budget, so run it before the demo and save the answers.
