@@ -71,6 +71,7 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
                 let start = run.people[k].now(0).at, ahead = run.people[k].now(1).at - start
                 go = simd_length(ahead) > 0.05 ? ahead : plan.source - start
             }
+            p.root.isEnabled = true
             p.wait(at: [plan.door.x, 0, plan.door.y + side], look: look, facing: go, time: time, cheer: max(0, min(1, cheer * 1.15 - Float(k) * 0.05)))
         }
     }
@@ -144,6 +145,7 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
         figure.pose(at: [at.x, 0, at.y], heading: simd_length(ahead) > 1e-3 ? simd_normalize(ahead) : SIMD2(1, 0), walked: far, speed: pace,
                     poleTo: working ? source : nil, busy: Float(t))
         figure.alarm(q.dose > limit * 1.0001)
+        figure.root.isEnabled = q.step != .out                              // they left; the dose is only counted up to the way in
     }
 
     /// The radiation on the floor right now, from the same formula and walls as the engine. A new picture at most 10 times a second
@@ -180,7 +182,7 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
     }
 
     /// uSv/h -> color and opacity: one step per factor of ten, from 1 mrem/h (pale yellow) to 10,000 (dark red). Same scale as the Mac preview
-    nonisolated private static func color(_ v: Double) -> SIMD4<Double> {
+    nonisolated static func color(_ v: Double) -> SIMD4<Double> {
         let bands: [SIMD4<Double>] = [[1, 0.93, 0.45, 0.8], [1, 0.75, 0.2, 0.85], [0.97, 0.47, 0.1, 0.9], [0.82, 0.13, 0.1, 0.92], [0.42, 0.02, 0.18, 0.95]]
         guard v >= 10 else { return .zero }
         let l = min(log10(v / 10), 4), i = min(Int(l), 3)
@@ -212,8 +214,8 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
                     cheer: cheer < 1 ? cheer : 0, wave: wave > 0 && wave < 1 ? wave : 0)
     }
 
-    /// The middle of the body, in the world, to see if a tap was on them
-    var middle: SIMD3<Float> { figure.root.convert(position: [0, 1, 0], to: nil) }
+    /// From the feet to the helmet, in the world, to see if a tap was on them
+    var body: [SIMD3<Float>] { (0...8).map { figure.root.convert(position: [0, 0.1 + 0.19 * Float($0), 0], to: nil) } }
 }
 
 extension RetrievalPerson {
@@ -249,12 +251,22 @@ extension RetrievalRun {
         stack.axis = .vertical
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
+        let scroll = UIScrollView()                                         // only scrolls when it doesn't fit (sideways, or large text)
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.alwaysBounceVertical = false
+        scroll.showsVerticalScrollIndicator = true
+        scroll.addSubview(stack)
+        addSubview(scroll)
+        let inside = scroll.contentLayoutGuide, fits = scroll.heightAnchor.constraint(equalTo: stack.heightAnchor)
+        fits.priority = .init(998)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+            scroll.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+            stack.topAnchor.constraint(equalTo: inside.topAnchor), stack.bottomAnchor.constraint(equalTo: inside.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: inside.leadingAnchor), stack.trailingAnchor.constraint(equalTo: inside.trailingAnchor),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor), fits,
         ])
     }
 
@@ -263,6 +275,7 @@ extension RetrievalRun {
     func fill(_ rows: [UIView], alarm: Bool = false) {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         rows.forEach(stack.addArrangedSubview)
+        for case let l as UILabel in rows { l.preferredMaxLayoutWidth = max(bounds.width - 28, 0) }     // so text on two lines gets its height right away
         layer.borderWidth = alarm ? 2 : 0
         layer.borderColor = UIColor.systemRed.cgColor
         UIAccessibility.post(notification: .layoutChanged, argument: rows.first)
@@ -313,6 +326,31 @@ extension RetrievalRun {
         return b
     }
 
+    /// What the floor colors mean (PlanStage.color)
+    static func key() -> UIView {
+        let strip = KeyStrip()
+        strip.heightAnchor.constraint(equalToConstant: 8).isActive = true
+        let row = UIStackView(arrangedSubviews: [text("Floor", .caption1, color: .lightGray), text("1", .caption1), strip, text("10,000 mrem/h", .caption1)])
+        row.spacing = 8; row.alignment = .center
+        for l in [row.arrangedSubviews[0], row.arrangedSubviews[1], row.arrangedSubviews[3]] {
+            l.setContentHuggingPriority(.required, for: .horizontal); l.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
+        row.isAccessibilityElement = true
+        row.accessibilityLabel = "Floor colors: pale yellow is 1 millirem per hour, dark red is 10,000"
+        return row
+    }
+
+    private final class KeyStrip: UIView {
+        override class var layerClass: AnyClass { CAGradientLayer.self }
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            let g = layer as! CAGradientLayer
+            g.startPoint = CGPoint(x: 0, y: 0.5); g.endPoint = CGPoint(x: 1, y: 0.5); g.cornerRadius = 4
+            g.colors = (0...4).map { let c = PlanStage.color(10 * pow(10, Double($0))); return UIColor(red: c.x, green: c.y, blue: c.z, alpha: 1).cgColor }
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+    }
+
     /// Words on the left, a value on the right
     static func pair(_ left: UILabel, _ right: UILabel) -> UIStackView {
         right.textAlignment = .right
@@ -334,11 +372,16 @@ extension RetrievalRun {
 
     let card = PlanCard(), stage: PlanStage
     var onClose: (() -> Void)?
+    /// Keeps the plan with the room; false = it couldn't. nil = a finished room, nothing in it changes
+    var onSave: ((RetrievalFile) -> Bool)?
+    private var saved: RetrievalFile?
     private let heat: HeatMapGrid, room: RoomLayout
     private var settings = RouterSettings()
     private var plan: RetrievalPlan
     private var curies = PlanPlayer.curies { didSet { plan.sourceRateAt1m = curies * Self.ratePerCurie } }
     private var hasContainer = false, target = Target.container
+    private var played: RetrievalPlan?                                      // the plan `run` belongs to
+    private var takesTaps = false                                           // floor taps count only on the two cards that ask for one
     private var run: RetrievalRun?, fixes: [RetrievalFix]?                  // nil = still being worked out
     private var time = 0.0, playing = false, rate = 4.0, lastTick = 0.0, passedStop = false, showsBreak = false
     private var cheerLeft = 0.0, lookAt: (spot: SIMD2<Float>, until: Double)?
@@ -349,17 +392,22 @@ extension RetrievalRun {
     private var doseLabels: [UILabel] = [], doseBars: [UIProgressView] = []
     private var playButton: UIButton?
 
-    init(heat: HeatMapGrid, room: RoomLayout, floorY: Float, door: SIMD2<Float>, source: SIMD2<Float>) {
-        self.heat = heat; self.room = room
+    init(heat: HeatMapGrid, room: RoomLayout, floorY: Float, door: SIMD2<Float>, source: SIMD2<Float>, saved: RetrievalFile? = nil) {
+        self.heat = heat; self.room = room; self.saved = saved
         settings.doseLimitMicroSv = 1000                                    // 100 mrem, an example
         plan = RetrievalPlan(door: door, source: source, sourceRateAt1m: Self.curies * Self.ratePerCurie, container: source)
+        if let saved {
+            curies = saved.plan.sourceRateAt1m / Self.ratePerCurie
+            plan = saved.plan; hasContainer = true
+            settings.doseLimitMicroSv = saved.limit; settings.walkingSpeed = saved.walkingSpeed
+        }
         stage = PlanStage(heat: heat, room: room, floorY: floorY)
         stage.place(plan, hasContainer: false)
         slider.minimumTrackTintColor = .white
         slider.accessibilityLabel = "Time"
         slider.addAction(UIAction { [weak self] _ in self?.scrub() }, for: .valueChanged)
         clock.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium)
-        askWhere()
+        if hasContainer { work() } else { askWhere() }
     }
 
     // MARK: Before Play
@@ -367,12 +415,13 @@ extension RetrievalRun {
     private var header: UIView { PlanCard.header("Get the source out") { [weak self] in self?.onClose?() } }
 
     private func askWhere(problem: String? = nil) {
-        playing = false
+        playing = false; takesTaps = true
         var rows = [header]
         let ask = ["Where does the lead container go?", "Where is the source?", "Where do people come in?"][target.rawValue]
         rows.append(PlanCard.text(ask, .title3, bold: true))
         rows.append(PlanCard.text(problem ?? "Tap the floor of the model.", color: problem == nil ? .lightGray : .systemOrange))
         rows.append(targets())
+        if hasContainer { rows.append(PlanCard.button("Change numbers") { [weak self] in self?.numbers() }) }
         card.fill(rows)
     }
 
@@ -389,21 +438,27 @@ extension RetrievalRun {
     }
 
     private func ready() {
-        playing = false
+        playing = false; takesTaps = true
         showsBreak = false
         let people = plan.crew == 1 ? "1 person" : "Up to \(plan.crew) people"
-        card.fill([header,
-                   PlanCard.pair(PlanCard.text("\(people) · \(String(format: "%g", plan.poleLength)) m pole"), PlanCard.text("Limit \(mrem(settings.doseLimitMicroSv)) mrem")),
+        var rows = [header]
+        if let saved, let run, saved.plan == plan, saved.limit == settings.doseLimitMicroSv, saved.walkingSpeed == settings.walkingSpeed {
+            let changed = saved.differs(from: run)
+            rows.append(PlanCard.text(changed ? "Your saved plan. The room changed since then, so play it again." : "Your saved plan", .footnote, color: changed ? .systemOrange : .lightGray))
+        }
+        rows += [  PlanCard.pair(PlanCard.text("\(people) · \(String(format: "%g", plan.poleLength)) m pole"), PlanCard.text("Example limit \(mrem(settings.doseLimitMicroSv)) mrem")),
+                   PlanCard.text("Made-up source: \(String(format: "%.0f", plan.sourceRateAt1m / Self.ratePerCurie)) Ci Cs-137", .footnote, color: .lightGray),
                    targets(),
                    PlanCard.text("Tap the floor to move the \(["container", "source", "way in"][target.rawValue]).", .footnote, color: .lightGray),
                    PlanCard.button("Play the plan", "play.fill", main: true) { [weak self] in self?.play(from: 0) },
-                   PlanCard.button("Change numbers") { [weak self] in self?.numbers() }])
+                   PlanCard.button("Change numbers") { [weak self] in self?.numbers() }]
+        card.fill(rows)
     }
 
     /// A tap on the floor of the model
     func tapped(_ spot: SIMD2<Float>?) {
-        guard !playing, let spot, time == 0 || run == nil else { return }
-        let before = plan
+        guard takesTaps, let spot else { return }
+        let before = (plan, hasContainer)
         lookAt = (spot, CACurrentMediaTime() + 1.6)
         switch target {
         case .container: plan.container = spot; hasContainer = true
@@ -414,9 +469,10 @@ extension RetrievalRun {
     }
 
     /// Plays the plan through the engine, away from the main thread. A container spot that doesn't fit moves to the closest one that does
-    private func work(near: Bool = false, before: RetrievalPlan? = nil, thenPlay: Bool = false) {
+    private func work(near: Bool = false, before: (RetrievalPlan, Bool)? = nil, thenPlay: Bool = false) {
         guard hasContainer else { target = .container; stage.place(plan, hasContainer: false); askWhere(); return }
         job += 1
+        setPlaying(false); takesTaps = false; time = 0
         stage.place(plan, hasContainer: true)                               // you see your tap at once
         card.fill([header, PlanCard.text("Working it out…", color: .lightGray)])
         let id = job, wanted = plan, heat = heat, room = room, settings = settings
@@ -441,16 +497,17 @@ extension RetrievalRun {
         }
     }
 
-    private func worked(_ id: Int, _ found: (RetrievalPlan, RetrievalRun)?, _ why: RetrievalError?, _ before: RetrievalPlan?, _ thenPlay: Bool) {
+    private func worked(_ id: Int, _ found: (RetrievalPlan, RetrievalRun)?, _ why: RetrievalError?, _ before: (RetrievalPlan, Bool)?, _ thenPlay: Bool) {
         guard id == job else { return }
         guard let (p, r) = found else {
-            if let before { plan = before; hasContainer = run != nil }      // that tap didn't work: everything stays where it was
-            else { run = nil }
-            if hasContainer, let run { stage.load(run, plan, speed: settings.walkingSpeed) } else { stage.place(plan, hasContainer: false) }
+            if let before {                                                 // that tap didn't work: everything stays where it was
+                (plan, hasContainer) = before
+                if let run, let played { plan = played; stage.load(run, played, speed: settings.walkingSpeed) } else { stage.place(plan, hasContainer: hasContainer) }
+            } else { run = nil; played = nil; stage.place(plan, hasContainer: hasContainer) }      // these numbers don't work here: change them, or tap another spot
             askWhere(problem: why?.rawValue)
             return
         }
-        plan = p; run = r; fixes = nil; time = 0; passedStop = false
+        plan = p; played = p; run = r; fixes = nil; time = 0; passedStop = false
         stage.load(r, p, speed: settings.walkingSpeed)
         if thenPlay { play(from: 0) } else { ready() }
     }
@@ -464,6 +521,7 @@ extension RetrievalRun {
     // MARK: Change numbers
 
     private func numbers() {
+        takesTaps = false
         var rows: [UIView] = [PlanCard.header("Change numbers") { [weak self] in self?.work() }]
         func slide(_ name: String, _ value: Double, _ range: ClosedRange<Double>, _ step: Double, _ show: @escaping (Double) -> String, _ set: @escaping (PlanPlayer, Double) -> Void) {
             let label = PlanCard.text(show(value)), s = UISlider()
@@ -498,12 +556,14 @@ extension RetrievalRun {
 
     // MARK: Playing
 
-    private func play(from t: Double) {
+    /// `past` = keep watching after the moment it broke
+    private func play(from t: Double, past: Bool = false) {
         guard let run else { return }
+        takesTaps = false
         time = t
         showsBreak = false
-        if t == 0 { passedStop = false }
-        cheerLeft = t == 0 && !UIAccessibility.isReduceMotionEnabled ? Self.cheerSeconds : 0
+        if t == 0 { passedStop = past }
+        cheerLeft = t == 0 && !past && !UIAccessibility.isReduceMotionEnabled ? Self.cheerSeconds : 0
         slider.maximumValue = Float(run.duration)
         doseLabels = run.people.map { _ in let l = PlanCard.text(""); l.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium); return l }
         doseBars = run.people.map { _ in let b = UIProgressView(progressViewStyle: .bar); b.trackTintColor = UIColor.white.withAlphaComponent(0.18)
@@ -535,6 +595,7 @@ extension RetrievalRun {
         let controls = UIStackView(arrangedSubviews: [toggle, slider, clock, faster])
         controls.spacing = 10; controls.alignment = .center
         rows.append(controls)
+        rows.append(PlanCard.key())
         card.fill(rows)
         setPlaying(true)
         show()
@@ -618,7 +679,7 @@ extension RetrievalRun {
         else {
             rows.append(PlanCard.pair(PlanCard.text("Try a fix", .footnote, color: .lightGray), PlanCard.text("Highest dose, mrem", .footnote, color: .lightGray)))
             for fix in fixes.prefix(3) {
-                let b = PlanCard.button(fix.title) { [weak self] in self?.use(fix) }
+                let b = PlanCard.button(fix.title + (fix.plan.crew > plan.crew ? " (crew total \(mrem(fix.crewDose)))" : "")) { [weak self] in self?.use(fix) }
                 b.contentHorizontalAlignment = .leading
                 let n = PlanCard.text(mrem(fix.highestDose), .headline)
                 n.translatesAutoresizingMaskIntoConstraints = false
@@ -629,7 +690,7 @@ extension RetrievalRun {
                 rows.append(b)
             }
         }
-        rows.append(PlanCard.button("Keep watching", "play.fill") { [weak self] in guard let self else { return }; self.play(from: self.time) })
+        rows.append(PlanCard.button("Keep watching", "play.fill") { [weak self] in guard let self else { return }; self.play(from: self.time, past: true) })
         card.fill(rows, alarm: true)
     }
 
@@ -639,14 +700,37 @@ extension RetrievalRun {
         work(thenPlay: true)
     }
 
-    private func finished(_ run: RetrievalRun) {
+    private func keep(_ run: RetrievalRun) {
+        let file = RetrievalFile(plan: plan, limit: settings.doseLimitMicroSv, walkingSpeed: settings.walkingSpeed, people: run.people.count,
+                                 highestDose: run.highestDose, saved: ISO8601DateFormatter().string(from: Date()))
+        guard onSave?(file) == true else { finished(run, problem: "It couldn't be saved. Try again."); return }
+        saved = file
+        finished(run)
+    }
+
+    private func finished(_ run: RetrievalRun, problem: String? = nil) {
         let over = run.problem != nil
         var rows = [PlanCard.header(over ? "Over the limit" : "Under the limit in this simulation", color: over ? .systemRed : .white) { [weak self] in self?.stopPlaying() },
                     PlanCard.pair(PlanCard.text(run.people.count == 1 ? "Their dose" : "Highest of \(run.people.count) people"), PlanCard.text("\(mrem(run.highestDose)) of \(mrem(run.limit)) mrem"))]
-        if run.placingDose >= 10 { rows.append(PlanCard.text("Putting the container there first: about \(mrem(run.placingDose)) mrem for whoever does it.", .footnote, color: .lightGray)) }
-        rows.append(PlanCard.button("Play again", "arrow.counterclockwise", main: true) { [weak self] in self?.play(from: 0) })
+        if run.people.count > 1 { rows.append(PlanCard.pair(PlanCard.text("Crew total"), PlanCard.text("\(mrem(run.crewDose)) mrem"))) }
+        if !over {                                                          // how close it is, so 98 of 100 doesn't look comfortable
+            let spare = Int(run.margin * 100)
+            rows.append(PlanCard.text(spare < 1 ? "Breaks if the source is any stronger." : "Breaks if the source is \(spare)% stronger.", bold: true, color: spare < 10 ? .systemOrange : .white))
+        }
+        if run.placingDose >= 10 {
+            let lowest = run.people.map(\.totalDose).min() ?? 0
+            let who = over || !run.needsSomeoneElseToPlace ? " for whoever does it." : lowest + run.placingDose > run.limit ? ". It has to be someone else, or they go over."
+                : ". Not the person with the highest dose: they would go over."
+            rows.append(PlanCard.text("Putting the container there first: about \(mrem(run.placingDose)) mrem" + who, .footnote, color: .lightGray))
+        }
+        let isKept = saved.map { $0.plan == plan && $0.limit == settings.doseLimitMicroSv && $0.walkingSpeed == settings.walkingSpeed && !$0.differs(from: run) } ?? false
+        let canKeep = !over && !isKept && onSave != nil
+        if isKept { rows.append(PlanCard.text("✓ Saved with this room", .subheadline)) }
+        if canKeep { rows.append(PlanCard.button("Use this plan", "checkmark", main: true) { [weak self] in self?.keep(run) }) }
+        rows.append(PlanCard.button("Play again", "arrow.counterclockwise", main: !canKeep) { [weak self] in self?.play(from: 0) })
         rows.append(PlanCard.button("Change the plan") { [weak self] in self?.stopPlaying() })
-        rows.append(PlanCard.text("Not a clearance to go in. Your team decides.", .caption1, color: .lightGray))
+        rows.append(PlanCard.text("Dose is counted from the green ring. Not a clearance to go in. Your team decides.", .caption1, color: .lightGray))
+        if let problem { rows.insert(PlanCard.text(problem, color: .systemOrange), at: 1) }
         card.fill(rows, alarm: over)
     }
 }

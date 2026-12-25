@@ -275,6 +275,15 @@ extension Footprint2D {
     }
 }
 
+extension RoomLayout {
+    /// The same room with the placed machines standing in it, so nobody walks or carries anything through them
+    func avoiding(_ machines: [EquipmentPlacement]) -> RoomLayout {
+        var room = self
+        for m in machines { if let c = m.configuration { var f = m.footprint(c); f.top = c.height; room.objects.append(f) } }
+        return room
+    }
+}
+
 // MARK: - Fit checks (visual aid only)
 
 enum EquipmentFitIssue: Equatable {

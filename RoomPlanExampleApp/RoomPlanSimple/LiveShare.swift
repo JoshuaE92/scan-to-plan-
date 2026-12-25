@@ -224,7 +224,7 @@ struct RoomPackage: Codable {
 
     /// Only these are sent, and only these are accepted, so a package can never write anywhere else.
     /// Not sources.json: that's the simulation's answer key.
-    static let allowed: Set<String> = ["room.json", "tags.json", "route.json", "equipment.json", "plan.json", "heatmap.json", "readings.csv",
+    static let allowed: Set<String> = ["room.json", "tags.json", "route.json", "equipment.json", "plan.json", "job.json", "heatmap.json", "readings.csv",
                                        "detector.json", "survey_version.txt", "scan_path.csv", "keyframes.json", Team.fileName]
     static let photos = "keyframes"
 

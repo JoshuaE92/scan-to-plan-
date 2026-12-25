@@ -29,7 +29,7 @@ struct ScanFolder {
     /// The line under the name: "Editing · changed today at 9:59 PM", "Version 1 · finished ..."
     var status: String {
         if let finished { return finished.label }
-        let changed = ["tags.json", "route.json", "equipment.json", "plan.json", "room.json"].compactMap {
+        let changed = ["tags.json", "route.json", "equipment.json", "plan.json", "job.json", "room.json"].compactMap {
             (try? url.appendingPathComponent($0).resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
         }.max()
         let formatter = DateFormatter()

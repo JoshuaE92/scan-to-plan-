@@ -44,7 +44,7 @@ import simd
 
 // MARK: - The plan going in
 
-struct RetrievalPlan {
+struct RetrievalPlan: Codable, Equatable {
     var door: SIMD2<Float>                  // (x, z): where people start and leave
     var source: SIMD2<Float>
     var sourceRateAt1m: Double              // uSv/h at 1 m, bare
@@ -59,6 +59,24 @@ struct RetrievalPlan {
     var swingSpeed = 1.0                    // ESTIMATE: m/s, how fast the end of the pole can be moved around them
     var containerLead = 0.05                // ESTIMATE: m of lead all around
     var placeContainerSeconds = 120.0       // ESTIMATE: standing where the container goes while it is put in place
+}
+
+/// job.json: the plan you kept, saved next to the scan's own files (docs/ARCHITECTURE.md). It holds what goes IN; it's played through the
+/// engine again when it opens, so it can't show an old answer for a room that has changed since.
+struct RetrievalFile: Codable {
+    static let name = "job.json"
+    var note = "Scan-to-Plan: get the source out. SIMULATED, with a made-up source. Not a clearance to enter. Scan frame, meters, uSv."
+    var plan: RetrievalPlan
+    var limit: Double                       // uSv for each person
+    var walkingSpeed: Double                // m/s
+    var people: Int                         // what the simulation said when it was kept
+    var highestDose: Double
+    var saved: String                       // ISO-8601
+
+    /// The room (an avoided area, equipment) or the app changed enough that the kept answer isn't true anymore
+    func differs(from run: RetrievalRun) -> Bool {
+        run.people.count != people || abs(run.highestDose - highestDose) > max(1, highestDose * 0.01)
+    }
 }
 
 // MARK: - The playback coming out
@@ -489,11 +507,11 @@ struct RetrievalSimulator {
         func quicker(_ seconds: Double, _ title: String, _ change: (inout RetrievalPlan, Double) -> Void) {
             for s in stride(from: (seconds / 5).rounded(.up) * 5 - 5, through: 5, by: -5) {
                 var sim = now; change(&sim.plan, s)
-                if works("\(title) in \(Int(s)) seconds", sim.plan, sim) { return }
+                if works("\(title) in \(Int(s)) s", sim.plan, sim) { return }
             }
         }
-        quicker(plan.pickUpSeconds, "Pick it up") { $0.pickUpSeconds = $1 }
-        quicker(plan.putAwaySeconds, "Put it away") { $0.putAwaySeconds = $1 }
+        quicker(plan.pickUpSeconds, "Practice: pick it up") { $0.pickUpSeconds = $1 }
+        quicker(plan.putAwaySeconds, "Practice: put it away") { $0.putAwaySeconds = $1 }
         for n in stride(from: plan.crew + 1, through: mostPeople, by: 1) {
             var sim = now; sim.plan.crew = n
             if works("Use \(n) people", sim.plan, sim) { break }

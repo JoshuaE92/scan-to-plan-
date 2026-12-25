@@ -1085,7 +1085,13 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func tappedCrew(at point: CGPoint) -> Bool {
-        guard let crew, crew.root.isEnabled, let middle = arView.project(crew.middle), hypot(middle.x - point.x, middle.y - point.y) < 30 else { return false }
+        guard let crew, crew.root.isEnabled else { return false }
+        let camera = arView.cameraTransform, ahead = camera.rotation.act(SIMD3(0, 0, -1))
+        let near = crew.body.contains { spot in                             // anywhere from the feet to the helmet, and not behind you
+            guard simd_dot(spot - camera.translation, ahead) > 0.01, let p = arView.project(spot) else { return false }
+            return hypot(p.x - point.x, p.y - point.y) < 30
+        }
+        guard near else { return false }
         crew.cheer()
         dock.show(.route)
         return true
@@ -1096,20 +1102,26 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
               let heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")),
               let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")) else { return }
         // The way in and the hot spot are the route's, so both plans talk about the same room
-        let safe = layout.avoiding(tags)
+        let safe = layout.avoiding(tags).avoiding(equipment?.items ?? [])
+        let file = scan.url.appendingPathComponent(RetrievalFile.name), saved = try? SurveyFiles.readJSON(RetrievalFile.self, from: file)
         guard let hot = chosenObjective ?? RouteGrid(heat: heat, room: safe).planMission(entry: door, objective: nil)?.objective else {
             say("The hottest spot can't be reached from the way in. Move the start first.", fades: true); return
         }
         leaveModes()
         dock.show(nil)
-        let new = PlanPlayer(heat: heat, room: safe, floorY: RoomModelBuilder.floorY(of: room), door: door, source: hot)
+        let new = PlanPlayer(heat: heat, room: safe, floorY: RoomModelBuilder.floorY(of: room), door: door, source: hot, saved: saved)
+        if !scan.isClosed {
+            new.onSave = { kept in
+                do { try SurveyFiles.writeJSON(kept, to: file); return true } catch { print("⚠️ Could not save job.json: \(error)"); return false }
+            }
+        }
         new.onClose = { [weak self] in self?.endPlayer() }
         player = new
         roomContent.addChild(new.stage.root)
         dock.isHidden = true
         stepButton.isHidden = true
         // Only the room and what's happening in it. Its own floor colors replace the heat map: this source is made up and much stronger
-        rundownLayers = Dictionary(uniqueKeysWithValues: layerNames.map { ($0, $0 == "Room") })
+        rundownLayers = Dictionary(uniqueKeysWithValues: layerNames.map { ($0, ["Room", "Equipment"].contains($0)) })
         applyLayers()
         labelBeforePlayer = simulatedLabel.text
         simulatedLabel.text = "  SIMULATED: a made-up strong source  "
@@ -1121,6 +1133,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             new.card.centerXAnchor.constraint(equalTo: g.centerXAnchor), width,
             new.card.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
             new.card.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -8),
+            new.card.topAnchor.constraint(greaterThanOrEqualTo: g.topAnchor, constant: 8),
         ])
         showDoing()
     }

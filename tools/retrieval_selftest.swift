@@ -242,6 +242,28 @@ func turnedDown(_ c: SIMD2<Float>) -> Bool { do { _ = try RetrievalSimulator.run
 check("a container halfway through a wall is refused", turnedDown(SIMD2(10.5, 7.45)))
 check("placing the container counts in the total", abs(near.totalDose - near.crewDose - near.placingDose) < 1e-9 && near.placingDose > 0)
 
+// A kept plan (job.json): comes back the same, gives the same answer, and says so when the room changed
+do {
+    var p = plan(near.source.last!.position); p.crew = 2; p.poleLength = 2.5
+    let x = try! RetrievalSimulator.run(p, grid: grid, room: room)
+    let file = RetrievalFile(plan: p, limit: 1000, walkingSpeed: 0.5, people: x.people.count, highestDose: x.highestDose, saved: "2026-12-25T12:00:00Z")
+    let back = try! JSONDecoder().decode(RetrievalFile.self, from: JSONEncoder().encode(file))
+    check("a kept plan comes back exactly the same", back.plan == p && back.limit == 1000 && back.walkingSpeed == 0.5)
+    check("...and gives the same answer", !back.differs(from: try! RetrievalSimulator.run(back.plan, grid: grid, room: room)))
+    var longer = p; longer.pickUpSeconds = 40
+    check("...and a different answer is noticed", back.differs(from: try! RetrievalSimulator.run(longer, grid: grid, room: room)))
+
+    // A machine parked on their way: nobody walks through it
+    let who = far.people[0].keyframes, on = who[who.count / 3].position
+    let machine = EquipmentPlacement.new(spec: EquipmentCatalog.all[0], at: on)
+    let blocked = room.avoiding([machine]), f = blocked.objects.last!, g2 = makeGrid(blocked)
+    check("a placed machine counts as furniture, with its height", blocked.objects.count == room.objects.count + 1 && f.top == machine.configuration!.height)
+    let was = far.people.contains { $0.keyframes.contains { f.contains($0.position) } }
+    if let y = try? RetrievalSimulator.run(plan(far.source.last!.position), grid: g2, room: blocked) {
+        check("a machine parked on their way: they go around it", was && !y.people.contains { $0.keyframes.contains { f.contains($0.position) } })
+    } else { check("a machine parked on their way: it says it can't be done", was) }
+}
+
 print("\nSIMULATED example: made-up hospital, 120 Ci Cs-137, limit 100 mrem, container by the front door")
 print("  \(far.problem!.message)")
 for x in [far, two, near] { print("  \(x.people.count) people, highest \(f(x.highestDose / 10)) mrem, crew \(f(x.crewDose / 10)), \(f(x.duration)) s, placing the container \(f(x.placingDose / 10))") }
