@@ -38,7 +38,7 @@ After the first scan: what don't we know, and what should the next drone do abou
 |---|---|---|
 | Never measured | no reading within 0.5 m | 20% |
 | Quick look only | under 10 s of readings that close, so the count could be luck | 22% |
-| Enough readings | 10 s or more | 58% |
+| Enough readings (the screen says "covered") | 10 s or more | 58% |
 | Unidentified | a big object with no photo | 1, beside the hottest floor |
 
 **The flight (SIMULATED):** it finds the places worth a hover, tries every combination of the 12 best, keeps the one with the highest score that gets home with 20% of the battery left, then fits in more places if there's room. Simple rules, not AI. The score counts floor fixed at the stops, not on the way. It shows what *would* be measured, never what the reading would be.
