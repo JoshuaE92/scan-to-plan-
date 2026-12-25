@@ -57,7 +57,8 @@ struct TripResult {
         case .spotDoesNotFit: return "It doesn't fit in that spot."
         case .taller(let h, let c): return "It's \(m(h)) tall and the room is \(m(c)). It needs 5 cm to spare."
         case .doors(let needs, let widest, let height, let tallest):
-            return widest < needs ? "The door is too narrow: it needs \(m(needs)), the widest one on the way is \(m(widest))."
+            // Rounded the safe way, so it never says "needs 0.91, has 0.91"
+            return widest < needs ? "The door is too narrow: it needs \(m((needs * 100 - 0.01).rounded(.up) / 100)), the widest one on the way is \(m((widest * 100 + 0.01).rounded(.down) / 100))."
                                   : "The door is too low: the machine is \(m(height)) tall, the door is \(m(tallest)). It needs 5 cm to spare."
         case .object: return "Something is in the way. If you move it, the machine gets there."
         case .otherMachine: return "Another machine is in the way."

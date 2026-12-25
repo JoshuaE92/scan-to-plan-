@@ -120,7 +120,7 @@ final class WorkspaceDock: UIStackView {
     let earlyWalkButton = IconButton("Walk inside", "figure.walk", .bar)
     // Route panel
     let suggestButton = IconButton("Suggest route", "point.topleft.down.to.point.bottomright.curvepath", .wide)
-    let newRouteButton = IconButton("Suggest new route", "arrow.triangle.branch", .wide)      // only once there's a route
+    let newRouteButton = IconButton("New route", "arrow.triangle.branch")      // only once there's a route
     let drawButton = IconButton("Draw route", "hand.draw")
     let startButton = IconButton("Set start", "flag")
     let objectiveButton = IconButton("Set objective", "scope")
@@ -150,15 +150,15 @@ final class WorkspaceDock: UIStackView {
     var isClosed = false { didSet { toolsButton.setBadge(nil); refresh() } }
     var hasLegend = false { didSet { refresh() } }
     var hint: String? { didSet { hintLabel.text = hint; refresh() } }
-    var routeResult: String? { didSet { routeLabel.text = routeResult; refresh() } }
+    var routeResult: RouteResult? { didSet { showRoute(); refresh() } }
     var mode: Mode? { didSet { showMode(); refresh() } }
     var onCancelMode: (() -> Void)?
     private(set) var openPanel: Panel?
 
     private let hintLabel = UILabel()
-    private let routeLabel = UILabel()
+    private let routeRows = UIStackView()
     private lazy var hintBox = WorkspaceDock.card(hintLabel)
-    private lazy var routeBox = WorkspaceDock.card(routeLabel)
+    private lazy var routeBox = WorkspaceDock.card(routeRows)
     private let status = PassThroughStack()
     private let modeSymbol = UIImageView()
     private let modeTitle = UILabel()
@@ -172,8 +172,8 @@ final class WorkspaceDock: UIStackView {
     private let layerRows = UIStackView()
     private lazy var layersPanel = PanelBox(content: layerRows)
     private lazy var routePanel = PanelBox(content: WorkspaceDock.column([
-        suggestButton, newRouteButton, shapeRow, sourceButton]))
-    private lazy var shapeRow = WorkspaceDock.row([drawButton, startButton, objectiveButton])
+        suggestButton, shapeRow, sourceButton]))
+    private lazy var shapeRow = WorkspaceDock.row([newRouteButton, drawButton, startButton, objectiveButton])
     private lazy var toolsPanel = PanelBox(content: WorkspaceDock.column([
         WorkspaceDock.row([tagButton, equipmentButton, measureButton, lifeSizeButton]),
         WorkspaceDock.row([labelsButton, walkButton, replaceButton, UIView()])]))
@@ -185,14 +185,14 @@ final class WorkspaceDock: UIStackView {
         overrideUserInterfaceStyle = .dark
         maximumContentSizeCategory = .extraExtraExtraLarge       // bigger than this and four buttons don't fit side by side
 
-        for (label, style) in [(hintLabel, UIFont.TextStyle.subheadline), (routeLabel, .footnote)] {
-            label.font = .preferredFont(forTextStyle: style)
-            label.adjustsFontForContentSizeCategory = true
-            label.textColor = .white
-            label.textAlignment = .center
-            label.numberOfLines = 0
-        }
-        for box in [hintBox, routeBox] { box.isUserInteractionEnabled = false }      // only text: touches go to the model
+        hintLabel.font = .preferredFont(forTextStyle: .subheadline)
+        hintLabel.adjustsFontForContentSizeCategory = true
+        hintLabel.textColor = .white
+        hintLabel.textAlignment = .center
+        hintLabel.numberOfLines = 0
+        hintBox.isUserInteractionEnabled = false            // only text: touches go to the model
+        routeRows.axis = .vertical
+        routeRows.spacing = 8
 
         cards.axis = .vertical
         cards.spacing = 8
@@ -272,6 +272,27 @@ final class WorkspaceDock: UIStackView {
         newRouteButton.isHidden = !hasRoute || isClosed
         routeButton.isHidden = isClosed && !hasRoute         // finished without one: nothing to show
         for view in [shapeRow, tagButton, equipmentButton, labelsButton, earlyLabelsButton] { view.isHidden = isClosed }
+    }
+
+    /// Dose, walk, how long they can stay. Where the numbers come from is one tap away.
+    private func showRoute() {
+        routeRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        guard let r = routeResult else { return }
+        if let message = r.message { routeRows.addArrangedSubview(PlanCard.text(message)); return }
+        let numbers = UIStackView(arrangedSubviews: r.numbers.map { n in
+            let value = PlanCard.text(n.value, .title3, bold: true), name = PlanCard.text(n.name, .footnote, color: .lightGray)
+            for l in [value, name] { l.textAlignment = .center }
+            value.numberOfLines = 1; value.adjustsFontSizeToFitWidth = true; value.minimumScaleFactor = 0.6
+            let s = UIStackView(arrangedSubviews: [value, name])
+            s.axis = .vertical; s.spacing = 2
+            s.isAccessibilityElement = true; s.accessibilityLabel = "\(n.name), \(n.value)"
+            return s
+        })
+        numbers.distribution = .fillEqually
+        numbers.spacing = 8
+        routeRows.addArrangedSubview(numbers)
+        if let warning = r.warning { routeRows.addArrangedSubview(PlanCard.text("⚠︎ " + warning, .footnote, color: .systemOrange)) }
+        routeRows.addArrangedSubview(PlanCard.more("SIMULATED", [PlanCard.text(r.details, .footnote, color: .lightGray)]))
     }
 
     // MARK: Labels progress

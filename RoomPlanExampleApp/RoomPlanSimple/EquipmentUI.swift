@@ -124,14 +124,17 @@ final class EquipmentCatalogViewController: UITableViewController {
 
 final class EquipmentDetailViewController: UIViewController {
     private let spec: EquipmentSpec
+    private let here: String?
     private let onAdd: (() -> Void)?
     private let preview = EquipmentPreviewView()
     private let poses: UISegmentedControl
     private let text = UITextView()
     private var configuration: EquipmentConfiguration
 
-    init(spec: EquipmentSpec, configurationId: String? = nil, onAdd: (() -> Void)?) {
+    /// `here`: about this one in this room (nil = from the catalog)
+    init(spec: EquipmentSpec, configurationId: String? = nil, here: String? = nil, onAdd: (() -> Void)?) {
         self.spec = spec
+        self.here = here
         self.onAdd = onAdd
         self.configuration = spec.configuration(configurationId ?? spec.configurations[0].id)
         poses = UISegmentedControl(items: spec.configurations.map { $0.name })
@@ -176,7 +179,7 @@ final class EquipmentDetailViewController: UIViewController {
 
     private func refresh() {
         preview.show(spec, configuration)
-        text.text = Self.describe(spec, configuration)
+        text.text = (here.map { "IN THIS ROOM\n\($0)\n\n" } ?? "") + Self.describe(spec, configuration)
     }
 
     static func describe(_ spec: EquipmentSpec, _ c: EquipmentConfiguration) -> String {
@@ -224,8 +227,27 @@ final class EquipmentEditor {
     private weak var host: UIViewController?
     private weak var content: Entity?
 
+    /// "Can it get in?" (EquipmentTripPlayer.swift). Only Workspace sets it: Walkthrough has no room for it
+    var onTrip: ((EquipmentPlacement) -> Void)? { didSet { tripButton.isHidden = onTrip == nil } }
+    private lazy var tripButton: UIButton = {
+        var c = UIButton.Configuration.filled()
+        c.title = "Can it get in?"
+        c.image = UIImage(systemName: "door.left.hand.open")
+        c.imagePadding = 8
+        c.baseForegroundColor = .white
+        c.baseBackgroundColor = RouteLayer.routeColor
+        c.background.cornerRadius = 10
+        let b = UIButton(configuration: c, primaryAction: UIAction { [weak self] _ in
+            guard let self, let i = self.index(of: self.selectedId) else { return }
+            self.onTrip?(self.items[i])
+        })
+        b.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        return b
+    }()
+
     // UI (added to the host's view)
-    private let card = UILabel()
+    private let card = UILabel(), titleLabel = UILabel()
+    private let titleRow = UIStackView()
     private let cardBox = UIView()
     private let bar = UIStackView()
 
@@ -282,8 +304,7 @@ final class EquipmentEditor {
         mode = .placing(spec)
         selectedId = nil
         rebuild()
-        let c = spec.configurations[0]
-        showCard(String(format: "Tap the floor to place the %@ (%.2f × %.2f m footprint). It keeps its real size.", spec.name, c.length, c.width), buttons: false)
+        showCard("Tap the floor to place the \(spec.name).", buttons: false)
     }
 
     /// Every placed machine as a box, so the measure tool can tap them
@@ -406,28 +427,40 @@ final class EquipmentEditor {
     // MARK: Card + buttons
 
     private func refreshCard() {
-        guard let i = index(of: selectedId), let spec = items[i].spec, let c = items[i].configuration else { cardBox.isHidden = true; return }
-        let p = items[i]
-        var s = String(format: "%@ · %@\n%.2f L × %.2f W × %.2f H m · at x %.2f z %.2f · turned %.0f°",
-                       spec.name, c.name, c.length, c.width, c.height, p.x, p.z, p.yaw * 180 / .pi)
+        guard let i = index(of: selectedId), let spec = items[i].spec else { cardBox.isHidden = true; return }
+        var line = ""
         if let layout {
-            let issues = EquipmentFit.issues(for: p, in: layout, others: items)
-            s += issues.isEmpty ? "\n✓ No overlaps found with the scanned walls, objects or other equipment"
-                                : "\n⚠︎ " + Array(Set(issues.map { $0.text })).sorted().joined(separator: " · ")
-            let doors = EquipmentFit.doors(for: c, in: layout)
-            if !doors.isEmpty {
-                let fits = doors.filter { $0.fitsWidth && $0.fitsHeight }.count
-                s += "\nDoorways/openings it fits through (width × height, this pose): \(fits) of \(doors.count)"
-            }
+            let issues = EquipmentFit.issues(for: items[i], in: layout, others: items)
+            line = issues.isEmpty ? "✓ No overlaps found here" : "⚠︎ " + Array(Set(issues.map { $0.text })).sorted().joined(separator: ", ")
         }
-        if let who = p.author { s += "\nPlaced by \(who)" + (p.changedBy.map { $0 == who ? "" : ", last changed by \($0)" } ?? "") }
-        s += "\nGeometry from the scan, visual aid only. Not a clearance or safety check."
-        showCard(s, buttons: true)
+        showCard(line, title: spec.name, buttons: true)
     }
 
-    private func showCard(_ text: String, buttons: Bool) {
+    /// Everything the card leaves out, for the top of the details page
+    private func facts(_ p: EquipmentPlacement, _ c: EquipmentConfiguration) -> String {
+        var s = String(format: "Pose: %@\nPlace: x %.2f, z %.2f, turned %.0f°", c.name, p.x, p.z, p.yaw * 180 / .pi)
+        if let layout {
+            let doors = EquipmentFit.doors(for: c, in: layout)
+            if !doors.isEmpty { s += "\nDoors and openings big enough for this pose: \(doors.filter { $0.fitsWidth && $0.fitsHeight }.count) of \(doors.count)" }
+        }
+        if let who = p.author { s += "\nPlaced by \(who)" + (p.changedBy.map { $0 == who ? "" : ", last changed by \($0)" } ?? "") }
+        return s
+    }
+
+    private func openDetails() {
+        guard let i = index(of: selectedId), let spec = items[i].spec, let c = items[i].configuration else { return }
+        let detail = EquipmentDetailViewController(spec: spec, configurationId: c.id, here: facts(items[i], c), onAdd: nil)
+        detail.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak detail] _ in detail?.dismiss(animated: true) })
+        host?.present(UINavigationController(rootViewController: detail), animated: true)
+    }
+
+    private func showCard(_ text: String, title: String? = nil, buttons: Bool) {
+        titleLabel.text = title
+        titleRow.isHidden = title == nil
         card.text = text
+        card.isHidden = text.isEmpty
         bar.isHidden = !buttons
+        tripButton.isHidden = !buttons || onTrip == nil
         cardBox.isHidden = false
         if let view = host?.view, cardBox.superview === view { view.bringSubviewToFront(cardBox) }
     }
@@ -438,42 +471,63 @@ final class EquipmentEditor {
         cardBox.isHidden = true
         cardBox.translatesAutoresizingMaskIntoConstraints = false
         card.textColor = .white
-        card.font = .systemFont(ofSize: 12, weight: .medium)
+        card.font = .preferredFont(forTextStyle: .subheadline)
+        card.adjustsFontForContentSizeCategory = true
+        titleLabel.textColor = .white
+        titleLabel.font = .preferredFont(forTextStyle: .headline)
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.numberOfLines = 0
+        var x = UIButton.Configuration.plain()
+        x.image = UIImage(systemName: "xmark")
+        x.baseForegroundColor = .white
+        x.contentInsets = .zero
+        let close = UIButton(configuration: x, primaryAction: UIAction { [weak self] _ in self?.deselect() })
+        close.accessibilityLabel = "Close"
+        close.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        close.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        close.setContentHuggingPriority(.required, for: .horizontal)
+        titleRow.addArrangedSubview(titleLabel)
+        titleRow.addArrangedSubview(close)
+        titleRow.alignment = .center
         card.numberOfLines = 0
         bar.axis = .horizontal
         bar.distribution = .fillEqually
         bar.spacing = 6
-        let actions: [(String, () -> Void)] = [
-            ("⟲ 15°", { [weak self] in self?.rotate(by: 15) }),
-            ("⟳ 15°", { [weak self] in self?.rotate(by: -15) }),
-            ("Move", { [weak self] in
-                guard let self else { return }
-                self.mode = .moving
-                self.showCard("Tap the floor where it should go.", buttons: false)
-            }),
-            ("Pose", { [weak self] in self?.nextPose() }),
-            ("Info", { [weak self] in
-                guard let self, let i = self.index(of: self.selectedId), let spec = self.items[i].spec else { return }
-                let detail = EquipmentDetailViewController(spec: spec, configurationId: self.items[i].configurationId, onAdd: nil)
-                detail.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak detail] _ in detail?.dismiss(animated: true) })
-                self.host?.present(UINavigationController(rootViewController: detail), animated: true)
-            }),
-            ("Delete", { [weak self] in self?.delete() }),
-            ("Done", { [weak self] in self?.deselect() }),
-        ]
-        for (title, action) in actions {
+        func button(_ title: String?, _ image: String?, _ name: String, _ action: UIAction?) -> UIButton {
             var config = UIButton.Configuration.filled()
             config.title = title
-            config.baseBackgroundColor = title == "Delete" ? .systemRed : (title == "Done" ? .systemGreen : UIColor(white: 0.3, alpha: 1))
+            config.image = image.flatMap { UIImage(systemName: $0) }
+            config.baseBackgroundColor = UIColor.white.withAlphaComponent(0.16)
             config.baseForegroundColor = .white
-            config.cornerStyle = .medium
+            config.background.cornerRadius = 10
             config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 2, bottom: 6, trailing: 2)
-            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .systemFont(ofSize: 12, weight: .semibold); return a }
-            let button = UIButton(configuration: config, primaryAction: UIAction { _ in action() })
-            if title != "Info", title != "Done" { editButtons.append(button) }
-            bar.addArrangedSubview(button)
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .preferredFont(forTextStyle: .subheadline); return a }
+            let b = UIButton(configuration: config, primaryAction: action)
+            b.accessibilityLabel = name
+            b.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            return b
         }
-        let inner = UIStackView(arrangedSubviews: [card, bar])      // a hidden arranged view takes no space
+        let left = button(nil, "rotate.left", "Turn left 15 degrees", UIAction { [weak self] _ in self?.rotate(by: 15) })
+        let right = button(nil, "rotate.right", "Turn right 15 degrees", UIAction { [weak self] _ in self?.rotate(by: -15) })
+        let move = button("Move", nil, "Move", UIAction { [weak self] _ in
+            guard let self else { return }
+            self.mode = .moving
+            self.showCard("Tap the floor where it should go.", buttons: false)
+        })
+        let more = button("More", nil, "More", nil)
+        more.showsMenuAsPrimaryAction = true
+        more.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in          // made when it opens: a finished plan only has Details
+            var all = [UIAction(title: "Details and sizes", image: UIImage(systemName: "info.circle")) { _ in self?.openDetails() }]
+            if self?.isClosed == false {
+                all.append(UIAction(title: "Change pose", image: UIImage(systemName: "arrow.triangle.2.circlepath")) { _ in self?.nextPose() })
+                all.append(UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in self?.delete() })
+            }
+            done(all)
+        }])
+        editButtons = [left, right, move]
+        for b in [left, right, move, more] { bar.addArrangedSubview(b) }
+        let inner = UIStackView(arrangedSubviews: [titleRow, card, tripButton, bar])      // a hidden arranged view takes no space
+        tripButton.isHidden = true
         inner.axis = .vertical
         inner.spacing = 8
         inner.translatesAutoresizingMaskIntoConstraints = false

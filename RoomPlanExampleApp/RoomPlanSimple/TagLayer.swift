@@ -71,6 +71,13 @@ enum TagLayer {
         // The ball has the color of whoever made it. The stem says what it means: red = the route avoids this.
         let meaning = tag.blocksRoute ? blockerColor : tag.isPending ? pendingColor : pinColor
         let person = TeamColor.of(tag.owner, team)
+        // Suggested and not confirmed: a small dot, no words. A room full of "Unknown object?" signs hid what matters. Tap it for the name.
+        if tag.isPending, !tag.blocksRoute {
+            let dot = ModelEntity(mesh: .generateSphere(radius: 0.08), materials: [UnlitMaterial(color: pendingColor)])
+            dot.position = SIMD3(0, 0.12, 0)
+            pin.addChild(dot)
+            return pin
+        }
         let material = UnlitMaterial(color: person ?? meaning)
 
         let stem = ModelEntity(mesh: .generateBox(size: SIMD3(0.03, 0.4, 0.03)), materials: [UnlitMaterial(color: tag.blocksRoute ? blockerColor : person ?? meaning)])

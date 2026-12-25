@@ -68,6 +68,8 @@
 		CC000001DEADBEEF00000063 /* LabelReviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000063 /* LabelReviewViewController.swift */; };
 		CC000001DEADBEEF00000065 /* FactSheetViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000065 /* FactSheetViewController.swift */; };
 		CC000001DEADBEEFC0000001 /* PlanPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000001 /* PlanPlayer.swift */; };
+		CC000001DEADBEEFC0000007 /* EquipmentTripPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000007 /* EquipmentTripPlayer.swift */; };
+		CC000001DEADBEEFC0000006 /* EquipmentTrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000006 /* EquipmentTrip.swift */; };
 		CC000001DEADBEEFC0000002 /* PlanFigures.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000002 /* PlanFigures.swift */; };
 		CC000001DEADBEEFC0000003 /* SourceRetrieval.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000003 /* SourceRetrieval.swift */; };
 		CC000001DEADBEEFC0000004 /* JobPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000004 /* JobPlanner.swift */; };
@@ -186,6 +188,8 @@
 		CC000002DEADBEEF00000063 /* LabelReviewViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabelReviewViewController.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000065 /* FactSheetViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactSheetViewController.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000001 /* PlanPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanPlayer.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEFC0000007 /* EquipmentTripPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EquipmentTripPlayer.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEFC0000006 /* EquipmentTrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EquipmentTrip.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000002 /* PlanFigures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanFigures.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000003 /* SourceRetrieval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceRetrieval.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000004 /* JobPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobPlanner.swift; sourceTree = "<group>"; };
@@ -308,6 +312,8 @@
 				CC000002DEADBEEF00000063 /* LabelReviewViewController.swift */,
 				CC000002DEADBEEF00000065 /* FactSheetViewController.swift */,
 				CC000002DEADBEEFC0000001 /* PlanPlayer.swift */,
+				CC000002DEADBEEFC0000007 /* EquipmentTripPlayer.swift */,
+				CC000002DEADBEEFC0000006 /* EquipmentTrip.swift */,
 				CC000002DEADBEEFC0000002 /* PlanFigures.swift */,
 				CC000002DEADBEEFC0000003 /* SourceRetrieval.swift */,
 				CC000002DEADBEEFC0000004 /* JobPlanner.swift */,
@@ -562,6 +568,8 @@
 				CC000001DEADBEEF00000063 /* LabelReviewViewController.swift in Sources */,
 				CC000001DEADBEEF00000065 /* FactSheetViewController.swift in Sources */,
 				CC000001DEADBEEFC0000001 /* PlanPlayer.swift in Sources */,
+				CC000001DEADBEEFC0000007 /* EquipmentTripPlayer.swift in Sources */,
+				CC000001DEADBEEFC0000006 /* EquipmentTrip.swift in Sources */,
 				CC000001DEADBEEFC0000002 /* PlanFigures.swift in Sources */,
 				CC000001DEADBEEFC0000003 /* SourceRetrieval.swift in Sources */,
 				CC000001DEADBEEFC0000004 /* JobPlanner.swift in Sources */,

@@ -13,6 +13,15 @@ import RoomPlan
 import UIKit
 import simd
 
+/// What the card says about a route: three numbers at a glance, a warning if there is one, the rest behind a tap. Or only a message.
+struct RouteResult {
+    var numbers: [(name: String, value: String)] = []
+    var warning: String?
+    var details = ""
+    var message: String?
+    static func says(_ text: String?) -> RouteResult? { text.map { RouteResult(message: $0) } }
+}
+
 enum RouteLayer {
 
     static let routeColor = UIColor(red: 0.55, green: 0.35, blue: 1.0, alpha: 1)      // violet
@@ -39,19 +48,24 @@ enum RouteLayer {
     }
 
     /// The label under the map: round-trip dose, time and stay limit
-    static func summary(_ plan: RoutePlan, settings: RouterSettings) -> String {
-        return "SIMULATED route dose: \(dose(plan.totalDose)) µSv  (in \(dose(plan.doseIn)) + \(Int(settings.timeAtObjectSeconds)) s at objective \(dose(plan.doseAtObjective)) + out \(dose(plan.doseOut)))\n"
-            + time(plan.walkSeconds / 60, stay: plan.stayLimitMinutes.isFinite ? plan.stayLimitMinutes : nil, limit: settings.doseLimitMicroSv)
+    static func summary(_ plan: RoutePlan, settings: RouterSettings) -> RouteResult {
+        result(plan.totalDose, plan.walkSeconds / 60, plan.stayLimitMinutes.isFinite ? plan.stayLimitMinutes : nil, limit: settings.doseLimitMicroSv,
+               "Going in \(dose(plan.doseIn)) µSv, \(Int(settings.timeAtObjectSeconds)) s at the objective \(dose(plan.doseAtObjective)) µSv, coming out \(dose(plan.doseOut)) µSv.")
     }
 
     /// The same label for a finished plan, straight from the saved route
-    static func summary(_ saved: RouteFile, title: String = "Agreed route.") -> String {
-        "\(title) SIMULATED dose: \(dose(saved.totalDose)) µSv\n" + time(saved.walkTimeMin, stay: saved.stayLimitMin, limit: saved.doseLimit)
+    static func summary(_ saved: RouteFile, title: String = "Agreed route.") -> RouteResult {
+        result(saved.totalDose, saved.walkTimeMin, saved.stayLimitMin, limit: saved.doseLimit, title)
     }
 
     private static func dose(_ v: Double) -> String { v >= 10 ? String(format: "%.0f", v) : (v >= 0.1 ? String(format: "%.2f", v) : String(format: "%.3f", v)) }
-    private static func time(_ minutes: Double, stay: Double?, limit: Double) -> String {
-        String(format: "walk ~%.1f min · stay limit %@ at the objective (budget %.0f µSv, assumed)", minutes, stay.map { String(format: "%.0f min", $0) } ?? "no limit", limit)
+    /// Seconds, minutes or hours, rounded down
+    private static func time(_ minutes: Double) -> String {
+        minutes < 1 ? "\(Int(minutes * 60)) s" : minutes < 10 ? String(format: "%.1f min", (minutes * 10).rounded(.down) / 10) : minutes < 120 ? "\(Int(minutes)) min" : minutes < 6000 ? "\(Int(minutes / 60)) h" : "100+ h"
+    }
+    private static func result(_ total: Double, _ minutes: Double, _ stay: Double?, limit: Double, _ about: String) -> RouteResult {
+        RouteResult(numbers: [("Dose", dose(total) + " µSv"), ("Walk", time(minutes)), ("Stay limit", stay.map(time) ?? "None")],
+                    details: about + String(format: " \"Stay limit\" is the time at the objective before reaching %.0f µSv, an assumed limit.", limit))
     }
 
     /// Flat-color material, visible from every side (iOS 17: the meshes have both windings instead)

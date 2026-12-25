@@ -326,6 +326,39 @@ extension RetrievalRun {
         return b
     }
 
+    /// The small print: one short line, always there. Tap it and the rest opens under it.
+    static func more(_ title: String, _ rows: [UIView]) -> UIView {
+        let inside = UIStackView(arrangedSubviews: rows)
+        inside.axis = .vertical; inside.spacing = 8; inside.isHidden = true
+        var c = UIButton.Configuration.plain()
+        c.title = title
+        c.image = UIImage(systemName: "chevron.right")
+        c.imagePlacement = .trailing; c.imagePadding = 6
+        c.preferredSymbolConfigurationForImage = .init(textStyle: .caption2)
+        c.baseForegroundColor = .lightGray
+        c.contentInsets = .zero
+        c.titleTextAttributesTransformer = .init { var a = $0; a.font = .preferredFont(forTextStyle: .footnote); return a }
+        let b = UIButton(configuration: c)
+        b.contentHorizontalAlignment = .leading
+        b.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        b.accessibilityHint = "Shows the details"
+        b.addAction(UIAction { [weak b, weak inside] _ in
+            guard let b, let inside else { return }
+            inside.isHidden.toggle()
+            b.configuration?.image = UIImage(systemName: inside.isHidden ? "chevron.right" : "chevron.down")
+        }, for: .touchUpInside)
+        let all = UIStackView(arrangedSubviews: [b, inside])
+        all.axis = .vertical; all.spacing = 4
+        return all
+    }
+
+    /// Two buttons side by side
+    static func side(_ views: [UIView]) -> UIView {
+        let s = UIStackView(arrangedSubviews: views)
+        s.spacing = 8; s.distribution = .fillEqually
+        return s
+    }
+
     /// What the floor colors mean (PlanStage.color)
     static func key() -> UIView {
         let strip = KeyStrip()
@@ -364,13 +397,14 @@ extension RetrievalRun {
 
 // MARK: - What happens when
 
-@MainActor final class PlanPlayer {
+@MainActor final class PlanPlayer: RoomPlayer {
     static let curies = 120.0                                               // the made-up source, the same as in the Mac preview
     static let ratePerCurie = 2900.0                                        // uSv/h at 1 m per Ci, Cs-137 (docs/SOURCES.md)
 
     enum Target: Int { case container, source, door }
 
     let card = PlanCard(), stage: PlanStage
+    var stageRoot: Entity { stage.root }
     var onClose: (() -> Void)?
     /// Keeps the plan with the room; false = it couldn't. nil = a finished room, nothing in it changes
     var onSave: ((RetrievalFile) -> Bool)?
@@ -446,12 +480,15 @@ extension RetrievalRun {
             let changed = saved.differs(from: run)
             rows.append(PlanCard.text(changed ? "Your saved plan. The room changed since then, so play it again." : "Your saved plan", .footnote, color: changed ? .systemOrange : .lightGray))
         }
-        rows += [  PlanCard.pair(PlanCard.text("\(people) · \(String(format: "%g", plan.poleLength)) m pole"), PlanCard.text("Example limit \(mrem(settings.doseLimitMicroSv)) mrem")),
-                   PlanCard.text("Made-up source: \(String(format: "%.0f", plan.sourceRateAt1m / Self.ratePerCurie)) Ci Cs-137", .footnote, color: .lightGray),
-                   targets(),
+        rows += [  targets(),
                    PlanCard.text("Tap the floor to move the \(["container", "source", "way in"][target.rawValue]).", .footnote, color: .lightGray),
                    PlanCard.button("Play the plan", "play.fill", main: true) { [weak self] in self?.play(from: 0) },
-                   PlanCard.button("Change numbers") { [weak self] in self?.numbers() }]
+                   PlanCard.more("\(people), limit \(mrem(settings.doseLimitMicroSv)) mrem", [
+                       PlanCard.pair(PlanCard.text("Made-up source", .footnote, color: .lightGray), PlanCard.text("\(String(format: "%.0f", plan.sourceRateAt1m / Self.ratePerCurie)) Ci Cs-137", .footnote)),
+                       PlanCard.pair(PlanCard.text("Pole", .footnote, color: .lightGray), PlanCard.text("\(String(format: "%g", plan.poleLength)) m", .footnote)),
+                       PlanCard.pair(PlanCard.text("Limit, an example", .footnote, color: .lightGray), PlanCard.text("\(mrem(settings.doseLimitMicroSv)) mrem", .footnote)),
+                       PlanCard.key(),
+                       PlanCard.button("Change numbers") { [weak self] in self?.numbers() }])]
         card.fill(rows)
     }
 
@@ -595,7 +632,6 @@ extension RetrievalRun {
         let controls = UIStackView(arrangedSubviews: [toggle, slider, clock, faster])
         controls.spacing = 10; controls.alignment = .center
         rows.append(controls)
-        rows.append(PlanCard.key())
         card.fill(rows)
         setPlaying(true)
         show()
@@ -712,24 +748,29 @@ extension RetrievalRun {
         let over = run.problem != nil
         var rows = [PlanCard.header(over ? "Over the limit" : "Under the limit in this simulation", color: over ? .systemRed : .white) { [weak self] in self?.stopPlaying() },
                     PlanCard.pair(PlanCard.text(run.people.count == 1 ? "Their dose" : "Highest of \(run.people.count) people"), PlanCard.text("\(mrem(run.highestDose)) of \(mrem(run.limit)) mrem"))]
-        if run.people.count > 1 { rows.append(PlanCard.pair(PlanCard.text("Crew total"), PlanCard.text("\(mrem(run.crewDose)) mrem"))) }
+        var details: [UIView] = []
+        if run.people.count > 1 { details.append(PlanCard.pair(PlanCard.text("Crew total", .footnote, color: .lightGray), PlanCard.text("\(mrem(run.crewDose)) mrem", .footnote))) }
         if !over {                                                          // how close it is, so 98 of 100 doesn't look comfortable
             let spare = Int(run.margin * 100)
             rows.append(PlanCard.text(spare < 1 ? "Breaks if the source is any stronger." : "Breaks if the source is \(spare)% stronger.", bold: true, color: spare < 10 ? .systemOrange : .white))
         }
         if run.placingDose >= 10 {
             let lowest = run.people.map(\.totalDose).min() ?? 0
-            let who = over || !run.needsSomeoneElseToPlace ? " for whoever does it." : lowest + run.placingDose > run.limit ? ". It has to be someone else, or they go over."
-                : ". Not the person with the highest dose: they would go over."
-            rows.append(PlanCard.text("Putting the container there first: about \(mrem(run.placingDose)) mrem" + who, .footnote, color: .lightGray))
+            let amount = "(about \(mrem(run.placingDose)) mrem)"
+            let words = over || !run.needsSomeoneElseToPlace ? "Placing the container first adds dose for whoever does it \(amount)."
+                : lowest + run.placingDose > run.limit ? "Someone else has to place the container first \(amount)."
+                : "The person with the highest dose can't also place the container \(amount)."
+            let placing = PlanCard.text(words, .footnote, color: .lightGray)
+            if !over && run.needsSomeoneElseToPlace { rows.append(placing) } else { details.append(placing) }       // it changes the plan: never behind a tap
         }
         let isKept = saved.map { $0.plan == plan && $0.limit == settings.doseLimitMicroSv && $0.walkingSpeed == settings.walkingSpeed && !$0.differs(from: run) } ?? false
         let canKeep = !over && !isKept && onSave != nil
         if isKept { rows.append(PlanCard.text("✓ Saved with this room", .subheadline)) }
         if canKeep { rows.append(PlanCard.button("Use this plan", "checkmark", main: true) { [weak self] in self?.keep(run) }) }
-        rows.append(PlanCard.button("Play again", "arrow.counterclockwise", main: !canKeep) { [weak self] in self?.play(from: 0) })
-        rows.append(PlanCard.button("Change the plan") { [weak self] in self?.stopPlaying() })
-        rows.append(PlanCard.text("Dose is counted from the green ring. Not a clearance to go in. Your team decides.", .caption1, color: .lightGray))
+        rows.append(PlanCard.side([PlanCard.button("Play again", main: !canKeep) { [weak self] in self?.play(from: 0) },
+                                   PlanCard.button("Change") { [weak self] in self?.stopPlaying() }]))
+        details.append(PlanCard.text("Dose is counted from the green ring. Your team decides if anyone goes in.", .footnote, color: .lightGray))
+        rows.append(PlanCard.more("Not a clearance to go in", details))
         if let problem { rows.insert(PlanCard.text(problem, color: .systemOrange), at: 1) }
         card.fill(rows, alarm: over)
     }

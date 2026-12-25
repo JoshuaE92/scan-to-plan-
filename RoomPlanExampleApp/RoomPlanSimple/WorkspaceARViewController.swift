@@ -46,10 +46,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var rundownCard: RundownCard?
     private var rundownLoading = false
     private var rundownLayers: [String: Bool]?          // replaces the layer toggles meanwhile; the person's own choices aren't touched
-    private var routeResultBeforeRundown: String?
+    private var routeResultBeforeRundown: RouteResult?
     private var labelBeforePlayer: String?
     private var crew: WaitingCrew?                       // waits at the way in until you make a plan
-    private var player: PlanPlayer?                      // "Get the source out" (PlanPlayer.swift): puts everything else away too
+    private var player: (any RoomPlayer)?                      // "Get the source out" (PlanPlayer.swift): puts everything else away too
     private var placedAnchor: AnchorEntity?
     private var survey: SurveyData?
     private var roomContent: Entity?
@@ -394,7 +394,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             roomContent.addChild(waiting.root)
             crew = waiting
             rebuildTagLayer()
-            simulatedLabel.text = "  SIMULATED radiation readings (\(survey.readings.count))  "
+            simulatedLabel.text = "  SIMULATED radiation  "
         } else {
             simulatedLabel.text = "  No scan_path.csv in this scan: no simulated survey  "
             dock.hasLegend = false
@@ -523,6 +523,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         var doing: String?
         if let openTagName { doing = "on \(openTagName)" }
         else if rundownCard != nil { doing = "in the Rundown" }
+        else if player is EquipmentTripPlayer { doing = "checking if a machine gets in" }
         else if player != nil { doing = "playing a plan" }
         else if dragAnchor != nil { doing = "moving the route" }
         else if drawMode { doing = "drawing a route" }
@@ -539,7 +540,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private static let placeHint = "Getting ready… move the phone a little."
     private static let moveHint = "Pinch to scale, twist with two fingers to rotate, drag to move. Walk around it."
 
-    private static let orbitHint = "Drag to turn, scroll or pinch to zoom. Everything in the bar works like on the phone."
+    private static let orbitHint = "Drag to turn, scroll or pinch to zoom."
 
     /// The line of help above the bar. `fades`: it goes away by itself after 10 seconds.
     private func say(_ text: String?, fades: Bool = false) {
@@ -561,6 +562,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             label.font = .preferredFont(forTextStyle: .footnote).withWeight(.bold)
             label.layer.cornerRadius = 8
             label.clipsToBounds = true
+            label.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
             label.adjustsFontSizeToFitWidth = true           // next to the Finish button there's less room
             label.minimumScaleFactor = 0.6
             label.isHidden = true
@@ -893,7 +895,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         guard hasRouteFile else { dock.routeResult = nil; return }                 // finished without a route
         guard let saved = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json")),
               let heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")) else {
-            dock.routeResult = "Couldn't read the agreed route."
+            dock.routeResult = .says("Couldn't read the agreed route.")
             return
         }
         dock.routeResult = nil
@@ -921,6 +923,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             return (yaw / step).rounded() * step
         }
         editor.onModeChange = { [weak self] in self?.showMode() }
+        editor.onTrip = { [weak self] in self?.startTrip($0) }
         editor.team = team.colors
         editor.onShare = { [scan] old, new in LiveUI.shareEquipment(old, new, in: scan) }
         equipment = editor
@@ -1098,7 +1101,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func startPlayer() {
-        guard player == nil, rundownCard == nil, placedAnchor != nil, let roomContent, let door = wayIn,
+        guard player == nil, rundownCard == nil, placedAnchor != nil, let door = wayIn,
               let heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")),
               let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")) else { return }
         // The way in and the hot spot are the route's, so both plans talk about the same room
@@ -1116,15 +1119,33 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             }
         }
         new.onClose = { [weak self] in self?.endPlayer() }
+        open(new, label: "SIMULATED: a made-up strong source")
+    }
+
+    /// "Can it get in?" for a placed machine (the check: EquipmentTrip.swift; what you see: EquipmentTripPlayer.swift)
+    private func startTrip(_ machine: EquipmentPlacement) {
+        guard player == nil, rundownCard == nil, placedAnchor != nil, let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")) else { return }
+        guard let new = EquipmentTripPlayer(machine: machine, others: equipment?.items ?? [], room: layout.avoiding(tags),
+                                            floorY: RoomModelBuilder.floorY(of: room), near: wayIn ?? SIMD2(machine.x, machine.z)) else {
+            say("This scan has no doors or openings to come in through.", fades: true); return
+        }
+        new.onClose = { [weak self] in self?.endPlayer() }
+        leaveModes()
+        equipment?.deselect()
+        open(new, label: "SIMULATED drive")
+        roomContent?.findEntity(named: EquipmentLayer.prefix + machine.id)?.isEnabled = false      // the one that drives stands in for it
+    }
+
+    private func open(_ new: any RoomPlayer, label: String) {
         player = new
-        roomContent.addChild(new.stage.root)
+        roomContent?.addChild(new.stageRoot)
         dock.isHidden = true
         stepButton.isHidden = true
         // Only the room and what's happening in it. Its own floor colors replace the heat map: this source is made up and much stronger
         rundownLayers = Dictionary(uniqueKeysWithValues: layerNames.map { ($0, ["Room", "Equipment"].contains($0)) })
         applyLayers()
         labelBeforePlayer = simulatedLabel.text
-        simulatedLabel.text = "  SIMULATED: a made-up strong source  "
+        simulatedLabel.text = "  \(label)  "
         new.card.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(new.card)
         let g = view.safeAreaLayoutGuide, width = new.card.widthAnchor.constraint(equalTo: g.widthAnchor, constant: -24)
@@ -1142,9 +1163,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         guard let old = player else { return }
         player = nil
         old.card.removeFromSuperview()
-        old.stage.root.removeFromParent()
+        old.stageRoot.removeFromParent()
         rundownLayers = nil
         applyLayers()
+        equipment?.refresh()                                  // brings back the machine that was driving
         simulatedLabel.text = labelBeforePlayer
         dock.isHidden = false
         refreshStepButton()
@@ -1576,7 +1598,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         guard let file = route.file else {
             plannedAreas = Set(tags.filter { $0.blocksRoute }.map(\.avoidKey))
             clearRouteDrawing()
-            dock.routeResult = route.problem
+            dock.routeResult = .says(route.problem)
             return true
         }
         do { try SurveyFiles.writeJSON(file, to: scan.url.appendingPathComponent("route.json")) }
@@ -1695,9 +1717,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         guard let (plan, grid) = RouteLayer.plan(scan: scan, survey: survey, entry: chosenEntry, objective: chosenObjective, tags: tags,
                                                  anchors: editedAnchors, objectiveAnchor: editedObjectiveAnchor, followStraight: editedFollowsDrawing) else {
             clearRouteDrawing()
-            dock.routeResult = areas.isEmpty ? "No route found (the hottest spot can't be reached from the survey start)."
-                                             : "No route gets around the red areas. Move the start or objective, or tap the pin in a red area to change it."
-            shareRoute(LiveRoute(problem: dock.routeResult))
+            let problem = areas.isEmpty ? "No route found: the hottest spot can't be reached from the start."
+                                        : "No route gets around the red areas. Move the start or objective, or tap the pin in a red area to change it."
+            dock.routeResult = .says(problem)
+            shareRoute(LiveRoute(problem: problem))
             return
         }
         showRoute(plan, grid, animate: true)
@@ -1750,16 +1773,17 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
 
         let animation = RouteLayer.Animation(path: plan.points, objectiveIndex: plan.objectiveIndex, grid: grid.heat, floorY: floorY)
-        var text = RouteLayer.summary(plan, settings: grid.settings) + (file.by.map { "\nRoute by \($0)" } ?? "")
+        var result = RouteLayer.summary(plan, settings: grid.settings)
+        if let by = file.by { result.details = "Route by \(by). " + result.details }
         let crossed = Hazards.crossed(by: plan.points, tags)
         let short = simd_distance(plan.objective, plan.hottest)
-        if !crossed.isEmpty { text += "\n⚠︎ This route goes through a red area: \(RoomFacts.tally(crossed.map(\.label)))." }
+        if !crossed.isEmpty { result.warning = "Goes through a red area: \(RoomFacts.tally(crossed.map(\.label)))." }
         else if editedAnchors == nil, short > 1, tags.contains(where: { $0.blocksRoute }) {
-            text += "\nIt stops \(RoomFacts.meters(short)) from the highest estimate."
+            result.warning = "Stops \(RoomFacts.meters(short)) from the highest estimate."
         }
         draw(animation, animate: animate) { [weak self] in
             guard let self, self.currentPlan != nil else { return }
-            self.dock.routeResult = text
+            self.dock.routeResult = result
             self.dock.suggestButton.label = "Replay route"
             self.dock.hasRoute = true
             let handles = RouteLayer.makeHandles(plan: plan, floorY: floorY)
