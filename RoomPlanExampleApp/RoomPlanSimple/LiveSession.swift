@@ -24,7 +24,7 @@ final class LiveSession {
     static let hostId = "host"
 
     enum Role { case none, host, guest }
-    struct Person { var name: String; var pose: LivePose?; var seen = Date(); var track = LiveTrack() }
+    struct Person { var name: String; var pose: LivePose?; var seen = Date(); var track = LiveTrack(); var mark = LiveMark() }
     struct Nearby: Equatable { let endpoint: NWEndpoint; let name: String; let title: String }
 
     private(set) var role = Role.none
@@ -34,14 +34,15 @@ final class LiveSession {
 
     // Who's listening (one room at a time)
     var onPeople: (() -> Void)?                             // someone came or left
-    var onTags: ((_ change: (([Tag]) -> [Tag])) -> Void)? { didSet { flush() } }
+    var onChange: ((_ change: LiveChange, _ by: String) -> Void)? { didSet { flush() } }
     var onAsk: ((_ name: String, _ answer: @escaping (Bool) -> Void) -> Void)?       // host: may this person in?
     var onNearby: (() -> Void)?
     var onRoom: ((_ folder: String) -> Void)?               // guest: the room is here
     var onEnd: ((_ why: String) -> Void)?
-    var currentTags: (() -> [Tag])?                         // host
+    var currentPlan: (() -> LivePlan)?                      // host
+    private(set) var colors: [String: Int] = [:]            // everyone's color, by name
+    private(set) var myName = ""                            // how the others see you
 
-    private var myName = ""
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var links: [String: LiveLink] = [:]             // host: everyone who called, also before they're let in
@@ -50,19 +51,23 @@ final class LiveSession {
     private var home: URL?                                  // host: what to send. guest: where photos go
     private var rooms: URL?
     private var package: (() throws -> Data)?
-    private var waiting: [([Tag]) -> [Tag]] = []            // tag changes that came in before the room was open
+    private var waiting: [(LiveChange, String)] = []        // changes that came in before the room was open
+    private var routesOut = 0                               // guest: routes we sent that the host hasn't put in order yet
+    private var myMark = LiveMark(), sentMark = LiveMark(), markTimer: Timer?
     private var lastPose = Date.distantPast
     private var round = 0                                   // goes up at every stop, so a late timer knows it's too late
     private var restarts = 0
 
     // MARK: - Host
 
-    func start(folder: String, home: URL, title: String, name: String) {
+    func start(folder: String, home: URL, title: String, name: String, colors: [String: Int] = [:]) {
         stop()
         role = .host
         self.folder = folder
         self.home = home
         myName = Self.clean(name)
+        self.colors = colors
+        Team.giveColor(to: myName, in: &self.colors)
         package = { try RoomPackage.pack(home, name: folder, title: title) }
         listen(title: title)
     }
@@ -103,7 +108,12 @@ final class LiveSession {
             guard let self, let link, self.links[id] === link else { return }        // gave up meanwhile
             guard yes else { link.send(.refused); link.finish(); self.links[id] = nil; return }
             link.isTrusted = true
+            // Two people called Josh (or one Josh with two devices): the second is "Josh 2", or you couldn't tell who did what
+            let taken = Set([self.myName.lowercased()] + self.people.values.map { $0.name.lowercased() })
+            let name = taken.contains(name.lowercased()) ? (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0.lowercased()) }! : name
             self.people[id] = Person(name: name)
+            Team.giveColor(to: name, in: &self.colors)
+            link.send(.you(name: name))
             self.tellWhoIsHere()
             self.sendRoom(on: link)
         }
@@ -142,7 +152,7 @@ final class LiveSession {
             var names = people.mapValues(\.name)
             names[id] = nil
             names[Self.hostId] = myName
-            link.send(.people(names))
+            link.send(.people(names, colors: colors))
         }
         onPeople?()
     }
@@ -236,9 +246,28 @@ final class LiveSession {
 
     func isLive(in folder: String) -> Bool { isLive && self.folder == folder }
 
-    func send(_ changes: TagChanges) {
-        guard !changes.isEmpty else { return }
-        if role == .host { sendAll(.tags(changes)) } else { hostLink?.send(.tags(changes)) }
+    func send(_ change: LiveChange) {
+        guard isLive else { return }
+        if role == .host { sendAll(.change(by: myName, change)); return }
+        if case .route = change { routesOut += 1 }
+        hostLink?.send(.change(by: "", change))
+    }
+
+    /// What you're busy with. At most 10 times a second, and the last one always goes out.
+    func send(_ mark: LiveMark) {
+        myMark = mark
+        guard isLive, markTimer == nil, mark != sentMark else { return }
+        sentMark = mark
+        if role == .host { pass(mark, from: Self.hostId) } else { hostLink?.send(.mark(from: "", mark)) }
+        markTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.markTimer = nil
+            self.send(self.myMark)
+        }
+    }
+
+    private func pass(_ mark: LiveMark, from id: String) {
+        for (other, link) in links where other != id && link.isTrusted { link.send(.mark(from: id, mark)) }
     }
 
     /// About 20 times a second is plenty, LiveTrack fills in the rest
@@ -254,16 +283,19 @@ final class LiveSession {
 
     private func sendAll(_ message: LiveMessage) { for link in links.values where link.isTrusted { link.send(message) } }
 
-    func stop() {
+    /// `why`: what the guests read when the host stops
+    func stop(why: String? = nil) {
         round += 1
+        markTimer?.invalidate()
+        markTimer = nil; myMark = LiveMark(); sentMark = LiveMark(); routesOut = 0; colors = [:]
         listener?.cancel()
         browser?.cancel()
         // Say goodbye, then hang up. Whoever isn't in yet is just told no.
-        for link in links.values { link.send(link.isTrusted ? .ended : .refused); link.finish() }
+        for link in links.values { link.send(link.isTrusted ? .ended(why: why) : .refused); link.finish() }
         if let hostLink { hostLink.send(.left); hostLink.finish() }
         listener = nil; browser = nil; links = [:]; hostLink = nil; hostName = ""; package = nil; home = nil; rooms = nil
         role = .none; folder = nil; people = [:]; nearby = []; waiting = []; restarts = 0
-        onPeople = nil; onTags = nil; onAsk = nil; onNearby = nil; onRoom = nil; onEnd = nil; currentTags = nil
+        onPeople = nil; onChange = nil; onAsk = nil; onNearby = nil; onRoom = nil; onEnd = nil; currentPlan = nil
     }
 
     private func end(_ why: String) {
@@ -292,14 +324,14 @@ final class LiveSession {
     }
 
     private func flush() {
-        guard let onTags else { return }
+        guard let onChange else { return }
         let changes = waiting
         waiting = []
-        changes.forEach(onTags)
+        for (change, by) in changes { onChange(change, by) }
     }
 
-    private func change(_ how: @escaping ([Tag]) -> [Tag]) {
-        if let onTags { onTags(how) } else { waiting.append(how) }
+    private func take(_ change: LiveChange, by who: String) {
+        if let onChange { onChange(change, who) } else { waiting.append((change, who)) }
     }
 
     private func received(_ message: LiveMessage, from id: String) {
@@ -311,11 +343,18 @@ final class LiveSession {
             case .pose(_, let pose):
                 seen(id, pose)
                 pass(pose, from: id)
-            case .tags(let changes):
-                change { changes.applied(to: $0) }
-                sendAll(.tags(changes))                             // to everyone, also the sender: this is the order that counts
+            case .mark(_, let mark):
+                people[id]?.mark = mark
+                pass(mark, from: id)
+            case .change(_, let change):
+                if case .plan = change { return }                   // only the host hands out whole plans
+                let who = people[id]?.name ?? "Someone"
+                take(change, by: who)
+                sendAll(.change(by: who, change))                   // to everyone, also the sender: this is the order that counts
             case .opened(let have):
-                if let tags = currentTags?() { link.send(.allTags(tags)) }
+                if let plan = currentPlan?() { link.send(.change(by: myName, .plan(plan))) }
+                link.send(.mark(from: Self.hostId, myMark))
+                for (other, person) in people where other != id { link.send(.mark(from: other, person.mark)) }
                 guard let home else { return }
                 let photos = (try? FileManager.default.contentsOfDirectory(atPath: home.appendingPathComponent(RoomPackage.photos).path)) ?? []
                 sendPhotos(photos.filter { RoomPackage.isPhoto($0) && !have.contains($0) }.sorted()[...], on: link)
@@ -326,14 +365,27 @@ final class LiveSession {
             }
         } else if role == .guest {
             switch message {
-            case .people(let names):
-                people = Dictionary(uniqueKeysWithValues: names.map { id, name in (id, Person(name: Self.clean(name), pose: people[id]?.pose, seen: people[id]?.seen ?? Date())) })
+            case .you(let name): myName = Self.clean(name)
+            case .people(let names, let colors):
+                self.colors = colors
+                people = Dictionary(uniqueKeysWithValues: names.map { id, name in
+                    var person = people[id] ?? Person(name: "")
+                    person.name = Self.clean(name)
+                    return (id, person)
+                })
                 onPeople?()
             case .pose(let who, let pose): seen(who, pose)
-            case .tags(let changes): change { changes.applied(to: $0) }
-            case .allTags(let tags): change { _ in tags }
+            case .mark(let who, let mark): people[who]?.mark = mark
+            case .change(let who, let change):
+                // Our own route is already on our screen. And until it comes back from the host, any other route is older than ours:
+                // showing it would make the line jump back under the finger.
+                if case .route = change {
+                    if who == myName { routesOut = max(0, routesOut - 1); return }
+                    if routesOut > 0 { return }
+                }
+                take(change, by: who)
             case .refused: end("\(hostName) didn't let you in.")
-            case .ended: end("\(hostName) ended the live session.")
+            case .ended(let why): end(why ?? "\(hostName) ended the live session.")
             default: break
             }
         }

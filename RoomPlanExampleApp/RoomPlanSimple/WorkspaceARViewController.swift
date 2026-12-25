@@ -10,6 +10,7 @@ Works on phones without LiDAR (plain ARKit plane detection).
 
 import UIKit
 import RealityKit
+import SwiftUI
 import ARKit
 import RoomPlan
 import Combine
@@ -75,6 +76,12 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         ScannedObject(id: $0.identifier.uuidString, category: String(describing: $0.category), lowConfidence: false, transform: $0.transform, size: $0.dimensions)
     }
     private var addTagMode = false
+    private weak var tagCard: TagCardModel?                 // the open tag, so the others' changes show up in it
+    private var openTagName: String?
+    private var team = Team()                               // everyone's color (team.json)
+    private var lastRoute: RouteFile?                       // what route.json says now
+    private var routeSent = Date.distantPast
+    private var handlesLater: DispatchWorkItem?
     private let labeler: ObjectLabeler = StandInLabeler()   // the swappable part: Groq goes here later
     private var labelTask: Task<Void, Never>?               // set while labels are being made
     private var labelError: Error?                          // why the last run stopped early
@@ -107,6 +114,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     override func viewDidLoad() {
         super.viewDidLoad()
         title = scan.title
+        team = Team.load(near: scan.url)
         setupMenu()
         view.backgroundColor = .black
 
@@ -217,6 +225,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         super.viewWillAppear(animated)
         if arStarted { runSession() }
         equipment?.reload()                                  // Walkthrough may have placed or moved something
+        showDoing()
     }
 
     private func runSession() {
@@ -248,8 +257,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             if pickMode != .none { pickFloorPoint(at: point) }                            // ...unless picking a start/objective
             else if addTagMode { addTag(at: point) }                                      // ...or adding a tag
             else if let measure, measure.handleTap(ray: roomRay(at: point)) { }            // ...or measuring
-            else if let equipment, equipment.handleTap(ray: roomRay(at: point), floor: floorSpot(at: point)) { }   // ...or equipment
-            else { editTagIfTapped(at: point) }                                           // ...or tapping an existing pin
+            else if equipment?.isWaitingForTap != true, openTag(at: point) { }             // ...or tapping a pin
+            else if let equipment, equipment.handleTap(ray: roomRay(at: point), floor: floorSpot(at: point)) { showDoing() }   // ...or equipment
+            else { showDoing() }
             return
         }
 
@@ -276,6 +286,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         tableTransform = nil
         styleLifeSizeButton()
         applyLayers()
+        if LiveSession.shared.isLive(in: scan.name) { showSharedRoute(animate: false) }      // what the others see
         if scan.isClosed { showAgreedRoute(animate: false) }          // the agreed path is what a finished plan is about
         say(hint, fades: true)
     }
@@ -356,17 +367,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             self.tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
             // The last route comes back (the button then shows it instead of planning a new one):
             // its start and objective always, and the dragged/drawn shape if it was edited
-            if let saved = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json")) {
-                if saved.entry.count == 2 { chosenEntry = SIMD2(saved.entry[0], saved.entry[1]) }
-                if saved.objective.count == 2 { chosenObjective = SIMD2(saved.objective[0], saved.objective[1]) }
-                if saved.edited {
-                    editedAnchors = saved.anchors.map { SIMD2($0[0], $0[1]) }
-                    editedObjectiveAnchor = saved.objectiveAnchor
-                    editedFollowsDrawing = saved.followsDrawing ?? false
-                } else {
-                    editedAnchors = nil; editedFollowsDrawing = false
-                }
-                plannedAreas = Set(tags.filter { saved.avoidedTags.contains($0.id) }.map(\.avoidKey))
+            lastRoute = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json"))
+            if let saved = lastRoute {
+                useShape(of: saved)
                 dock.suggestButton.label = scan.isClosed ? "Show agreed route" : "Show saved route"
                 dock.hasRoute = true
             } else {
@@ -393,7 +396,12 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     /// EXPERIMENT: step inside the same room (Walkthrough). Back returns here; nothing here is changed.
     private func walkTapped() {
-        navigationController?.pushViewController(WalkthroughViewController(scan: scan, room: room), animated: true)
+        let walk = WalkthroughViewController(scan: scan, room: room)
+        walk.openTag = { [weak self] id, screen, whenGone in
+            guard let self, let tag = self.tags.first(where: { $0.id == id }) else { return }
+            self.edit(tag, isNew: false, on: screen, whenGone: whenGone)
+        }
+        navigationController?.pushViewController(walk, animated: true)
     }
 
     private func replaceTapped() {
@@ -487,6 +495,22 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         else { dock.mode = nil }
         applyLayers()                                        // the current route hides while you draw or pick, and comes back on Cancel
         replanIfAreasChanged()                               // a label may have come in meanwhile
+        showDoing()
+    }
+
+    /// Under your name, the others read what you're busy with
+    private func showDoing() {
+        var doing: String?
+        if let openTagName { doing = "on \(openTagName)" }
+        else if rundownCard != nil { doing = "in the Rundown" }
+        else if dragAnchor != nil { doing = "moving the route" }
+        else if drawMode { doing = "drawing a route" }
+        else if pickMode != .none { doing = pickMode == .start ? "setting the start" : "setting the objective" }
+        else if addTagMode { doing = "adding a tag" }
+        else if measure?.isOn == true { doing = "measuring" }
+        else if equipment?.isWaitingForTap == true { doing = "placing equipment" }
+        else if let name = equipment?.selectedName { doing = "on the \(name)" }
+        LiveUI.mark.doing = doing
     }
 
     // MARK: - Hint
@@ -510,7 +534,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     // MARK: - The top: Finish on the left, then the labels (which version, SIMULATED)
 
     private func setupTopLabels() {
-        for (label, color) in [(finishedLabel, UIColor.systemBlue), (liveLabel, .systemGreen), (simulatedLabel, .systemRed)] {
+        for (label, color) in [(finishedLabel, UIColor.systemBlue), (liveLabel, .black), (simulatedLabel, .systemRed)] {
             label.textColor = .white
             label.backgroundColor = color.withAlphaComponent(0.85)
             label.font = .preferredFont(forTextStyle: .footnote).withWeight(.bold)
@@ -523,7 +547,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         topLabels.axis = .vertical
         topLabels.spacing = 6
         topLabels.alignment = .center
-        topLabels.isUserInteractionEnabled = false
+        liveLabel.isUserInteractionEnabled = true
+        liveLabel.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(activityTapped)))
         topLabels.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(topLabels)
 
@@ -739,6 +764,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
         let menu = UIMenu(children: [
             together,
+            UIAction(title: "Who did what", image: UIImage(systemName: "person.crop.circle.badge.clock")) { [weak self] _ in self?.activityTapped() },
             UIAction(title: "Versions", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.showVersions() },
             UIAction(title: "Make a copy", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.copyTapped() },
             UIAction(title: "Rename", image: UIImage(systemName: "character.cursor.ibeam")) { [weak self] _ in
@@ -750,6 +776,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         item.accessibilityLabel = "Room menu"
         navigationItem.rightBarButtonItem = item
     }
+
+    @objc private func activityTapped() { LiveUI.showActivity(scan, on: self) }
 
     private func showVersions() {
         endRundown()
@@ -814,7 +842,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             present(alert, animated: true)
             return
         }
-        leaveLive()                                          // the others are told, and keep what they have
+        // The others are told, and keep what they have
+        leaveLive(why: "\(LiveSession.shared.myName) finished the plan\(scan.finished.map { " (version \($0.version))" } ?? ""). This is the plan you agreed on.")
         showClosed()
         showAgreedRoute(animate: false)                      // from the finished files, so what you see is what was saved
         UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -870,12 +899,15 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             return (yaw / step).rounded() * step
         }
         editor.onModeChange = { [weak self] in self?.showMode() }
+        editor.team = team.colors
+        editor.onShare = { [scan] old, new in LiveUI.shareEquipment(old, new, in: scan) }
         equipment = editor
 
         // Measure: tap two points, get the distance (same tool as Walkthrough). Placed equipment can be tapped too.
         let tool = MeasureTool(scanFolder: scan.url, floorY: RoomModelBuilder.floorY(of: room), includeCeiling: false, host: self, cardStack: dock.cards,
                                extraBoxes: { [weak editor] in editor?.measureBoxes ?? [] })
         tool.onToggle = { [weak self] _ in self?.showMode() }
+        tool.onPoints = { LiveUI.mark.measure = $0 }
         measure = tool
     }
 
@@ -1007,6 +1039,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         let screen = LabelReviewViewController(scan: scan, room: room, pending: pending) { [weak self] answered in
             guard let self, let i = self.tags.firstIndex(where: { $0.id == answered.id }) else { return }
             self.tags[i] = answered
+            self.tags[i].touch()
             self.saveTags()
         }
         present(screen, animated: true)
@@ -1103,7 +1136,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func answerRundown(_ answer: RundownCard.Answer, objectId: String) {
-        func replace(_ tag: Tag) {
+        func replace(_ answered: Tag) {
+            var tag = answered
+            tag.touch()
             if let i = tags.firstIndex(where: { $0.id == tag.id }) { tags[i] = tag } else { tags.append(tag) }
             saveTags()
         }
@@ -1180,86 +1215,67 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         edit(tag, isNew: true)
     }
 
-    private func editTagIfTapped(at screenPoint: CGPoint) {
-        guard let (o, d) = roomRay(at: screenPoint) else { return }
-        let hit = tags.filter { !$0.isRejected }.compactMap { tag -> (Float, Tag)? in
-            // the ball sits 0.45 m above the tag's point; accept taps near the whole pin
-            let center = tag.position + SIMD3(0, 0.35, 0)
-            return RayMath.hitSphere(origin: o, direction: d, center: center, radius: 0.4).map { ($0, tag) }
-        }.min { $0.0 < $1.0 }
-        if let (_, tag) = hit {
-            if scan.isClosed { show(tag) } else if tag.isPending { review([tag]) } else { edit(tag, isNew: false) }
-        }
+    /// Always the tag's card, also for a suggested name. Going through all the suggestions with photos has its own button.
+    private func openTag(at screenPoint: CGPoint) -> Bool {
+        guard let roomContent else { return false }
+        let found = TagLayer.tapped(screenPoint, in: arView, room: roomContent, tags: tags)
+        TagLayer.choose(found, at: screenPoint, on: self) { [weak self] in self?.edit($0, isNew: false) }
+        return !found.isEmpty
     }
 
-    /// A tag on a finished plan: read only
-    private func show(_ tag: Tag) {
-        let facts = [tag.isPending ? "Suggested name, nobody confirmed it." : "", Self.addedBy(tag) ?? "", tag.blocksRoute ? "The route avoids this area." : "", tag.note]
-        let alert = UIAlertController(title: tag.label, message: facts.filter { !$0.isEmpty }.joined(separator: "\n\n"), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
-        present(alert, animated: true)
+    /// The scan photo of the tag's object, on top of its card
+    private func showPhoto(of tag: Tag, on card: UIViewController) {
+        guard let object = room.objects.first(where: { $0.identifier.uuidString == tag.anchorObjectId }) else { return }
+        let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json"))
+        guard let keyframes = KeyframeLookup.load(scanFolder: scan.url),
+              let image = ObjectPhoto.crop(of: object, scan: scan, keyframes: keyframes, layout: layout) else {
+            let alert = UIAlertController(title: "No clear scan photo of this object", message: nil, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            card.present(alert, animated: true)
+            return
+        }
+        card.present(ScanPhotoViewController(image: image, caption: "Scan photo. The tag says: \(tag.label)\(tag.isPending ? "?" : ""). Something else may be in front of it."), animated: true)
     }
 
-    private static func addedBy(_ tag: Tag) -> String? { tag.source == "human" && tag.author != "me" ? "Added by \(tag.author)." : nil }
-
-    private func edit(_ tag: Tag, isNew: Bool) {
-        let marked = tag.avoidSetBy == "app" ? "Marked red by the app because of its name. If you change that, your choice stays." : nil
-        let about = [isNew ? nil : Self.addedBy(tag), marked].compactMap { $0 }.joined(separator: "\n\n")
-        let alert = UIAlertController(title: isNew ? "New tag" : "Edit tag",
-                                      message: about.isEmpty ? nil : about, preferredStyle: .alert)
-        alert.addTextField { $0.text = tag.label; $0.placeholder = "Label (e.g. Drum, Door 2)"; $0.autocapitalizationType = .sentences }
-        alert.addTextField { $0.text = tag.note; $0.placeholder = "Notes"; $0.autocapitalizationType = .sentences }
-        // Saves the text fields (and optionally flips "route avoids this"), then redraws (saveTags re-plans if a route is showing)
-        func apply(_ alert: UIAlertController?, toggleBlock: Bool, size: Float? = nil) {
-            guard let fields = alert?.textFields, let i = tags.firstIndex(where: { $0.id == tag.id }) else { return }
-            tags[i].label = fields[0].text ?? ""
-            tags[i].note = fields[1].text ?? ""
-            if let size { tags[i].blocksRoute = true; tags[i].avoidSize = size }      // turn avoiding on / change its size
-            else if toggleBlock { tags[i].blocksRoute = false }                       // turn it off
-            if size != nil || toggleBlock { tags[i].avoidSetBy = "person" }           // the app leaves it alone from now on
-            tags[i].updatedAt = ISO8601DateFormatter().string(from: Date())
-            saveTags()
-        }
-        alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak alert] _ in apply(alert, toggleBlock: false) })
-        // Avoid area sizes. The current one is marked; picking another changes it, "Stop avoiding" turns it off.
-        for (name, size) in [("Small 0.8 m", Float(0.8)), ("Medium 1.6 m", 1.6), ("Large 3 m", 3.0)] {
-            let current = tag.blocksRoute && abs(tag.avoidSize - size) < 0.01
-            alert.addAction(UIAlertAction(title: (current ? "✓ " : "") + "Route avoids this: " + name, style: .default) { [weak alert] _ in
-                apply(alert, toggleBlock: true, size: size)
-            })
-        }
-        if tag.blocksRoute {
-            alert.addAction(UIAlertAction(title: "Stop route avoiding this", style: .default) { [weak alert] _ in apply(alert, toggleBlock: true) })
-        }
-        if !isNew {
-            alert.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
-                if tag.source == "ai", let i = self?.tags.firstIndex(where: { $0.id == tag.id }) {
-                    self?.tags[i] = AutoLabel.reject(tag)          // remembered, so it isn't suggested again
-                } else {
-                    self?.tags.removeAll { $0.id == tag.id }
-                }
-                self?.saveTags()
-            })
-        }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
-            if isNew { self?.tags.removeAll { $0.id == tag.id }; self?.saveTags() }       // cancelling a new tag throws it away
+    /// The tag's card (TagCard.swift). On a finished plan it's read only.
+    /// `screen`: Walkthrough opens it too.
+    private func edit(_ tag: Tag, isNew: Bool, on screen: UIViewController? = nil, whenGone: (() -> Void)? = nil) {
+        let id = tag.id
+        let model = TagCardModel(tag, colors: team.colors, isNew: isNew, isClosed: scan.isClosed, change: { [weak self] how in
+            guard let self, let i = self.tags.firstIndex(where: { $0.id == id }) else { return }
+            var changed = self.tags[i]
+            how(&changed)
+            guard changed != self.tags[i] else { return }
+            changed.touch()
+            self.tags[i] = changed
+            self.saveTags()
+            self.tagCard?.tag = self.tags.first { $0.id == id } ?? changed       // with the red area, if its name called for one
+        }, delete: { [weak self] in
+            guard let self, let i = self.tags.firstIndex(where: { $0.id == id }) else { return }
+            if self.tags[i].source == "ai" {
+                self.tags[i] = AutoLabel.reject(self.tags[i])          // remembered, so it isn't suggested again
+                self.tags[i].touch()
+            } else { self.tags.remove(at: i) }
+            self.tagCard = nil
+            self.saveTags()
         })
-        present(alert, animated: true)
+        let card = TagCardScreen(rootView: TagCard(model))
+        card.onGone = { [weak self] in
+            self?.openTagName = nil
+            self?.showDoing()
+            whenGone?()
+        }
+        if tag.anchorObjectId != nil { model.showPhoto = { [weak self, weak card, weak model] in if let card, let model { self?.showPhoto(of: model.tag, on: card) } } }
+        model.close = { [weak card] in card?.dismiss(animated: true) }
+        card.sheetPresentationController?.detents = [.medium(), .large()]
+        tagCard = model
+        openTagName = isNew ? "a new tag" : tag.label
+        showDoing()
+        (screen ?? self).present(card, animated: true)
     }
 
-    /// Turns each tag label to face the camera, around the vertical axis only (so it stays upright).
-    /// (RealityKit has a BillboardComponent, but only on iOS 18+; this works on 17 too.)
     private func faceLabels() {
-        guard let layer = roomContent?.findEntity(named: TagLayer.layerName), layer.isEnabled else { return }
-        let camera = arView.cameraTransform.translation
-        for pin in layer.children {
-            guard let holder = pin.findEntity(named: TagLayer.labelName) else { continue }
-            let toCamera = camera - holder.position(relativeTo: nil)
-            let flat = SIMD2(toCamera.x, toCamera.z)
-            guard simd_length(flat) > 1e-5 else { continue }
-            // a rotation about y that turns the label's front (+z) toward the camera
-            holder.setOrientation(simd_quatf(angle: atan2(flat.x, flat.y), axis: SIMD3(0, 1, 0)), relativeTo: nil)
-        }
+        if let roomContent { TagLayer.face(in: roomContent, camera: arView.cameraTransform.translation) }
     }
 
     private func saveTags() {
@@ -1276,7 +1292,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         shareTags()
         showLabelsProgress()
         rebuildTagLayer()
-        replanIfAreasChanged()
+        NotificationCenter.default.post(name: .livePlanChanged, object: "tags")        // Walkthrough, if it's open on top
+        // In a live room, whoever changed the area plans the new route for everyone, even if it isn't on their screen
+        replanIfAreasChanged(evenIfHidden: LiveSession.shared.isLive(in: scan.name))
     }
 
     /// Plans the route again when a red area was added, removed or changed, so it never quietly runs through one.
@@ -1301,8 +1319,14 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         guard !scan.isClosed else { say("This version is finished. Tap Edit first, then work on it together.", fades: true); return }
         LiveUI.withName(on: self) { [weak self] name in
             guard let self else { return }
-            LiveSession.shared.start(folder: self.scan.name, home: self.scan.url, title: self.scan.title, name: name)
+            LiveSession.shared.start(folder: self.scan.name, home: self.scan.url, title: self.scan.title, name: name, colors: self.team.colors)
+            // What you made before you gave a name is yours too
+            for i in self.tags.indices {
+                if self.tags[i].author == "me" { self.tags[i].author = LiveSession.shared.myName }
+                for k in self.tags[i].notes.indices where self.tags[i].notes[k].author == "me" { self.tags[i].notes[k].author = LiveSession.shared.myName }
+            }
             self.goLive()
+            self.saveTags()
             self.say("Live. On the other device: My rooms, then Join.", fades: true)
         }
     }
@@ -1313,10 +1337,13 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         people = LivePeople(floorY: RoomModelBuilder.floorY(of: room), room: scan.url.appendingPathComponent("room.json"))
         UIApplication.shared.isIdleTimerDisabled = true      // a phone that locks itself drops the connection
         live.onPeople = { [weak self] in self?.showLive() }
-        live.currentTags = { [weak self] in self?.tags ?? [] }
+        live.currentPlan = { [weak self] in
+            guard let self else { return LivePlan(tags: [], equipment: [], team: Team()) }
+            return LivePlan(tags: self.tags, equipment: EquipmentStore.load(scanFolder: self.scan.url), route: self.lastRoute, team: Team.load(near: self.scan.url))
+        }
         live.onAsk = { [weak self] name, answer in
             guard let self else { answer(false); return }
-            let alert = UIAlertController(title: "\(name) wants to join", message: "They get this room with its photos, and can add and change tags.", preferredStyle: .alert)
+            let alert = UIAlertController(title: "\(name) wants to join", message: "They get this room with its photos, and can change the plan with you: tags, notes, equipment and the route.", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "No", style: .cancel) { _ in answer(false) })
             alert.addAction(UIAlertAction(title: "Let in", style: .default) { _ in answer(true) })
             LiveUI.front(of: self).present(alert, animated: true)
@@ -1328,15 +1355,17 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             alert.addAction(UIAlertAction(title: "OK", style: .default))
             LiveUI.front(of: self).present(alert, animated: true)
         }
-        live.onTags = { [weak self] change in self?.takeTags(change) }
+        live.onChange = { [weak self] change, who in self?.take(change, by: who) }
         live.opened()
         showLive()
+        if placedAnchor != nil { showSharedRoute(animate: false) }
+        live.send(LiveUI.mark)
         refreshStepButton()
     }
 
-    private func leaveLive() {
+    private func leaveLive(why: String? = nil) {
         guard LiveSession.shared.isLive(in: scan.name) else { return }
-        LiveSession.shared.stop()
+        LiveSession.shared.stop(why: why)
         liveOver()
     }
 
@@ -1344,27 +1373,75 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         UIApplication.shared.isIdleTimerDisabled = false
         roomContent?.findEntity(named: LivePeople.layerName)?.removeFromParent()
         people = nil
+        TagStore.liveName = nil
         liveLabel.isHidden = true
         refreshStepButton()
     }
 
+    /// The line at the top: a dot in everyone's color, with their name. Tap it for who did what.
     private func showLive() {
-        let names = LiveSession.shared.people.values.map(\.name).sorted()
-        liveLabel.text = names.isEmpty ? "  LIVE · waiting for others to join  " : "  LIVE with \(names.joined(separator: ", "))  "
+        let live = LiveSession.shared
+        TagStore.liveName = live.myName
+        if team.colors != live.colors {                      // someone new
+            team = Team.load(near: scan.url)
+            team.colors.merge(live.colors) { _, new in new }
+            team.save(to: scan.url)
+            equipment?.team = team.colors
+            rebuildTagLayer()
+            NotificationCenter.default.post(name: .livePlanChanged, object: nil)
+        }
+        let others = live.people.values.map(\.name).sorted()
+        let text = NSMutableAttributedString(string: "  LIVE  ")
+        for name in [live.myName] + others {
+            text.append(NSAttributedString(string: "●", attributes: [.foregroundColor: TeamColor.of(name, team.colors) ?? .white, .strokeColor: UIColor.white, .strokeWidth: -4]))
+            text.append(NSAttributedString(string: name == live.myName ? " You  " : " \(name)  "))
+        }
+        if others.isEmpty { text.append(NSAttributedString(string: "waiting for others  ")) }
+        liveLabel.attributedText = text
         liveLabel.isHidden = false
     }
 
     /// Sends what changed here since the others last heard from us
     private func shareTags() {
         guard LiveSession.shared.isLive(in: scan.name) else { return }
-        LiveSession.shared.send(TagChanges.between(sharedTags, tags))
+        let change = TagChanges.between(sharedTags, tags)
+        if !change.isEmpty {
+            LiveSession.shared.send(.tags(change))
+            LiveUI.did(LiveWords.tags(sharedTags, tags), by: LiveSession.shared.myName, in: scan, colors: team.colors)
+        }
         sharedTags = tags
     }
 
     /// Someone else's change. Saved and drawn like our own, but not sent on (the host's LiveSession does that).
-    private func takeTags(_ change: ([Tag]) -> [Tag]) {
+    private func take(_ change: LiveChange, by who: String) {
         guard !scan.isClosed, !isLeaving else { return }
-        let new = change(tags)
+        var lines: [String] = []
+        switch change {
+        case .tags(let changes):
+            let old = tags
+            takeTags(changes.applied(to: tags))
+            lines = LiveWords.tags(old, tags)
+        case .equipment(let changes):
+            if let (old, new) = equipment?.take(changes) { lines = LiveWords.equipment(old, new) }
+        case .route(let route):
+            if takeRoute(route), !route.isMoving { lines = [route.file == nil ? "changed something, and now no route fits" : "changed the route"] }
+        case .plan(let plan):                                // we just came in: this is how it is now
+            var latest = plan.team
+            latest.colors.merge(LiveSession.shared.colors) { _, new in new }
+            latest.save(to: scan.url)
+            team = latest
+            equipment?.team = team.colors
+            takeTags(plan.tags)
+            _ = equipment?.take(.between(EquipmentStore.load(scanFolder: scan.url), plan.equipment))
+            if let route = plan.route { _ = takeRoute(LiveRoute(file: route)) }
+            rebuildTagLayer()
+        }
+        LiveUI.did(lines, by: who, in: scan, colors: team.colors)
+        let what: String? = switch change { case .tags: "tags"; case .equipment: "equipment"; case .route: "route"; case .plan: nil }
+        NotificationCenter.default.post(name: .livePlanChanged, object: what)
+    }
+
+    private func takeTags(_ new: [Tag]) {
         sharedTags = new
         guard new != tags else { return }                    // our own change coming back
         tags = new
@@ -1372,8 +1449,70 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         catch { print("⚠️ Could not save tags.json: \(error)") }
         showLabelsProgress()
         rebuildTagLayer()
-        replanIfAreasChanged()
-        NotificationCenter.default.post(name: .liveTagsChanged, object: nil)
+        if let card = tagCard { if let tag = tags.first(where: { $0.id == card.tag.id }) { card.tag = tag } else { card.close() } }     // someone deleted it
+        // No planning here: whoever made the change sends the new route
+    }
+
+    /// Someone else's route: shown exactly as they have it. False = not now, our own finger is on it (and ours goes out when it lifts).
+    private func takeRoute(_ route: LiveRoute) -> Bool {
+        guard dragAnchor == nil else { return false }
+        guard let file = route.file else {
+            plannedAreas = Set(tags.filter { $0.blocksRoute }.map(\.avoidKey))
+            clearRouteDrawing()
+            dock.routeResult = route.problem
+            return true
+        }
+        do { try SurveyFiles.writeJSON(file, to: scan.url.appendingPathComponent("route.json")) }
+        catch { print("⚠️ Could not save route.json: \(error)") }
+        lastRoute = file
+        useShape(of: file)
+        dock.hasRoute = true
+        if placedAnchor != nil { showSharedRoute(animate: !route.isMoving && view.window != nil) }
+        return true
+    }
+
+    /// Start, objective and the points someone dragged or drew, so planning goes on from this route
+    private func useShape(of saved: RouteFile) {
+        if saved.entry.count == 2 { chosenEntry = SIMD2(saved.entry[0], saved.entry[1]) }
+        if saved.objective.count == 2 { chosenObjective = SIMD2(saved.objective[0], saved.objective[1]) }
+        editedAnchors = saved.edited ? saved.anchors.filter { $0.count == 2 }.map { SIMD2($0[0], $0[1]) } : nil
+        editedObjectiveAnchor = saved.edited ? saved.objectiveAnchor : 1
+        editedFollowsDrawing = saved.edited && saved.followsDrawing ?? false
+        plannedAreas = Set(tags.filter { saved.avoidedTags.contains($0.id) }.map(\.avoidKey))
+    }
+
+    /// The saved route, from the file. The balls to drag it by need planning, so they follow once it stands still.
+    private func showSharedRoute(animate: Bool) {
+        guard let saved = lastRoute, saved.points.count > 1, saved.points.allSatisfy({ $0.count == 3 }),
+              let heat = currentGrid?.heat ?? (try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json"))) else { return }
+        clearRouteDrawing()
+        currentPlan = nil
+        let floorY = RoomModelBuilder.floorY(of: room)
+        draw(RouteLayer.Animation(path: saved.points.map { SIMD2($0[0], $0[2]) }, objectiveIndex: saved.objectiveIndex, grid: heat, floorY: floorY), animate: animate) { [weak self] in
+            guard let self else { return }
+            self.dock.routeResult = RouteLayer.summary(saved, title: saved.by.map { "Route by \($0)." } ?? "Saved route.")
+            self.dock.suggestButton.label = "Replay route"
+            let later = DispatchWorkItem { [weak self] in
+                guard let self, let survey = self.survey, self.routeAnimation != nil, self.dragAnchor == nil,
+                      let (plan, grid) = RouteLayer.plan(scan: self.scan, survey: survey, entry: self.chosenEntry, objective: self.chosenObjective, tags: self.tags,
+                                                         anchors: self.editedAnchors, objectiveAnchor: self.editedObjectiveAnchor, followStraight: self.editedFollowsDrawing) else { return }
+                self.currentPlan = plan
+                self.currentGrid = grid
+                let handles = RouteLayer.makeHandles(plan: plan, floorY: floorY)
+                handles.isEnabled = self.isOn("Route") && self.rundownCard == nil
+                self.roomContent?.addChild(handles)
+            }
+            self.handlesLater = later
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: later)
+        }
+    }
+
+    /// Our own route changed. While a finger drags it, 10 times a second is enough.
+    private func shareRoute(_ route: LiveRoute) {
+        guard LiveSession.shared.isLive(in: scan.name), !route.isMoving || Date().timeIntervalSince(routeSent) > 0.1 else { return }
+        routeSent = Date()
+        LiveSession.shared.send(.route(route))
+        if !route.isMoving, route.file != nil { LiveUI.did(["changed the route"], by: LiveSession.shared.myName, in: scan, colors: team.colors) }
     }
 
     /// Every frame: draw the others, and tell them where we are. In the room's frame, so it's right whatever size the model has.
@@ -1394,7 +1533,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private func rebuildTagLayer() {
         guard let roomContent else { return }
         roomContent.findEntity(named: TagLayer.layerName)?.removeFromParent()
-        let layer = TagLayer.make(tags, floorY: RoomModelBuilder.floorY(of: room))
+        let layer = TagLayer.make(tags, floorY: RoomModelBuilder.floorY(of: room), team: team.colors)
         layer.isEnabled = isOn("Tags")
         roomContent.addChild(layer)
     }
@@ -1440,7 +1579,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                                                  anchors: editedAnchors, objectiveAnchor: editedObjectiveAnchor, followStraight: editedFollowsDrawing) else {
             clearRouteDrawing()
             dock.routeResult = areas.isEmpty ? "No route found (the hottest spot can't be reached from the survey start)."
-                                             : "No route gets around the red areas. Move the start or objective, or tap a red pin to change its area."
+                                             : "No route gets around the red areas. Move the start or objective, or tap the pin in a red area to change it."
+            shareRoute(LiveRoute(problem: dock.routeResult))
             return
         }
         showRoute(plan, grid, animate: true)
@@ -1462,6 +1602,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func clearRouteDrawing() {
+        handlesLater?.cancel()
         routeAnimation?.stop()
         routeAnimation?.root.removeFromParent()
         roomContent?.findEntity(named: "RouteHandles")?.removeFromParent()
@@ -1477,13 +1618,22 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         currentGrid = grid
         let floorY = RoomModelBuilder.floorY(of: room)
 
-        let file = RouteFile(plan: plan, settings: grid.settings, floorY: floorY,
+        var file = RouteFile(plan: plan, settings: grid.settings, floorY: floorY,
                              avoidedTags: tags.filter { $0.blocksRoute }.map { $0.id }, edited: editedAnchors != nil, followsDrawing: editedFollowsDrawing)
+        // Playing the same route again doesn't make it yours
+        let isSame = lastRoute.map(file.isSameRoute) ?? false
+        file.by = isSame ? lastRoute?.by : TagStore.author == "me" ? nil : TagStore.author
+        file.at = isSame ? lastRoute?.at : ISO8601DateFormatter().string(from: Date())
+        lastRoute = file
         do { try SurveyFiles.writeJSON(file, to: scan.url.appendingPathComponent("route.json")) }
         catch { print("⚠️ Could not save route.json: \(error)") }
+        if !isSame {
+            shareRoute(LiveRoute(file: file, isMoving: dragAnchor != nil))
+            NotificationCenter.default.post(name: .livePlanChanged, object: "route")
+        }
 
         let animation = RouteLayer.Animation(path: plan.points, objectiveIndex: plan.objectiveIndex, grid: grid.heat, floorY: floorY)
-        var text = RouteLayer.summary(plan, settings: grid.settings)
+        var text = RouteLayer.summary(plan, settings: grid.settings) + (file.by.map { "\nRoute by \($0)" } ?? "")
         let crossed = Hazards.crossed(by: plan.points, tags)
         let short = simd_distance(plan.objective, plan.hottest)
         if !crossed.isEmpty { text += "\n⚠︎ This route goes through a red area: \(RoomFacts.tally(crossed.map(\.label)))." }
@@ -1534,6 +1684,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         moveModel(!on)                        // no sliding or turning the model while drawing
         roomContent?.findEntity(named: "DrawPreview")?.removeFromParent()
         drawStroke = []
+        LiveUI.mark.draw = []
     }
 
     @objc private func handleDrawPan(_ g: UIPanGestureRecognizer) {
@@ -1543,11 +1694,13 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             guard let spot = floorSpot(at: g.location(in: arView)) else { return }
             if let last = drawStroke.last, simd_distance(last, spot) < 0.1 { return }          // a point every 10 cm is plenty
             drawStroke.append(spot)
+            LiveUI.mark.draw = drawStroke
             showDrawPreview()
         case .ended:
             finishDrawing()
         case .cancelled, .failed:
             drawStroke = []
+            LiveUI.mark.draw = []
             roomContent?.findEntity(named: "DrawPreview")?.removeFromParent()
         default: break
         }
@@ -1633,6 +1786,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             editedObjectiveAnchor = objective
             lastDragCell = nil
             moveModel(false)                                 // the model must not slide while dragging
+            showDoing()
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         case .changed:
             guard let k = dragAnchor, var anchors = editedAnchors, k < anchors.count, let grid = currentGrid, let spot = floorSpot(at: point) else { return }
@@ -1647,12 +1801,24 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             }
         case .ended, .cancelled, .failed:
             moveModel(true)
+            let wasDragging = dragAnchor != nil
             dragAnchor = nil
+            showDoing()
+            if wasDragging, let lastRoute { shareRoute(LiveRoute(file: lastRoute)) }      // where it ended up, for everyone
             replanIfAreasChanged()                               // a label may have come in during the drag
         default: break
         }
     }
 
+}
+
+/// Tells when it's gone, however it was closed
+private final class TagCardScreen: UIHostingController<TagCard> {
+    var onGone: (() -> Void)?
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        onGone?()
+    }
 }
 
 /// A camera that circles the model, for devices without AR (the Mac): drag to turn, scroll or pinch to zoom
@@ -1715,7 +1881,7 @@ private final class OrbitCamera: NSObject {
     }
 }
 
-private extension UIFont {
+extension UIFont {
     func withWeight(_ weight: UIFont.Weight) -> UIFont {
         UIFont.systemFont(ofSize: pointSize, weight: weight)
     }

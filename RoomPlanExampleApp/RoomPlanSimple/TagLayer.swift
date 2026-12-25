@@ -10,18 +10,29 @@ import RealityKit
 import UIKit
 import simd
 
+/// Everyone's color. Nothing the heat map (green to red), the furniture (tan) or the route (violet) uses.
+enum TeamColor {
+    static let all: [UIColor] = [.systemBlue, UIColor(red: 1, green: 0.18, blue: 0.57, alpha: 1), UIColor(red: 0, green: 0.58, blue: 0.66, alpha: 1),
+                                 UIColor(white: 0.13, alpha: 1), UIColor(red: 0.72, green: 0, blue: 0.78, alpha: 1), UIColor(red: 0.05, green: 0.14, blue: 0.5, alpha: 1)]
+
+    /// `team`: which color each name has (Team.colors)
+    static func of(_ name: String?, _ team: [String: Int]) -> UIColor? {
+        name.flatMap { team[$0] }.map { all[(($0 % all.count) + all.count) % all.count] }
+    }
+}
+
 enum TagLayer {
     static let pinColor = UIColor(red: 1.0, green: 0.55, blue: 0.0, alpha: 1)      // orange: not used by the heat map's low bands or the violet route
-    static let blockerColor = UIColor(red: 0.9, green: 0.1, blue: 0.1, alpha: 1)     // red pin = the route avoids this
+    static let blockerColor = UIColor(red: 0.9, green: 0.1, blue: 0.1, alpha: 1)     // red stem and area = the route avoids this
     static let pendingColor = UIColor.systemGray                                      // gray pin with a "?" = suggested, nobody confirmed it yet
     static let layerName = "TagsLayer"
     static let labelName = "tagLabel"
 
-    static func make(_ tags: [Tag], floorY: Float) -> Entity {
+    static func make(_ tags: [Tag], floorY: Float, team: [String: Int] = [:]) -> Entity {
         let layer = Entity()
         layer.name = layerName
         for (i, tag) in tags.enumerated() where !tag.isRejected {
-            layer.addChild(pin(for: tag))
+            layer.addChild(pin(for: tag, team))
             if tag.blocksRoute { layer.addChild(avoidZone(for: tag, floorY: floorY, index: i)) }
         }
         return layer
@@ -53,13 +64,16 @@ enum TagLayer {
         return zone
     }
 
-    private static func pin(for tag: Tag) -> Entity {
+    private static func pin(for tag: Tag, _ team: [String: Int]) -> Entity {
         let pin = Entity()
         pin.name = "tag-" + tag.id
         pin.position = tag.position
-        let material = UnlitMaterial(color: tag.blocksRoute ? blockerColor : tag.isPending ? pendingColor : pinColor)
+        // The ball has the color of whoever made it. The stem says what it means: red = the route avoids this.
+        let meaning = tag.blocksRoute ? blockerColor : tag.isPending ? pendingColor : pinColor
+        let person = TeamColor.of(tag.owner, team)
+        let material = UnlitMaterial(color: person ?? meaning)
 
-        let stem = ModelEntity(mesh: .generateBox(size: SIMD3(0.03, 0.4, 0.03)), materials: [material])
+        let stem = ModelEntity(mesh: .generateBox(size: SIMD3(0.03, 0.4, 0.03)), materials: [UnlitMaterial(color: tag.blocksRoute ? blockerColor : person ?? meaning)])
         stem.position = SIMD3(0, 0.2, 0)
         let ball = ModelEntity(mesh: .generateSphere(radius: 0.13), materials: [material])
         ball.position = SIMD3(0, 0.45, 0)
@@ -67,22 +81,90 @@ enum TagLayer {
         pin.addChild(ball)
 
         if !tag.label.isEmpty {
-            // "holder" is what turns to face the camera (WorkspaceARViewController.faceLabels); the text and its
-            // dark backing plate are children, so they turn together around the label's center.
-            let holder = Entity()
-            holder.name = labelName
-            holder.position = SIMD3(0, 0.68, 0)
-            let text = MeshResource.generateText(tag.isPending ? tag.label + "?" : tag.label, extrusionDepth: 0.01, font: .systemFont(ofSize: 0.2, weight: .bold),
-                                                 containerFrame: .zero, alignment: .center, lineBreakMode: .byTruncatingTail)
-            let bounds = text.bounds
-            let label = ModelEntity(mesh: text, materials: [UnlitMaterial(color: .white)])
-            label.position = SIMD3(-bounds.center.x, -bounds.center.y, 0.02)
-            let plate = ModelEntity(mesh: .generateBox(size: SIMD3(bounds.extents.x + 0.1, bounds.extents.y + 0.08, 0.01)),
-                                    materials: [UnlitMaterial(color: UIColor.black.withAlphaComponent(0.75))])
-            holder.addChild(plate)
-            holder.addChild(label)
-            pin.addChild(holder)
+            let notes = tag.isPending ? 0 : tag.shownNotes.count
+            let small = [tag.owner, notes == 0 ? nil : notes == 1 ? "1 note" : "\(notes) notes"].compactMap { $0 }.joined(separator: " · ")
+            let sign = sign(tag.isPending ? tag.label + "?" : tag.label, small, person ?? UIColor.black.withAlphaComponent(0.75))
+            sign.position = SIMD3(0, 0.72, 0)
+            pin.addChild(sign)
         }
         return pin
+    }
+
+    /// The pins at this point of the screen (rules: PinOnScreen). `maxDepth`: leave out pins behind a wall.
+    static func tapped(_ point: CGPoint, in arView: ARView, room: Entity, tags: [Tag], maxDepth: Float = .infinity) -> [Tag] {
+        guard let layer = room.findEntity(named: layerName), layer.isEnabled else { return [] }
+        let camera = arView.cameraTransform
+        let ahead = camera.rotation.act(SIMD3(0, 0, -1))
+        let shown = tags.filter { !$0.isRejected }
+        let pins = shown.compactMap { tag -> PinOnScreen? in
+            guard let pin = layer.children.first(where: { $0.name == "tag-" + tag.id }) else { return nil }
+            let depth = simd_length(pin.convert(position: SIMD3(0, 0.45, 0), to: nil) - camera.translation)
+            guard depth <= maxDepth else { return nil }
+            let parts = pin.children.compactMap { part -> CGRect? in
+                let b = part.visualBounds(relativeTo: part)
+                var spots: [CGPoint] = []
+                for x in [b.min.x, b.max.x] { for y in [b.min.y, b.max.y] { for z in [b.min.z, b.max.z] {
+                    let world = part.convert(position: SIMD3(x, y, z), to: nil)
+                    guard simd_dot(world - camera.translation, ahead) > 0.01, let p = arView.project(world) else { return nil }     // behind you
+                    spots.append(p)
+                } } }
+                let xs = spots.map(\.x), ys = spots.map(\.y)
+                return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+            }
+            return PinOnScreen(id: tag.id, parts: parts, isPending: tag.isPending, depth: depth)
+        }
+        return PinOnScreen.tapped(point, pins).compactMap { id in shown.first { $0.id == id } }
+    }
+
+    /// Opens the pin you tapped, or asks which one if they overlap there
+    static func choose(_ found: [Tag], at point: CGPoint, on screen: UIViewController, open: @escaping (Tag) -> Void) {
+        guard found.count > 1 else { found.first.map(open); return }
+        let sheet = UIAlertController(title: "Which one?", message: nil, preferredStyle: .actionSheet)
+        for tag in found.prefix(6) {
+            let name = (tag.label.isEmpty ? "Tag" : tag.label) + (tag.isPending ? "?" : "") + (tag.owner.map { " · \($0)" } ?? "")
+            sheet.addAction(UIAlertAction(title: name, style: .default) { _ in open(tag) })
+        }
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        sheet.popoverPresentationController?.sourceView = screen.view           // iPad and Mac need a place to point at
+        sheet.popoverPresentationController?.sourceRect = CGRect(origin: point, size: .zero)
+        screen.present(sheet, animated: true)
+    }
+
+    /// Text on a plate, with a smaller second line. Turns to face you: see `face`.
+    static func sign(_ title: String, _ small: String, _ color: UIColor) -> Entity {
+        let holder = Entity()
+        holder.name = labelName
+        var lines: [(ModelEntity, SIMD3<Float>)] = []
+        for (text, size) in [(title, CGFloat(0.2)), (small, 0.12)] where !text.isEmpty {
+            let mesh = MeshResource.generateText(text, extrusionDepth: 0.01, font: .systemFont(ofSize: size, weight: .bold),
+                                                 containerFrame: .zero, alignment: .center, lineBreakMode: .byTruncatingTail)
+            let line = ModelEntity(mesh: mesh, materials: [UnlitMaterial(color: .white)])
+            line.position = SIMD3(-mesh.bounds.center.x, -mesh.bounds.center.y, 0.02)
+            lines.append((line, mesh.bounds.extents))
+        }
+        let gap: Float = 0.05
+        let width = lines.map(\.1.x).max() ?? 0, height = lines.map(\.1.y).reduce(0, +) + gap * Float(max(lines.count - 1, 0))
+        var top = height / 2
+        for (line, size) in lines {
+            line.position.y += top - size.y / 2
+            top -= size.y + gap
+            holder.addChild(line)
+        }
+        holder.addChild(ModelEntity(mesh: .generateBox(size: SIMD3(width + 0.1, height + 0.1, 0.01)), materials: [UnlitMaterial(color: color)]))
+        return holder
+    }
+
+    /// Every frame: turns the signs on tags and machines to the camera, around the vertical axis only (so they stay upright).
+    /// (RealityKit has a BillboardComponent, but only on iOS 18+; this works on 17 too.) `camera`: in world coordinates.
+    static func face(in room: Entity, camera: SIMD3<Float>) {
+        for name in [layerName, EquipmentLayer.layerName] {
+            guard let layer = room.findEntity(named: name), layer.isEnabled else { continue }
+            for thing in layer.children {
+                guard let sign = thing.children.first(where: { $0.name == labelName }) else { continue }
+                let to = camera - sign.position(relativeTo: nil)
+                guard simd_length(SIMD2(to.x, to.z)) > 1e-5 else { continue }
+                sign.setOrientation(simd_quatf(angle: atan2(to.x, to.z), axis: SIMD3(0, 1, 0)), relativeTo: nil)
+            }
+        }
     }
 }

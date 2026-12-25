@@ -92,10 +92,10 @@ enum AutoLabel {
     private static func pendingTag(for object: ObjectToLabel, suggestion: LabelSuggestion, author: String) -> Tag {
         var tag = TagStore.newTag(at: object.pinPosition, anchorObjectId: object.id)
         tag.label = suggestion.label
-        tag.note = suggestion.reason
         tag.source = "ai"
         tag.status = "pending"
         tag.author = author
+        tag.note = suggestion.reason
         return tag
     }
 

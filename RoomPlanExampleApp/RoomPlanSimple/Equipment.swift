@@ -168,7 +168,7 @@ enum EquipmentCatalog {
 
 // MARK: - Placements (saved in equipment.json, next to the scan's own files)
 
-struct EquipmentPlacement: Codable, Equatable {
+struct EquipmentPlacement: Codable, Equatable, Identifiable {
     var id: String                     // persistent UUID, never an array index
     var specId: String
     var manufacturer: String           // copied from the catalog so the file reads on its own
@@ -180,10 +180,12 @@ struct EquipmentPlacement: Codable, Equatable {
     var scale: Float = 1               // always 1: equipment is never resized to fit
     var created: String
     var updated: String
+    var author: String?                // who placed it, and who changed it last (nil = made alone, no name known)
+    var changedBy: String?
 
     enum CodingKeys: String, CodingKey {
         case id, specId = "spec_id", manufacturer, model, configurationId = "configuration"
-        case x, z, yaw = "yaw_radians", scale, created, updated
+        case x, z, yaw = "yaw_radians", scale, created, updated, author, changedBy = "changed_by"
     }
 
     var spec: EquipmentSpec? { EquipmentCatalog.spec(specId) }
@@ -192,10 +194,15 @@ struct EquipmentPlacement: Codable, Equatable {
     static func new(spec: EquipmentSpec, at p: SIMD2<Float>, yaw: Float = 0) -> EquipmentPlacement {
         let now = ISO8601DateFormatter().string(from: Date())
         return EquipmentPlacement(id: UUID().uuidString, specId: spec.id, manufacturer: spec.manufacturer, model: spec.model,
-                                  configurationId: spec.configurations[0].id, x: p.x, z: p.y, yaw: yaw, created: now, updated: now)
+                                  configurationId: spec.configurations[0].id, x: p.x, z: p.y, yaw: yaw, created: now, updated: now, author: me)
     }
 
-    mutating func touch() { updated = ISO8601DateFormatter().string(from: Date()) }
+    private static var me: String? { TagStore.author == "me" ? nil : TagStore.author }
+
+    mutating func touch() {
+        updated = ISO8601DateFormatter().string(from: Date())
+        changedBy = Self.me
+    }
 
     /// Local x axis (the machine's front) and z axis in the scan's floor plane. Matches RealityKit's rotation
     /// simd_quatf(angle: yaw, axis: [0,1,0]), which turns (1,0,0) into (cos yaw, 0, -sin yaw).

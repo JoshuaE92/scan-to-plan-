@@ -210,6 +210,11 @@ final class EquipmentEditor {
     var isVisible = true { didSet { rebuild() } }
     /// Called after anything changes (Walkthrough rebuilds its collision; Workspace saves the layer state)
     var onChange: (() -> Void)?
+    /// Called after you changed something (not when someone else did), with the list before and after
+    var onShare: ((_ old: [EquipmentPlacement], _ new: [EquipmentPlacement]) -> Void)?
+    /// Everyone's color, for the name signs
+    var team: [String: Int] = [:] { didSet { if team != oldValue { rebuild() } } }
+    var selectedName: String? { items.first { $0.id == selectedId }?.model }
     /// How the view turns "face me" into a yaw (scan frame): used when placing so the machine faces the viewer
     var viewerYaw: (() -> Float)?
 
@@ -245,6 +250,25 @@ final class EquipmentEditor {
         guard !isClosed else { return }
         items = EquipmentStore.load(scanFolder: scanFolder)
         deselect()
+        onChange?()
+    }
+
+    /// Someone else changed the equipment. Starts from the file: the other screen may have saved since.
+    func take(_ change: ListChanges<EquipmentPlacement>) -> (old: [EquipmentPlacement], new: [EquipmentPlacement]) {
+        let old = EquipmentStore.load(scanFolder: scanFolder), new = change.applied(to: old)
+        guard !isClosed, new != old else { return (old, old) }
+        do { try EquipmentStore.save(new, scanFolder: scanFolder) }
+        catch { print("⚠️ Could not save equipment.json: \(error)") }
+        refresh()
+        return (old, new)
+    }
+
+    /// Reads the file again without closing what you're doing
+    func refresh() {
+        items = EquipmentStore.load(scanFolder: scanFolder)
+        if selectedId != nil, index(of: selectedId) == nil { deselect() }           // someone removed the one you had selected
+        rebuild()
+        if selectedId != nil, !isWaitingForTap { refreshCard() }
         onChange?()
     }
 
@@ -356,10 +380,12 @@ final class EquipmentEditor {
 
     private func commit() {
         guard !isClosed else { return }
+        let old = EquipmentStore.load(scanFolder: scanFolder)
         do { try EquipmentStore.save(items, scanFolder: scanFolder) }
         catch { print("⚠️ Could not save equipment.json: \(error)") }
         rebuild()
         refreshCard()
+        onShare?(old, items)
         onChange?()
     }
 
@@ -367,6 +393,12 @@ final class EquipmentEditor {
         guard let content else { return }
         content.findEntity(named: EquipmentLayer.layerName)?.removeFromParent()
         let layer = EquipmentLayer.make(items, floorY: floorY, room: layout, selectedId: selectedId)
+        for p in items {
+            guard let who = p.author, let c = p.configuration, let holder = layer.findEntity(named: EquipmentLayer.prefix + p.id) else { continue }
+            let sign = TagLayer.sign(p.model, who, TeamColor.of(who, team) ?? UIColor.black.withAlphaComponent(0.75))
+            sign.position = [(c.minX + c.maxX) / 2, c.height + 0.35, 0]
+            holder.addChild(sign)
+        }
         layer.isEnabled = isVisible
         content.addChild(layer)
     }
@@ -388,6 +420,7 @@ final class EquipmentEditor {
                 s += "\nDoorways/openings it fits through (width × height, this pose): \(fits) of \(doors.count)"
             }
         }
+        if let who = p.author { s += "\nPlaced by \(who)" + (p.changedBy.map { $0 == who ? "" : ", last changed by \($0)" } ?? "") }
         s += "\nGeometry from the scan, visual aid only. Not a clearance or safety check."
         showCard(s, buttons: true)
     }

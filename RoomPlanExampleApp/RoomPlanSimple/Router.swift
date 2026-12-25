@@ -398,9 +398,11 @@ struct RouteFile: Codable {
     let edited: Bool                      // true = the person dragged the route by hand
     let followsDrawing: Bool?             // true = the route was drawn: it follows the drawn line instead of re-optimizing
     let simulated: Bool
+    var by: String?                       // who made or changed it last (nil = no name known)
+    var at: String?                       // when, ISO-8601
 
     enum CodingKeys: String, CodingKey {
-        case points
+        case points, by, at
         case totalDose = "total_dose_uSv"
         case walkTimeMin = "walk_time_min"
         case doseLimit = "dose_limit_uSv"
@@ -409,6 +411,12 @@ struct RouteFile: Codable {
         case avoidedTags = "avoided_tags"
         case anchors, objectiveAnchor = "objective_anchor", edited, followsDrawing = "follows_drawing"
         case simulated
+    }
+
+    /// The same way, whoever made it
+    func isSameRoute(as other: RouteFile) -> Bool {
+        points == other.points && anchors == other.anchors && objective == other.objective && avoidedTags.sorted() == other.avoidedTags.sorted()
+            && edited == other.edited && totalDose == other.totalDose
     }
 
     /// Index in `points` of the objective (for drawing a saved route without planning it again)

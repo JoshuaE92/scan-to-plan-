@@ -1,7 +1,7 @@
 /*
 Scan-to-Plan addition.
 
-Live workspace, the part without a network: what gets sent, and how tag changes from several people become one list.
+Live workspace, the part without a network: what gets sent, and how changes from several people become one plan.
 The connection is LiveSession.swift. Pure Foundation, so the Mac self-test runs it (tools/run_live_selftest.sh).
 
 One person starts it (the host). The others join and get the room. Everyone has a full copy on their own device.
@@ -57,35 +57,159 @@ struct LiveTrack {
     }
 }
 
-struct TagChanges: Codable, Equatable {
-    var changed: [Tag] = []
+/// Something in the plan that has an id: a tag, a machine
+protocol LiveItem: Codable, Equatable {
+    var id: String { get }
+    /// Someone else's newer copy of this. What has to survive from ours?
+    func merged(into newer: Self) -> Self
+}
+extension LiveItem { func merged(into newer: Self) -> Self { newer } }
+extension EquipmentPlacement: LiveItem {}
+extension Tag: LiveItem {
+    /// The newer copy wins, except notes: those only add up, so two people writing at once both keep theirs
+    func merged(into newer: Tag) -> Tag {
+        var out = newer
+        let known = Set(newer.notes.map(\.id))
+        out.notes = (newer.notes + notes.filter { !known.contains($0.id) }).sorted { ($0.at, $0.id) < ($1.at, $1.id) }
+        return out
+    }
+}
+
+/// What's different between two lists of tags or machines
+struct ListChanges<Item: LiveItem>: Codable, Equatable {
+    var changed: [Item] = []
     var deleted: [String] = []
     var isEmpty: Bool { changed.isEmpty && deleted.isEmpty }
 
-    static func between(_ old: [Tag], _ new: [Tag]) -> TagChanges {
+    static func between(_ old: [Item], _ new: [Item]) -> ListChanges {
         let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), ids = Set(new.map(\.id))
-        return TagChanges(changed: new.filter { before[$0.id] != $0 }, deleted: old.map(\.id).filter { !ids.contains($0) })
+        return ListChanges(changed: new.filter { before[$0.id] != $0 }, deleted: old.map(\.id).filter { !ids.contains($0) })
     }
 
-    func applied(to tags: [Tag]) -> [Tag] {
+    func applied(to items: [Item]) -> [Item] {
         let gone = Set(deleted)
-        var out = tags.filter { !gone.contains($0.id) }
-        for tag in changed {
-            if let i = out.firstIndex(where: { $0.id == tag.id }) { out[i] = tag } else { out.append(tag) }
+        var out = items.filter { !gone.contains($0.id) }
+        for item in changed {
+            if let i = out.firstIndex(where: { $0.id == item.id }) { out[i] = out[i].merged(into: item) } else { out.append(item) }
         }
         return out
+    }
+}
+typealias TagChanges = ListChanges<Tag>
+
+/// The whole route each time: it's one line, so it can't be merged. The last one wins.
+struct LiveRoute: Codable {
+    var file: RouteFile?                // nil = there's no way through any more
+    var problem: String?                // ...and why
+    var isMoving = false                // a finger is still dragging it
+}
+
+/// Everything two people can change in a room
+struct LivePlan: Codable {
+    var tags: [Tag]
+    var equipment: [EquipmentPlacement]
+    var route: RouteFile?
+    var team: Team
+}
+
+enum LiveChange: Codable {
+    case tags(TagChanges)
+    case equipment(ListChanges<EquipmentPlacement>)
+    case route(LiveRoute)
+    case plan(LivePlan)                 // host -> someone who just opened the room: exactly this
+}
+
+/// What someone is busy with right now. Shown to the others, saved nowhere.
+struct LiveMark: Codable, Equatable {
+    var doing: String?                  // "drawing a route"
+    var measure: [SIMD3<Float>] = []    // the points they measure between
+    var draw: [SIMD2<Float>] = []       // the line under their finger (x, z)
+}
+
+/// team.json: everyone who worked on this room, their color, and what they did. Belongs to the room, not to a version.
+struct Team: Codable, Equatable {
+    struct Entry: Codable, Equatable { var who: String; var what: String; var at: Date }
+    var colors: [String: Int] = [:]     // name -> which color (LiveUI.colors)
+    var activity: [Entry] = []          // oldest first
+
+    static let fileName = "team.json"
+    static let colorCount = 6
+
+    /// `folder`: the room, or one of its versions (versions/v2), which has the room two levels up
+    static func load(near folder: URL) -> Team {
+        for home in [folder, folder.deletingLastPathComponent().deletingLastPathComponent()] {
+            if let data = try? Data(contentsOf: home.appendingPathComponent(fileName)), let team = try? JSONDecoder().decode(Team.self, from: data) { return team }
+        }
+        return Team()
+    }
+
+    func save(to room: URL) {
+        do { try JSONEncoder().encode(self).write(to: room.appendingPathComponent(Self.fileName), options: .atomic) }
+        catch { print("⚠️ Could not save team.json: \(error)") }
+    }
+
+    /// Everyone a different color, and the same one next time
+    static func giveColor(to name: String, in colors: inout [String: Int]) {
+        guard colors[name] == nil else { return }
+        let used = Set(colors.values)
+        colors[name] = (0..<colorCount).first { !used.contains($0) } ?? colors.count % colorCount
+    }
+
+    /// Doing the same thing again within a minute (turning a machine five times) is one line
+    mutating func log(_ who: String, _ what: String, now: Date = Date()) {
+        if let last = activity.last, last.who == who, last.what == what, now.timeIntervalSince(last.at) < 60 { activity[activity.count - 1].at = now; return }
+        activity.append(Entry(who: who, what: what, at: now))
+        if activity.count > 200 { activity.removeFirst(activity.count - 200) }
+    }
+}
+
+/// Changes in words: "added the tag Drum"
+enum LiveWords {
+    static func tags(_ old: [Tag], _ new: [Tag]) -> [String] {
+        let change = TagChanges.between(old, new), before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        func name(_ t: Tag) -> String { t.label.isEmpty ? "a tag" : t.label }
+        var lines: [String] = [], suggested = 0
+        for tag in change.changed {
+            guard let was = before[tag.id] else {
+                if tag.status == "pending" { suggested += 1 } else { lines.append("added the tag \(name(tag))") }
+                continue
+            }
+            let known = Set(was.shownNotes.map(\.id))
+            for note in tag.shownNotes where !known.contains(note.id) { lines.append("wrote on \(name(tag)): \(note.text.prefix(80))") }
+            if tag.shownNotes.count < was.shownNotes.count { lines.append("took back a note on \(name(tag))") }
+            if tag.status == "rejected", was.status != "rejected" { lines.append("rejected the name \(name(was))") }
+            else if was.status == "pending", tag.status != "pending" { lines.append(tag.label == was.label ? "confirmed the name \(name(tag))" : "named an object \(name(tag))") }
+            else if tag.label != was.label { lines.append("renamed \(name(was)) to \(name(tag))") }
+            if tag.status != "rejected", tag.avoidSetBy != "app", tag.blocksRoute != was.blocksRoute || (tag.blocksRoute && tag.avoidSize != was.avoidSize) {
+                lines.append(tag.blocksRoute ? "marked \(name(tag)) for the route to avoid" : "let the route pass \(name(tag)) again")
+            }
+        }
+        lines += change.deleted.compactMap { before[$0] }.map { "removed the tag \(name($0))" }
+        if suggested > 0 { lines.append("got suggested names for \(suggested) object\(suggested == 1 ? "" : "s")") }
+        return lines.count > 4 ? ["changed \(change.changed.count + change.deleted.count) tags"] : lines
+    }
+
+    static func equipment(_ old: [EquipmentPlacement], _ new: [EquipmentPlacement]) -> [String] {
+        let change = ListChanges.between(old, new), before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return change.changed.compactMap { p in
+            guard let was = before[p.id] else { return "placed the \(p.model)" }
+            if was.x != p.x || was.z != p.z { return "moved the \(p.model)" }
+            if was.yaw != p.yaw { return "turned the \(p.model)" }
+            return was.configurationId != p.configurationId ? "changed the pose of the \(p.model)" : nil
+        } + change.deleted.compactMap { before[$0] }.map { "removed the \($0.model)" }
     }
 }
 
 enum LiveMessage: Codable {
     case hello(name: String)            // guest -> host: may I come in?
     case refused
-    case people([String: String])       // host -> guest: who else is here, id and name
+    case you(name: String)              // host -> guest: the name everyone sees you by
+    case people([String: String], colors: [String: Int])       // host -> guest: who else is here (id and name), everyone's color by name
     case pose(from: String, LivePose)   // `from` is filled in by the host
-    case tags(TagChanges)
-    case allTags([Tag])                 // host -> someone who just opened the room: exactly this list
+    case mark(from: String, LiveMark)   // the same
+    case change(by: String, LiveChange) // `by`: the name, filled in by the host, so nobody can sign for someone else
     case opened(photos: [String])       // guest -> host: the room is open, and these photos are already here
-    case ended                          // the host stopped
+    case ended(why: String?)            // the host stopped
     case left                           // a guest is going. Said out loud: noticing a dead line takes a while
 }
 
@@ -98,7 +222,7 @@ struct RoomPackage: Codable {
     /// Only these are sent, and only these are accepted, so a package can never write anywhere else.
     /// Not sources.json: that's the simulation's answer key.
     static let allowed: Set<String> = ["room.json", "tags.json", "route.json", "equipment.json", "plan.json", "heatmap.json", "readings.csv",
-                                       "detector.json", "survey_version.txt", "scan_path.csv", "keyframes.json"]
+                                       "detector.json", "survey_version.txt", "scan_path.csv", "keyframes.json", Team.fileName]
     static let photos = "keyframes"
 
     static func isPhoto(_ name: String) -> Bool { name.range(of: "^[0-9]{1,6}\\.jpg$", options: .regularExpression) != nil }
@@ -141,6 +265,7 @@ struct RoomPackage: Codable {
             try? fm.removeItem(at: home)
             try fm.moveItem(at: incoming, to: home)
         }
+        if let team = package.files[Team.fileName] { try team.write(to: home.appendingPathComponent(Team.fileName), options: .atomic) }
         try fm.createDirectory(at: home.appendingPathComponent(photos), withIntermediateDirectories: true)
         try RoomInfo(name: "\(package.title) (with \(host))", copiedFrom: package.folder).save(to: home)
         return name

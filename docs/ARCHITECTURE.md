@@ -75,7 +75,7 @@ If a real file has no calibration, the heat map is shown in **counts per second*
  "dose_limit_uSv":100,"stay_limit_min":28}
 ```
 
-**tags.json**
+**tags.json** (`notes`: a list of `{id, author, text, at}`; `note` is all of them as one text, for reading the file)
 ```json
 [{"id":"t1","label":"Drum","note":"likely source","pos":[x,y,z],
   "anchorObjectId":"roomplan-object-uuid-or-null","source":"ai|human",
@@ -200,9 +200,14 @@ Scans from dad's phone → my phone via AirDrop/Files. Python is used to check t
 - One host, others join. Apple's Network framework: same Wi-Fi or device to device, no server. The host accepts each person. Every guest has one line, to the host, encrypted with a fresh key per connection (CryptoKit: X25519, then ChaCha20-Poly1305). What it doesn't do: prove who someone is beyond the name they typed. A real site would need that.
 - The first version used Multipeer Connectivity. Apple is phasing it out, and on Dec 24 it locked up inside itself on the Mac and froze the whole app, so it was replaced.
 - Only LiveSession.swift knows how the connection works.
+- **What's live:** tags, notes, equipment, the route (also while someone drags it), measuring, a line being drawn, and what each person is doing. **On purpose not live:** layers, model size, photos, which version is open. Those are your own view.
+- **Who wins:** the host's order. Tags and machines are changed one by one. The route is one line, so the last one wins. Notes only add up: each has its own id and author, so two people writing at once both keep theirs.
+- **Who did it:** the host signs every change with the sender's name. Tags and equipment keep `author` (made it) and `changedBy` / `changed_by` (changed it last), the route keeps `by` and `at`. A second Josh becomes "Josh 2".
+- **team.json** (in the room, not in a version): `colors` (name -> color number, everyone different, same next time) and `activity` (the last 200 things people did). Pins: the ball has the color of whoever made it, a red stem and area mean "route avoids this". A name always stands next to a color.
+- When a tag's red area changes, only the person who changed it plans the new route. The others get that route, so nobody ends up with a different one.
 - A guest gets the plan first (so it opens at once), then the photos one by one. It's saved as its own room, `<scan>_live`, never on top of theirs. `sources.json` (the simulation's answer key) is never sent.
 - Tag changes go to the host, which sends them to everyone, also back to the sender. So the host's order counts and all lists end up the same.
 - Positions go through the host too. They're in the room's own frame, 20 times a second, so they're right at any model size and in Walkthrough.
 - Teammates are shown 0.15 s late, gliding between two known positions (LiveTrack, in LiveShare.swift), so uneven Wi-Fi doesn't look choppy.
 - Each teammate is a small floating robot (LiveFigure, in LiveUI.swift): the head turns the way they look, a faint beam runs to a dot on the first object, wall or floor in the middle of their screen (`MeasureSurfaces.lookedAt`). From outside the model, near walls don't count.
-- Live now: people and tags. Not yet: route and equipment. The host finishes the plan; that ends the live room.
+- The host finishes the plan; that ends the live room, and the others are told which version it became.

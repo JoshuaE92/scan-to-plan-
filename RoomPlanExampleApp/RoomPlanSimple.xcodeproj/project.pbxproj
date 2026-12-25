@@ -74,6 +74,7 @@
 		CC000001DEADBEEF0000006A /* LiveShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000006A /* LiveShare.swift */; };
 		CC000001DEADBEEF0000006B /* LiveSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000006B /* LiveSession.swift */; };
 		CC000001DEADBEEF0000006C /* LiveUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000006C /* LiveUI.swift */; };
+		CC000001DEADBEEF0000006D /* TagCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000006D /* TagCard.swift */; };
 		CC000001DEADBEEF00000064 /* RoomFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000064 /* RoomFacts.swift */; };
 		CC000001DEADBEEF00000057 /* Equipment.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000057 /* Equipment.swift */; };
 		CC000001DEADBEEF00000058 /* EquipmentModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000058 /* EquipmentModels.swift */; };
@@ -186,6 +187,7 @@
 		CC000002DEADBEEF0000006A /* LiveShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveShare.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF0000006B /* LiveSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSession.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF0000006C /* LiveUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveUI.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF0000006D /* TagCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagCard.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000064 /* RoomFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomFacts.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000057 /* Equipment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Equipment.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000058 /* EquipmentModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EquipmentModels.swift; sourceTree = "<group>"; };
@@ -302,6 +304,7 @@
 				CC000002DEADBEEF0000006A /* LiveShare.swift */,
 				CC000002DEADBEEF0000006B /* LiveSession.swift */,
 				CC000002DEADBEEF0000006C /* LiveUI.swift */,
+				CC000002DEADBEEF0000006D /* TagCard.swift */,
 				CC000002DEADBEEF00000064 /* RoomFacts.swift */,
 				CC000002DEADBEEF00000057 /* Equipment.swift */,
 				CC000002DEADBEEF00000058 /* EquipmentModels.swift */,
@@ -550,6 +553,7 @@
 				CC000001DEADBEEF0000006A /* LiveShare.swift in Sources */,
 				CC000001DEADBEEF0000006B /* LiveSession.swift in Sources */,
 				CC000001DEADBEEF0000006C /* LiveUI.swift in Sources */,
+				CC000001DEADBEEF0000006D /* TagCard.swift in Sources */,
 				CC000001DEADBEEF00000064 /* RoomFacts.swift in Sources */,
 				CC000001DEADBEEF00000057 /* Equipment.swift in Sources */,
 				CC000001DEADBEEF00000058 /* EquipmentModels.swift in Sources */,
