@@ -39,6 +39,7 @@ class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate, Room
 
     // Scan-to-Plan: keyframes (photo + camera pose) and walk path
     private let keyframeRecorder = KeyframeRecorder()
+    private var workspaceScan: ScanFolder?                // this scan's copy in the Workspace, so saving twice doesn't make two
 
     // Photo capture
     private let photoCaptureManager = PhotoCaptureManager()
@@ -323,6 +324,7 @@ class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate, Room
 
     private func cleanupResources() {
         finalResults = nil
+        workspaceScan = nil
         captureError = nil
         scanStatistics = ScanStatistics()
         lastObjectCount = 0
@@ -442,7 +444,7 @@ class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate, Room
     private func performAutoSave(_ room: CapturedRoom) {
         do {
             let savedRoom = try RoomStorageManager.shared.saveRoom(room, photoManager: photoCaptureManager, wifiManager: wifiSignalManager)
-            showAutoSaveConfirmation(savedRoom)
+            if saveToWorkspace(room) != nil { showSaveSuccess(savedRoom) } else { showAutoSaveConfirmation(savedRoom) }
         } catch {
             // Don't show error for auto-save - just log it
             print("Auto-save failed: \(error)")
@@ -657,11 +659,27 @@ class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate, Room
     private func saveRoom(_ room: CapturedRoom) {
         do {
             let savedRoom = try RoomStorageManager.shared.saveRoom(room, photoManager: photoCaptureManager, wifiManager: wifiSignalManager)
+            saveToWorkspace(room)
             showSaveSuccess(savedRoom)
             HapticFeedbackManager.shared.scanComplete()
         } catch {
             showError(RoomCaptureError.exportFailed(underlying: error))
         }
+    }
+
+    /// Scan-to-Plan: the same scan with its photos and walk path, where the Workspace looks for it
+    @discardableResult
+    private func saveToWorkspace(_ room: CapturedRoom) -> ScanFolder? {
+        if let workspaceScan { return workspaceScan }
+        do { workspaceScan = try ScanLibrary.save(room, keyframes: keyframeRecorder) }
+        catch { print("⚠️ Could not save the scan for the Workspace: \(error)") }
+        return workspaceScan
+    }
+
+    /// Closes the scan screen, then opens the Workspace from the screen under it
+    private func openInWorkspace(_ scan: ScanFolder) {
+        guard let below = navigationController?.presentingViewController else { return }
+        navigationController?.dismiss(animated: true) { below.present(WorkspaceViewController.opening(scan), animated: true) }
     }
 
     private func showSaveSuccess(_ savedRoom: SavedRoom) {
@@ -670,7 +688,12 @@ class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate, Room
             message: L10n.Scan.roomSavedMessage.localized(savedRoom.name, savedRoom.summary),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: AppConstants.Strings.okButton, style: .default))
+        alert.addAction(UIAlertAction(title: AppConstants.Strings.okButton, style: .cancel))
+        if let workspaceScan {
+            alert.addAction(UIAlertAction(title: "Open room", style: .default) { [weak self] _ in self?.openInWorkspace(workspaceScan) })
+        } else {
+            alert.message = (alert.message ?? "") + "\n\nIt couldn't be added to My rooms. Use Export ALL to keep a full copy."
+        }
         present(alert, animated: true)
     }
 

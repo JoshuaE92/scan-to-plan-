@@ -35,6 +35,7 @@ class SettingsViewController: UITableViewController {
         case autoSave
         case iCloudSync
         case exportToiCloudDrive
+        case olderRooms                 // Scan-to-Plan: the original app's Saved Rooms screen
     }
 
     private enum LanguageRow: Int, CaseIterable {
@@ -178,6 +179,13 @@ class SettingsViewController: UITableViewController {
             cell.textLabel?.textColor = .systemBlue
             cell.accessoryType = .disclosureIndicator
             return cell
+
+        case .olderRooms:
+            let cell = tableView.dequeueReusableCell(withIdentifier: "Cell", for: indexPath)
+            cell.textLabel?.text = "Older saved rooms and 3D exports"
+            cell.textLabel?.textColor = .systemBlue
+            cell.accessoryType = .disclosureIndicator
+            return cell
         }
     }
 
@@ -227,6 +235,8 @@ class SettingsViewController: UITableViewController {
         case .saving:
             if let row = SavingRow(rawValue: indexPath.row), row == .exportToiCloudDrive {
                 exportAllToiCloudDrive()
+            } else if SavingRow(rawValue: indexPath.row) == .olderRooms {
+                present(UINavigationController(rootViewController: SavedRoomsViewController()), animated: true)
             }
         case .language:
             if let row = LanguageRow(rawValue: indexPath.row), row == .appLanguage {

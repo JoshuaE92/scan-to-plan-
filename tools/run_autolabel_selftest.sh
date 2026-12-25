@@ -5,5 +5,5 @@ cd "$(dirname "$0")/.."
 OUT=$(mktemp -d)
 cp tools/autolabel_selftest.swift "$OUT/main.swift"
 A=RoomPlanExampleApp/RoomPlanSimple
-swiftc -O $A/AutoLabel.swift $A/Tags.swift "$OUT/main.swift" -o "$OUT/a"
+swiftc -O $A/AutoLabel.swift $A/Tags.swift $A/PlanVersions.swift "$OUT/main.swift" -o "$OUT/a"
 "$OUT/a"

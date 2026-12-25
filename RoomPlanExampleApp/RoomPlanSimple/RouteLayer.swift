@@ -40,11 +40,18 @@ enum RouteLayer {
 
     /// The label under the map: round-trip dose, time and stay limit
     static func summary(_ plan: RoutePlan, settings: RouterSettings) -> String {
-        func dose(_ v: Double) -> String { v >= 10 ? String(format: "%.0f", v) : (v >= 0.1 ? String(format: "%.2f", v) : String(format: "%.3f", v)) }
-        let minutes = plan.walkSeconds / 60
-        let stay = plan.stayLimitMinutes.isFinite ? String(format: "%.0f min", plan.stayLimitMinutes) : "no limit"
         return "SIMULATED route dose: \(dose(plan.totalDose)) µSv  (in \(dose(plan.doseIn)) + \(Int(settings.timeAtObjectSeconds)) s at objective \(dose(plan.doseAtObjective)) + out \(dose(plan.doseOut)))\n"
-            + String(format: "walk ~%.1f min · stay limit %@ at the objective (budget %.0f µSv, assumed)", minutes, stay, settings.doseLimitMicroSv)
+            + time(plan.walkSeconds / 60, stay: plan.stayLimitMinutes.isFinite ? plan.stayLimitMinutes : nil, limit: settings.doseLimitMicroSv)
+    }
+
+    /// The same label for a finished plan, straight from the saved route
+    static func summary(_ saved: RouteFile) -> String {
+        "Agreed route. SIMULATED dose: \(dose(saved.totalDose)) µSv\n" + time(saved.walkTimeMin, stay: saved.stayLimitMin, limit: saved.doseLimit)
+    }
+
+    private static func dose(_ v: Double) -> String { v >= 10 ? String(format: "%.0f", v) : (v >= 0.1 ? String(format: "%.2f", v) : String(format: "%.3f", v)) }
+    private static func time(_ minutes: Double, stay: Double?, limit: Double) -> String {
+        String(format: "walk ~%.1f min · stay limit %@ at the objective (budget %.0f µSv, assumed)", minutes, stay.map { String(format: "%.0f min", $0) } ?? "no limit", limit)
     }
 
     /// Flat-color material, visible from every side (iOS 17: the meshes have both windings instead)
@@ -108,16 +115,17 @@ enum RouteLayer {
         private let haptic = UIImpactFeedbackGenerator(style: .medium)
         private let speed: Float = 3.0     // model meters per second of animation (not walking speed)
 
-        init(plan: RoutePlan, grid: HeatMapGrid, floorY: Float) {
+        /// `path`: (x, z) points, entry -> objective -> exit
+        init(path: [SIMD2<Float>], objectiveIndex: Int, grid: HeatMapGrid, floorY: Float) {
             root.name = "RouteLayer"
             let y = floorY + 0.08                       // above the heat-map tiles (floor + 0.02)
-            points = plan.points.map { SIMD3($0.x, y, $0.y) }
+            points = path.map { SIMD3($0.x, y, $0.y) }
             for k in 1..<max(points.count, 1) { cumulative.append(cumulative[k - 1] + simd_distance(points[k - 1], points[k])) }
-            objectiveDistance = cumulative[min(plan.objectiveIndex, points.count - 1)]
+            objectiveDistance = cumulative[min(objectiveIndex, points.count - 1)]
 
             marker = ModelEntity(mesh: .generateSphere(radius: 0.1), materials: [UnlitMaterial(color: RouteLayer.pulseColor)])
             objectiveFlag = ModelEntity(mesh: .generateSphere(radius: 0.16), materials: [UnlitMaterial(color: RouteLayer.routeColor)])
-            objectiveFlag.position = points[min(plan.objectiveIndex, points.count - 1)] + SIMD3(0, 0.1, 0)
+            objectiveFlag.position = points[min(objectiveIndex, points.count - 1)] + SIMD3(0, 0.1, 0)
 
             // Hot = this cell's heat-map value is within the hottest zone
             let peak = zip(grid.values, grid.inside).filter { $0.1 }.map { $0.0 }.max() ?? 0
@@ -133,7 +141,7 @@ enum RouteLayer {
                 let end = min(i + 4, points.count - 1)
                 let piece = Array(points[i...end])
                 if let mesh = RouteLayer.tube(piece, radius: 0.04) {
-                    let hot = plan.points[i...end].contains(where: isHot)
+                    let hot = path[i...end].contains(where: isHot)
                     let e = ModelEntity(mesh: mesh, materials: calm)
                     e.isEnabled = false
                     root.addChild(e)

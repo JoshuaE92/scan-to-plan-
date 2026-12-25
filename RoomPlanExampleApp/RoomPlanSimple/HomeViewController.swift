@@ -18,7 +18,6 @@ class HomeViewController: UIViewController {
 
     private let headerLabel = UILabel()
     private let newScanButton = UIButton(type: .system)
-    private let savedRoomsButton = UIButton(type: .system)
     private let helpButton = UIButton(type: .system)
     private let workspaceButton = UIButton(type: .system)   // Scan-to-Plan
 
@@ -116,21 +115,11 @@ class HomeViewController: UIViewController {
         )
         newScanButton.addTarget(self, action: #selector(startScan), for: .touchUpInside)
 
-        // Saved Rooms Button
-        configureButton(
-            savedRoomsButton,
-            title: L10n.Home.SavedRooms.title.localized,
-            subtitle: L10n.Home.SavedRooms.subtitle.localized,
-            icon: "square.stack.3d.up.fill",
-            backgroundColor: .systemGreen
-        )
-        savedRoomsButton.addTarget(self, action: #selector(showSavedRooms), for: .touchUpInside)
-
-        // Scan-to-Plan: Workspace (view saved scans, later the AR planning view)
+        // Scan-to-Plan: every room, to open, edit, copy or import (WorkspaceViewController)
         configureButton(
             workspaceButton,
-            title: "Workspace",
-            subtitle: "Open a saved scan to plan on it",
+            title: "My rooms",
+            subtitle: "Open, edit or import a room",
             icon: "map.fill",
             backgroundColor: .systemPurple
         )
@@ -147,7 +136,6 @@ class HomeViewController: UIViewController {
         helpButton.addTarget(self, action: #selector(showHelp), for: .touchUpInside)
 
         buttonsStack.addArrangedSubview(newScanButton)
-        buttonsStack.addArrangedSubview(savedRoomsButton)
         buttonsStack.addArrangedSubview(workspaceButton)
         buttonsStack.addArrangedSubview(helpButton)
 
@@ -179,7 +167,7 @@ class HomeViewController: UIViewController {
     }
 
     private func setupRecentScans() {
-        recentScansLabel.text = L10n.Home.recentScans.localized
+        recentScansLabel.text = "Latest rooms"
         recentScansLabel.font = .systemFont(ofSize: 22, weight: .semibold)
         contentStack.addArrangedSubview(recentScansLabel)
 
@@ -187,7 +175,7 @@ class HomeViewController: UIViewController {
         recentScansStack.spacing = 12
         contentStack.addArrangedSubview(recentScansStack)
 
-        emptyStateLabel.text = L10n.Home.emptyState.localized
+        emptyStateLabel.text = "No rooms yet. Scan one, or import a scan in My rooms."
         emptyStateLabel.font = .systemFont(ofSize: 16)
         emptyStateLabel.textColor = .secondaryLabel
         emptyStateLabel.textAlignment = .center
@@ -274,77 +262,37 @@ class HomeViewController: UIViewController {
         // Clear existing
         recentScansStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
 
-        let savedRooms = RoomStorageManager.shared.getSavedRooms()
-        let recentRooms = Array(savedRooms.prefix(3))
-
-        if recentRooms.isEmpty {
-            recentScansLabel.isHidden = true
-            recentScansStack.isHidden = true
-            emptyStateLabel.isHidden = false
-            savedRoomsButton.isEnabled = false
-        } else {
-            recentScansLabel.isHidden = false
-            recentScansStack.isHidden = false
-            emptyStateLabel.isHidden = true
-            savedRoomsButton.isEnabled = true
-
-            for room in recentRooms {
-                let roomCard = createRoomCard(for: room)
-                recentScansStack.addArrangedSubview(roomCard)
-            }
-        }
-
-        // Update saved button title
-        if savedRooms.count > 0 {
-            var config = savedRoomsButton.configuration
-            let roomWord = savedRooms.count == 1 ? L10n.Home.SavedRooms.room.localized : L10n.Home.SavedRooms.rooms.localized
-            config?.attributedSubtitle = AttributedString(L10n.Home.SavedRooms.count.localized(savedRooms.count, roomWord))
-            savedRoomsButton.configuration = config
-        }
+        let rooms = ScanLibrary.list()
+        recentScansLabel.isHidden = rooms.isEmpty
+        recentScansStack.isHidden = rooms.isEmpty
+        emptyStateLabel.isHidden = !rooms.isEmpty
+        for room in rooms.prefix(3) { recentScansStack.addArrangedSubview(createRoomCard(for: room)) }
     }
 
-    private func createRoomCard(for room: SavedRoom) -> UIView {
-        let container = UIView()
-        container.backgroundColor = .tertiarySystemBackground
-        container.layer.cornerRadius = 12
-        container.translatesAutoresizingMaskIntoConstraints = false
+    private func createRoomCard(for room: ScanFolder) -> UIView {
+        let card = UIControl()
+        card.backgroundColor = .secondarySystemBackground
+        card.layer.cornerRadius = 12
+        card.isAccessibilityElement = true
+        card.accessibilityTraits = .button
+        card.accessibilityLabel = "\(room.title), \(room.status)"
+        card.addAction(UIAction { [weak self] _ in self?.present(WorkspaceViewController.opening(ScanLibrary.current(of: room.name)), animated: true) }, for: .touchUpInside)
 
-        let button = UIButton(type: .system)
-        button.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(button)
-
-        var config = UIButton.Configuration.plain()
-        config.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)
-
-        var titleAttr = AttributedString(room.name)
-        titleAttr.font = .systemFont(ofSize: 16, weight: .medium)
-        config.attributedTitle = titleAttr
-
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        var subtitleAttr = AttributedString(formatter.string(from: room.date))
-        subtitleAttr.font = .systemFont(ofSize: 14)
-        subtitleAttr.foregroundColor = .secondaryLabel
-        config.attributedSubtitle = subtitleAttr
-
-        config.image = UIImage(systemName: "cube.fill")
-        config.imagePlacement = .leading
-        config.imagePadding = 8
-
-        button.configuration = config
-        button.tag = room.name.hashValue
-        button.addTarget(self, action: #selector(openRecentRoom), for: .touchUpInside)
-
+        let content = UIListContentView(configuration: RoomRow.content(room, picture: RoomPictures.ready(room.url)))
+        content.isUserInteractionEnabled = false
+        content.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(content)
         NSLayoutConstraint.activate([
-            container.heightAnchor.constraint(equalToConstant: 60),
-            button.topAnchor.constraint(equalTo: container.topAnchor),
-            button.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            button.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            button.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+            content.topAnchor.constraint(equalTo: card.topAnchor),
+            content.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: card.trailingAnchor),
         ])
-
-        return container
+        Task { [weak content] in
+            let picture = await RoomPictures.make(room.url)
+            content?.configuration = RoomRow.content(room, picture: picture)
+        }
+        return card
     }
 
     // MARK: - Device Check
@@ -392,15 +340,8 @@ class HomeViewController: UIViewController {
         present(viewController, animated: true)
     }
 
-    @objc private func showSavedRooms() {
-        let savedRoomsVC = SavedRoomsViewController()
-        let navController = UINavigationController(rootViewController: savedRoomsVC)
-        present(navController, animated: true)
-    }
-
     @objc private func showWorkspace() {
-        let navController = UINavigationController(rootViewController: WorkspaceViewController(style: .insetGrouped))
-        present(navController, animated: true)
+        present(WorkspaceViewController.opening(), animated: true)
     }
 
     @objc private func showSettings() {
@@ -413,10 +354,6 @@ class HomeViewController: UIViewController {
         let helpVC = HelpViewController()
         let navController = UINavigationController(rootViewController: helpVC)
         present(navController, animated: true)
-    }
-
-    @objc private func openRecentRoom(_ sender: UIButton) {
-        showSavedRooms()
     }
 
     // MARK: - Alerts

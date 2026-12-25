@@ -72,6 +72,7 @@ enum TagStore {
     }
 
     static func save(_ tags: [Tag], to url: URL) throws {
+        try PlanVersions.checkOpen(url)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(tags).write(to: url, options: .atomic)

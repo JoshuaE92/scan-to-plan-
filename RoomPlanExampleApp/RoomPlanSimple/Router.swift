@@ -411,6 +411,13 @@ struct RouteFile: Codable {
         case simulated
     }
 
+    /// Index in `points` of the objective (for drawing a saved route without planning it again)
+    var objectiveIndex: Int {
+        guard objective.count == 2 else { return max(points.count - 1, 0) }
+        func distance(_ p: [Float]) -> Float { simd_distance(SIMD2(p[0], p[2]), SIMD2(objective[0], objective[1])) }
+        return points.indices.min { distance(points[$0]) < distance(points[$1]) } ?? 0
+    }
+
     init(plan: RoutePlan, settings: RouterSettings, floorY: Float, avoidedTags: [String], edited: Bool = false, followsDrawing: Bool = false) {
         points = plan.points.map { [$0.x, floorY, $0.y] }
         totalDose = plan.totalDose

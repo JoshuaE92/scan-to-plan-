@@ -5,5 +5,5 @@ cd "$(dirname "$0")/.."
 OUT=$(mktemp -d)
 cp tools/equipment_selftest.swift "$OUT/main.swift"
 A=RoomPlanExampleApp/RoomPlanSimple
-swiftc -O $A/Equipment.swift $A/RoomLayout.swift $A/Tags.swift $A/RadiationModel.swift $A/SurveySimulator.swift "$OUT/main.swift" -o "$OUT/eq"
+swiftc -O $A/Equipment.swift $A/RoomLayout.swift $A/Tags.swift $A/PlanVersions.swift $A/RadiationModel.swift $A/SurveySimulator.swift "$OUT/main.swift" -o "$OUT/eq"
 "$OUT/eq" "$@"

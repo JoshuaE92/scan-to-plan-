@@ -17,7 +17,8 @@ import os
 
 final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDelegate {
 
-    private let scan: ScanFolder
+    private(set) var scan: ScanFolder                    // changes once: Finish swaps it for the finished version
+    private var isLeaving = false                        // another version is about to open: nothing here may save any more
     private let room: CapturedRoom
     // lazy: making this freezes the app for a moment, so it waits until the screen is showing (startAR).
     // automaticallyConfigureSession false: we set the session up ourselves, so RealityKit needn't do it as well.
@@ -31,6 +32,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private let dock = WorkspaceDock()                   // the bar, its panels, and everything that sits above it (WorkspaceBar.swift)
     private var hintFade: DispatchWorkItem?
     private let simulatedLabel = UILabel()
+    private let finishedLabel = UILabel()                // "Version 1 · finished ...", only on a finished plan
+    private let stepButton = UIButton(type: .system)     // top left: Finish, Edit or Restore (ScanFolder.nextStep)
+    private lazy var topLabels = UIStackView(arrangedSubviews: [finishedLabel, simulatedLabel])
     // The rundown (RundownView.swift): while it runs, everything else on the screen is put away
     private var rundownCard: RundownCard?
     private var rundownLoading = false
@@ -96,16 +100,17 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = scan.name
+        title = scan.title
+        setupMenu()
         view.backgroundColor = .black
 
         openedAt = Date()
         showStarting()
-        setupSimulatedLabel()
+        setupTopLabels()
         loadPlanFile()
         setupDock()
         setupEquipment()
-        autoLabel()
+        if scan.isClosed { showClosed() } else { autoLabel() }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -187,6 +192,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         if arStarted { runSession() }
+        equipment?.reload()                                  // Walkthrough may have placed or moved something
     }
 
     private func runSession() {
@@ -227,12 +233,14 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
         placedAnchor = anchor
         simulatedLabel.isHidden = false
+        refreshStepButton()
         dock.hasSurvey = survey != nil
         dock.isPlaced = true
         lifeSize = false
         tableTransform = nil
         styleLifeSizeButton()
         applyLayers()
+        if scan.isClosed { showAgreedRoute(animate: false) }          // the agreed path is what a finished plan is about
         say(spot.isFloating ? "No surface there, so it's floating. Drag to move it, or use Tools, Re-place near the floor or a table." : Self.moveHint, fades: true)
     }
 
@@ -323,7 +331,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                     editedAnchors = nil; editedFollowsDrawing = false
                 }
                 plannedAreas = Set(tags.filter { saved.avoidedTags.contains($0.id) }.map(\.avoidKey))
-                dock.suggestButton.label = "Show saved route"
+                dock.suggestButton.label = scan.isClosed ? "Show agreed route" : "Show saved route"
                 dock.hasRoute = true
             } else {
                 editedAnchors = nil; editedFollowsDrawing = false
@@ -360,6 +368,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             placedAnchor = nil
         }
         simulatedLabel.isHidden = true
+        refreshStepButton()
         routeAnimation?.stop()
         routeAnimation = nil
         dock.canSuggest = true                  // it's off while a route is drawing itself, and that was just stopped
@@ -384,7 +393,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             width,
             dock.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
             dock.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -8),
-            dock.topAnchor.constraint(greaterThanOrEqualTo: simulatedLabel.bottomAnchor, constant: 8),
+            dock.topAnchor.constraint(greaterThanOrEqualTo: topLabels.bottomAnchor, constant: 8),
         ])
 
         dock.onTap(dock.rundownButton) { [weak self] in self?.rundownTapped() }
@@ -460,20 +469,50 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: hide)
     }
 
-    // MARK: - SIMULATED label
+    // MARK: - The top: Finish on the left, then the labels (which version, SIMULATED)
 
-    private func setupSimulatedLabel() {
-        simulatedLabel.textColor = .white
-        simulatedLabel.backgroundColor = UIColor.systemRed.withAlphaComponent(0.85)
-        simulatedLabel.font = .preferredFont(forTextStyle: .footnote).withWeight(.bold)
-        simulatedLabel.layer.cornerRadius = 8
-        simulatedLabel.clipsToBounds = true
-        simulatedLabel.isHidden = true
-        simulatedLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(simulatedLabel)
+    private func setupTopLabels() {
+        for (label, color) in [(finishedLabel, UIColor.systemBlue), (simulatedLabel, .systemRed)] {
+            label.textColor = .white
+            label.backgroundColor = color.withAlphaComponent(0.85)
+            label.font = .preferredFont(forTextStyle: .footnote).withWeight(.bold)
+            label.layer.cornerRadius = 8
+            label.clipsToBounds = true
+            label.adjustsFontSizeToFitWidth = true           // next to the Finish button there's less room
+            label.minimumScaleFactor = 0.6
+            label.isHidden = true
+        }
+        topLabels.axis = .vertical
+        topLabels.spacing = 6
+        topLabels.alignment = .center
+        topLabels.isUserInteractionEnabled = false
+        topLabels.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(topLabels)
+
+        var look = UIButton.Configuration.filled()
+        look.imagePadding = 6
+        look.cornerStyle = .capsule
+        look.baseBackgroundColor = .systemBlue
+        look.baseForegroundColor = .white
+        stepButton.configuration = look
+        refreshStepButton()
+        stepButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        stepButton.addAction(UIAction { [weak self] _ in self?.stepTapped() }, for: .touchUpInside)
+        stepButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stepButton)
+
+        let g = view.safeAreaLayoutGuide
+        let centered = topLabels.centerXAnchor.constraint(equalTo: view.centerXAnchor)
+        centered.priority = .defaultLow                      // gives way to the Finish button
         NSLayoutConstraint.activate([
-            simulatedLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
-            simulatedLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            stepButton.topAnchor.constraint(equalTo: g.topAnchor, constant: 8),
+            stepButton.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 12),
+            stepButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            topLabels.topAnchor.constraint(equalTo: g.topAnchor, constant: 8),
+            centered,
+            topLabels.leadingAnchor.constraint(greaterThanOrEqualTo: g.leadingAnchor, constant: 8),
+            topLabels.leadingAnchor.constraint(greaterThanOrEqualTo: stepButton.trailingAnchor, constant: 8),
+            topLabels.trailingAnchor.constraint(lessThanOrEqualTo: g.trailingAnchor, constant: -8),
         ])
     }
 
@@ -569,6 +608,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func savePlanFile() {
+        guard !scan.isClosed, !isLeaving else { return }                 // layers still switch, but it reopens the way it was agreed
         let now = ISO8601DateFormatter().string(from: Date())
         var layers: [String: Bool] = [:]
         for (toggle, key) in Self.planKeys { layers[key] = layerOn[toggle] ?? true }
@@ -596,6 +636,173 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
         content.findEntity(named: "RouteHandles")?.isEnabled = isOn("Route") && rundownCard == nil
         if let equipment, equipment.isVisible != (layerOn["Equipment"] ?? true) { equipment.isVisible = layerOn["Equipment"] ?? true }
+    }
+
+    // MARK: - Finish, Edit, Restore, versions and copies (the files: PlanVersions.swift)
+
+    private func refreshStepButton() {
+        let step = scan.nextStep
+        stepButton.configuration?.title = step == .finish ? "Finish" : step == .edit ? "Edit" : "Restore"
+        stepButton.configuration?.image = UIImage(systemName: step == .finish ? "lock" : step == .edit ? "pencil" : "arrow.uturn.backward")
+        stepButton.configuration?.baseBackgroundColor = step == .restore ? .systemGray : .systemBlue
+        // Finish only once the model is placed: people should see what they agree to
+        stepButton.isHidden = rundownCard != nil || (step == .finish && placedAnchor == nil)
+    }
+
+    private func stepTapped() {
+        switch scan.nextStep {
+        case .finish: finishTapped()
+        case .edit: switchTo { try ScanLibrary.edit($0) }
+        case .restore: Self.confirmRestore(scan, on: self) { [weak self] in self?.switchTo { try ScanLibrary.restore($0) } }
+        }
+    }
+
+    static func confirmRestore(_ scan: ScanFolder, on screen: UIViewController, then: @escaping () -> Void) {
+        let what = scan.finished.map { $0.isDraft ? "this unfinished work" : "version \($0.version)" } ?? "this version"
+        let alert = UIAlertController(title: "Go back to \(what)?", message: "You can keep editing from there. If there's unfinished work, it's kept under Versions first, so nothing is lost.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Restore", style: .default) { _ in then() })
+        screen.present(alert, animated: true)
+    }
+
+    /// Changes which version is open. A fresh screen, so nothing from the old version can linger or save itself.
+    private func switchTo(_ change: (ScanFolder) throws -> ScanFolder) {
+        endRundown()
+        leaveModes()
+        isLeaving = true
+        labelTask?.cancel()
+        do {
+            let next = try change(scan)
+            let room = try ScanLibrary.loadRoom(from: next)
+            guard let nav = navigationController else { return }
+            nav.setViewControllers(nav.viewControllers.filter { !($0 is WorkspaceARViewController) } + [WorkspaceARViewController(scan: next, room: room)], animated: false)
+        } catch {
+            isLeaving = false
+            if !scan.isClosed { labelTask = nil; autoLabel() }
+            showProblem("That didn't work", error)
+        }
+    }
+
+    private func showProblem(_ title: String, _ error: Error) {
+        let alert = UIAlertController(title: title, message: error.localizedDescription, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
+    }
+
+    private func setupMenu() {
+        let menu = UIMenu(children: [
+            UIAction(title: "Versions", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.showVersions() },
+            UIAction(title: "Make a copy", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.copyTapped() },
+            UIAction(title: "Rename", image: UIImage(systemName: "character.cursor.ibeam")) { [weak self] _ in
+                guard let self else { return }
+                RoomActions.rename(self.scan, on: self) { [weak self] in self?.title = self?.scan.title }
+            },
+        ])
+        let item = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: menu)
+        item.accessibilityLabel = "Room menu"
+        navigationItem.rightBarButtonItem = item
+    }
+
+    private func showVersions() {
+        endRundown()
+        let list = VersionsViewController(scan: scan) { [weak self] picked in self?.switchTo { _ in picked } }
+        present(UINavigationController(rootViewController: list), animated: true)
+    }
+
+    private func copyTapped() {
+        do {
+            let copy = try ScanLibrary.copy(scan)
+            let alert = UIAlertController(title: "Copy made", message: "\"\(copy.title)\" is a room of its own. Changing it doesn't change this one.", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Stay here", style: .cancel))
+            alert.addAction(UIAlertAction(title: "Open the copy", style: .default) { [weak self] _ in self?.switchTo { _ in copy } })
+            present(alert, animated: true)
+        } catch { showProblem("Couldn't make a copy", error) }
+    }
+
+
+    private var hasRouteFile: Bool { FileManager.default.fileExists(atPath: scan.url.appendingPathComponent("route.json").path) }
+
+    /// Shows what the team is agreeing to, then closes the plan. A route is optional: marking the room can be the whole job.
+    private func finishTapped() {
+        leaveModes()
+        dock.show(nil)
+        guard labelTask == nil else {                        // a name that comes in now could still move the route
+            say("Names for the objects are still loading. Finish when they're done.", fades: true)
+            return
+        }
+        // If there's a route, it has to be on screen and planned around every red area, or people would agree to something they can't see
+        var routeFits = false
+        if hasRouteFile {
+            guard isOn("Route") else { say("The Route layer is off. Turn it on in Layers first, so everyone sees the path they agree to.", fades: true); return }
+            let areas = Set(tags.filter { $0.blocksRoute }.map(\.avoidKey))
+            if routeAnimation == nil || areas != plannedAreas { suggestRouteTapped() }
+            routeFits = routeAnimation != nil                // false = no way through; the label above the bar says why
+        }
+        guard var inputs = try? FactInputs.load(from: scan.url) else { say("Couldn't read this scan's files.", fades: true); return }
+        let blocked = hasRouteFile && !routeFits
+        if blocked { inputs.route = nil }
+
+        let alert = UIAlertController(title: "Finish this plan?",
+                                      message: (blocked ? "⚠︎ Your saved route doesn't work any more, so it would be left out.\n" : "")
+                                        + RoomFacts.agreement(inputs, equipment: equipment?.items.count ?? 0)
+                                        + "\n\nThis version is kept forever. If something turns out wrong, Edit starts the next version.",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Keep editing", style: .cancel))
+        let pending = tags.filter(\.isPending)
+        if !pending.isEmpty { alert.addAction(UIAlertAction(title: "Check names first", style: .default) { [weak self] _ in self?.review(pending) }) }
+        if routeFits { alert.addAction(UIAlertAction(title: "Finish without the route", style: .default) { [weak self] _ in self?.finishPlan(withRoute: false) }) }
+        let finish = UIAlertAction(title: blocked ? "Finish without the route" : "Finish", style: .default) { [weak self] _ in self?.finishPlan(withRoute: routeFits) }
+        alert.addAction(finish)
+        alert.preferredAction = finish
+        present(alert, animated: true)
+    }
+
+    private func finishPlan(withRoute: Bool) {
+        savePlanFile()                                       // which layers are on right now
+        do { scan = try ScanLibrary.finish(scan, withRoute: withRoute) }
+        catch {
+            let alert = UIAlertController(title: "Couldn't finish the plan", message: error.localizedDescription + "\n\nNothing was changed.", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            present(alert, animated: true)
+            return
+        }
+        showClosed()
+        showAgreedRoute(animate: false)                      // from the finished files, so what you see is what was saved
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        let done = UIAlertController(title: "Plan finished", message: "\(scan.finished.map { "Version \($0.version)" } ?? "This version") is kept as it is now. To change something, tap Edit and finish again.", preferredStyle: .alert)
+        done.addAction(UIAlertAction(title: "Keep looking", style: .cancel))
+        done.addAction(UIAlertAction(title: "My rooms", style: .default) { [weak self] _ in self?.navigationController?.popViewController(animated: true) })
+        present(done, animated: true)
+    }
+
+    /// Everything that could change the plan goes away
+    private func showClosed() {
+        guard let finished = scan.finished else { return }
+        finishedLabel.text = "  \(finished.label)\(scan.nextStep == .restore && !finished.isDraft ? " · older" : "")  "
+        finishedLabel.backgroundColor = (scan.nextStep == .edit ? UIColor.systemBlue : .systemGray).withAlphaComponent(0.85)
+        finishedLabel.isHidden = false
+        refreshStepButton()
+        dock.hasRoute = hasRouteFile
+        dock.isClosed = true
+        equipment?.isClosed = true
+    }
+
+    /// Draws the route exactly as it was saved. Never planned again: a later version of the app might find a different way.
+    private func showAgreedRoute(animate: Bool) {
+        clearRouteDrawing()
+        guard hasRouteFile else { dock.routeResult = nil; return }                 // finished without a route
+        guard let saved = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json")),
+              let heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")) else {
+            dock.routeResult = "Couldn't read the agreed route."
+            return
+        }
+        dock.routeResult = nil
+        let route = RouteLayer.Animation(path: saved.points.map { SIMD2($0[0], $0[2]) }, objectiveIndex: saved.objectiveIndex,
+                                         grid: heat, floorY: RoomModelBuilder.floorY(of: room))
+        draw(route, animate: animate) { [weak self] in
+            self?.dock.routeResult = RouteLayer.summary(saved)
+            self?.dock.suggestButton.label = "Replay agreed route"
+        }
     }
 
     // MARK: - Equipment
@@ -715,6 +922,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func showLabelsProgress() {
+        guard !scan.isClosed else { return }
         let count = tags.filter(\.isPending).count
         if labelTask != nil {
             let done = "\(room.objects.count - unlabeledCount)/\(room.objects.count)"
@@ -779,10 +987,12 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         dock.show(nil)
         routeResultBeforeRundown = dock.routeResult
         dock.isHidden = true
+        stepButton.isHidden = true
 
         let keyframes = KeyframeLookup.load(scanFolder: scan.url)
         let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json"))
         let card = RundownCard(steps: steps)
+        card.canAnswer = !scan.isClosed
         card.onShow = { [weak self] in self?.light($0) }
         card.onAnswer = { [weak self] in self?.answerRundown($0, objectId: $1) }
         card.onClose = { [weak self] in self?.endRundown() }
@@ -818,6 +1028,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         if let before = routeResultBeforeRundown { dock.routeResult = dock.routeResult ?? before } else { dock.routeResult = nil }
         routeResultBeforeRundown = nil
         dock.isHidden = false
+        refreshStepButton()
     }
 
     /// Shows only what this point is about: the room and heat map stay, the route only for its own point, name pins never
@@ -927,8 +1138,16 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             return RayMath.hitSphere(origin: o, direction: d, center: center, radius: 0.4).map { ($0, tag) }
         }.min { $0.0 < $1.0 }
         if let (_, tag) = hit {
-            if tag.isPending { review([tag]) } else { edit(tag, isNew: false) }
+            if scan.isClosed { show(tag) } else if tag.isPending { review([tag]) } else { edit(tag, isNew: false) }
         }
+    }
+
+    /// A tag on a finished plan: read only
+    private func show(_ tag: Tag) {
+        let facts = [tag.isPending ? "Suggested name, nobody confirmed it." : "", tag.blocksRoute ? "The route avoids this area." : "", tag.note]
+        let alert = UIAlertController(title: tag.label, message: facts.filter { !$0.isEmpty }.joined(separator: "\n\n"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
     }
 
     private func edit(_ tag: Tag, isNew: Bool) {
@@ -990,6 +1209,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func saveTags() {
+        guard !scan.isClosed, !isLeaving else { return }
         // Anything with a hazardous name gets a red area by itself (the rules: Hazards in RoomFacts.swift)
         let before = Set(tags.filter { $0.avoidSetBy == "app" }.map(\.id))
         tags = Hazards.marked(tags, objects: scannedObjects)
@@ -1009,7 +1229,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private func replanIfAreasChanged(evenIfHidden: Bool = false) {
         let areas = Set(tags.filter { $0.blocksRoute }.map(\.avoidKey))
         let hasSaved = FileManager.default.fileExists(atPath: scan.url.appendingPathComponent("route.json").path)
-        guard placedAnchor != nil, areas != plannedAreas, !drawMode, pickMode == .none, dragAnchor == nil,
+        guard !scan.isClosed, placedAnchor != nil, areas != plannedAreas, !drawMode, pickMode == .none, dragAnchor == nil,
               routeAnimation != nil || ((evenIfHidden || rundownCard != nil) && hasSaved) else { return }
         suggestRouteTapped()
         guard rundownCard != nil, routeAnimation != nil else { return }
@@ -1056,6 +1276,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     /// Plans (the router, Router.swift) and draws the route. Tapping again replays it.
     private func suggestRouteTapped() {
+        if scan.isClosed { showAgreedRoute(animate: true); return }
         guard let survey else { return }
         dock.routeResult = nil
         // A drawn or dragged route goes where the person put its points, so points caught in a NEW red area are moved out first
@@ -1110,7 +1331,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         do { try SurveyFiles.writeJSON(file, to: scan.url.appendingPathComponent("route.json")) }
         catch { print("⚠️ Could not save route.json: \(error)") }
 
-        let animation = RouteLayer.Animation(plan: plan, grid: grid.heat, floorY: floorY)
+        let animation = RouteLayer.Animation(path: plan.points, objectiveIndex: plan.objectiveIndex, grid: grid.heat, floorY: floorY)
         var text = RouteLayer.summary(plan, settings: grid.settings)
         let crossed = Hazards.crossed(by: plan.points, tags)
         let short = simd_distance(plan.objective, plan.hottest)
@@ -1118,18 +1339,25 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         else if editedAnchors == nil, short > 1, tags.contains(where: { $0.blocksRoute }) {
             text += "\nIt stops \(RoomFacts.meters(short)) from the highest estimate."
         }
-        let finished = { [weak self] in
+        draw(animation, animate: animate) { [weak self] in
             guard let self, self.currentPlan != nil else { return }
             self.dock.routeResult = text
             self.dock.suggestButton.label = "Replay route"
             self.dock.hasRoute = true
-            self.dock.canSuggest = true
             let handles = RouteLayer.makeHandles(plan: plan, floorY: floorY)
             handles.isEnabled = self.isOn("Route") && self.rundownCard == nil
             roomContent.addChild(handles)
         }
+    }
+
+    /// Puts a route on the model, drawing itself or all at once. `whenDone` runs once all of it shows.
+    private func draw(_ animation: RouteLayer.Animation, animate: Bool, whenDone: @escaping () -> Void) {
+        let finished = { [weak self] in
+            self?.dock.canSuggest = true
+            whenDone()
+        }
         animation.onFinish = finished
-        roomContent.addChild(animation.root)
+        roomContent?.addChild(animation.root)
         animation.root.isEnabled = isOn("Route")
         routeAnimation = animation
         if animate {

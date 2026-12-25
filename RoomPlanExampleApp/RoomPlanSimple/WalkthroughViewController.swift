@@ -102,6 +102,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
             return (atan2(-cos(self.yaw), sin(self.yaw)) / step).rounded() * step
         }
         editor.onChange = { [weak self] in self?.updateEquipmentBlockers() }
+        editor.isClosed = scan.isClosed
         editor.attach(to: solid)
         equipment = editor
         updateEquipmentBlockers()
@@ -115,10 +116,8 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
             if on { self?.equipment?.deselect() }
         }
         measure = tool
-        navigationItem.rightBarButtonItems = [
-            UIBarButtonItem(title: "＋ Equipment", primaryAction: UIAction { [weak self] _ in self?.measure?.setOn(false); self?.equipment?.openCatalog() }),
-            measureItem,
-        ]
+        let addItem = UIBarButtonItem(title: "＋ Equipment", primaryAction: UIAction { [weak self] _ in self?.measure?.setOn(false); self?.equipment?.openCatalog() })
+        navigationItem.rightBarButtonItems = scan.isClosed ? [measureItem] : [addItem, measureItem]
 
         let look = UIPanGestureRecognizer(target: self, action: #selector(lookPan(_:)))
         look.delegate = self
@@ -231,6 +230,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         for name in ["Heat map", "Route", "Tags"] where layerEntities[name] != nil {
             let b = UIButton(type: .system)
             b.accessibilityLabel = name
+            b.setContentCompressionResistancePriority(.required, for: .horizontal)   // the dose text wraps, not the button names
             b.addAction(UIAction { [weak self] _ in
                 guard let self else { return }
                 self.layerOn[name] = !(self.layerOn[name] ?? true)

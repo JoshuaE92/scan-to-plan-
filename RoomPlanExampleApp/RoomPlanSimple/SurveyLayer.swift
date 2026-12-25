@@ -31,6 +31,7 @@ enum SurveyLayer {
 
     /// Uses readings.csv if the scan already has one. Otherwise simulates a survey along scan_path.csv
     /// with one hidden source and saves the files. Returns nil if the scan has no scan_path.csv.
+    /// A finished plan keeps the readings it was agreed with, whatever version of the physics made them.
     static func loadOrCreate(scan: ScanFolder, room: CapturedRoom) -> SurveyData? {
         let readingsURL = scan.url.appendingPathComponent("readings.csv")
         let detectorURL = scan.url.appendingPathComponent("detector.json")
@@ -40,12 +41,12 @@ enum SurveyLayer {
         let versionURL = scan.url.appendingPathComponent("survey_version.txt")
         let isOurs = FileManager.default.fileExists(atPath: scan.url.appendingPathComponent("sources.json").path)
         let upToDate = (try? String(contentsOf: versionURL, encoding: .utf8)) == simulationVersion
-        if let readings = try? SurveyFiles.loadReadings(from: readingsURL), upToDate || !isOurs {
+        if let readings = try? SurveyFiles.loadReadings(from: readingsURL), upToDate || !isOurs || scan.isClosed {
             let detector = (try? SurveyFiles.readJSON(DetectorModel.self, from: detectorURL)) ?? DetectorModel()
             return SurveyData(readings: readings, detector: detector)
         }
 
-        guard let path = try? SurveyFiles.loadPath(from: scan.url.appendingPathComponent("scan_path.csv")),
+        guard !scan.isClosed, let path = try? SurveyFiles.loadPath(from: scan.url.appendingPathComponent("scan_path.csv")),
               let source = defaultSource(for: room) else { return nil }
 
         let detector = DetectorModel()
@@ -84,17 +85,11 @@ enum SurveyLayer {
 
     /// Banded colors (clear steps, not a rainbow): green is the lowest band, red is the hottest the survey saw.
     /// The bands are RELATIVE to this survey's peak reading, not absolute safety levels (the legend says so).
-    static let bandColors: [UIColor] = [
-        UIColor(red: 0.17, green: 0.63, blue: 0.17, alpha: 1),   // lowest
-        UIColor(red: 0.62, green: 0.80, blue: 0.23, alpha: 1),
-        UIColor(red: 0.95, green: 0.84, blue: 0.00, alpha: 1),
-        UIColor(red: 0.95, green: 0.56, blue: 0.17, alpha: 1),
-        UIColor(red: 0.84, green: 0.15, blue: 0.16, alpha: 1),   // highest
-    ]
-    static let bandEdges: [Double] = [0.05, 0.15, 0.35, 0.65]    // fractions of the survey's peak dose
+    static let bandColors = RadiationBands.rgb.map { UIColor(red: $0.x, green: $0.y, blue: $0.z, alpha: 1) }
+    static let bandEdges = RadiationBands.edges                  // fractions of the survey's peak dose
 
     static func band(forFractionOfPeak f: Double) -> Int {
-        bandEdges.firstIndex(where: { f < $0 }) ?? bandColors.count - 1
+        RadiationBands.band(forFractionOfPeak: f)
     }
 
     // MARK: - Legend (what the colors mean)

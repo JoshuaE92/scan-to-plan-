@@ -117,6 +117,16 @@ let old = openGrid.planThrough(anchors: line, objectiveAnchor: 1, followStraight
 let moved = drumGrid.planThrough(anchors: Hazards.moveOut(line, of: floorDrum, grid: drumGrid), objectiveAnchor: 1, followStraight: true)!
 check("a drawn route through a new hazard is moved around it", Hazards.crossed(by: old.points, floorDrum).count == 1 && Hazards.crossed(by: stuck.points, floorDrum).count == 1 && Hazards.crossed(by: moved.points, floorDrum).isEmpty)
 
+// What the team agrees to when it finishes a plan
+let deal = RoomFacts.agreement(f, equipment: 1)
+check("agreement: path, SIMULATED dose, counts", deal.hasPrefix("Path: 6.0 m in and out, walking 2 min\nSIMULATED dose: 12 of 100 µSv budget (assumed)\n1 hazard, 3 tags, 1 piece of equipment"))
+check("agreement: warns about names nobody confirmed", deal.contains("1 suggested name hasn't been confirmed") && !RoomFacts.agreement(fresh0(), equipment: 0).contains("⚠︎"))
+var bare = f; bare.route = nil
+check("agreement: works without a route", RoomFacts.agreement(bare, equipment: 0).hasPrefix("No route in this plan.\n1 hazard, 3 tags") && !RoomFacts.agreement(bare, equipment: 0).contains("dose"))
+var through = f; through.tags = [spill]; through.tags[0].position.z = 9; through.route = try route(dose: 150)
+check("agreement: warns about a red area on the path and the budget", RoomFacts.agreement(through, equipment: 0).contains("goes through a red area") && RoomFacts.agreement(through, equipment: 0).contains("over the dose budget"))
+func fresh0() -> FactInputs { var x = f; x.tags = []; return x }
+
 // The rundown
 let rooms = { (r: [RundownStep]) in r.filter { $0.part == .room } }, plans = { (r: [RundownStep]) in r.filter { $0.part == .plan } }
 var fresh = room(); fresh.route = try route(dose: 12)

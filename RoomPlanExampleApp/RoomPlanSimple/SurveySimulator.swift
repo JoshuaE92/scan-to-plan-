@@ -47,6 +47,7 @@ enum SurveyFiles {
         for r in readings {
             text += String(format: "%.3f,%.4f,%.4f,%.4f,%d\n", r.timestamp, r.position.x, r.position.y, r.position.z, r.counts)
         }
+        try PlanVersions.checkOpen(url)
         try text.write(to: url, atomically: true, encoding: .utf8)
     }
 
@@ -60,6 +61,7 @@ enum SurveyFiles {
     }
 
     static func writeJSON<T: Encodable>(_ value: T, to url: URL) throws {
+        try PlanVersions.checkOpen(url)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(value).write(to: url, options: .atomic)

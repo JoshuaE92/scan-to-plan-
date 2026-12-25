@@ -181,6 +181,7 @@ final class RundownCard: UIView {
     var onDetails: (() -> Void)?
     var onClose: (() -> Void)?
     var photo: ((String) -> UIImage?)?
+    var canAnswer = true                                 // false = a finished plan: it tells you, but doesn't ask
     var suggestion: ((String) -> Bool)?                  // is there a suggested name to keep or reject?
 
     private var steps: [RundownStep]
@@ -289,7 +290,7 @@ final class RundownCard: UIView {
         steps = keep + fresh
         counter.text = place
         planButton.isHidden = steps[index].part == .plan
-        nextButton.configuration?.title = steps[index].asksAbout == nil ? "Next" : "Skip"
+        nextButton.configuration?.title = isAsking(steps[index]) ? "Skip" : "Next"
     }
 
     /// You know the room already and only want to hear about the route
@@ -298,6 +299,8 @@ final class RundownCard: UIView {
         index = i
         show()
     }
+
+    private func isAsking(_ step: RundownStep) -> Bool { canAnswer && step.asksAbout != nil }
 
     private func go(_ by: Int) {
         if index + by >= steps.count { onClose?(); return }
@@ -318,13 +321,13 @@ final class RundownCard: UIView {
         sentence.text = step.text
         picture.image = step.asksAbout.flatMap { photo?($0) }
         picture.isHidden = picture.image == nil
-        answers.isHidden = step.asksAbout == nil
+        answers.isHidden = !isAsking(step)
         let suggested = step.asksAbout.map { suggestion?($0) ?? false } ?? false
         keepButton.isHidden = !suggested
         rejectButton.isHidden = !suggested
         renameButton.configuration?.title = suggested ? "Rename" : "Name it"
         backButton.isHidden = index == 0
-        nextButton.configuration?.title = index == steps.count - 1 ? "Done" : step.asksAbout == nil ? "Next" : "Skip"
+        nextButton.configuration?.title = index == steps.count - 1 ? "Done" : isAsking(step) ? "Skip" : "Next"
         soundButton.configuration?.image = UIImage(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
         onShow?(step)
         talk(step.spoken)
@@ -355,7 +358,7 @@ final class RundownCard: UIView {
         let ended = spoken
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self, self.spoken == ended, self.superview != nil,
-                  self.steps[self.index].asksAbout == nil, self.index < self.steps.count - 1 else { return }
+                  !self.isAsking(self.steps[self.index]), self.index < self.steps.count - 1 else { return }
             self.go(1)
         }
     }

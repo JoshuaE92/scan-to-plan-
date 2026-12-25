@@ -16,7 +16,13 @@ import simd
 enum HeatMapProvider {
     /// Builds the whole-floor estimate for this survey, saves heatmap.json next to the readings,
     /// and returns the floor layer to draw (nil if the scan has no floor outline).
+    /// A finished plan shows the heat map it was agreed with.
     static func layer(scan: ScanFolder, room: CapturedRoom, survey: SurveyData) -> Entity? {
+        let floorY = RoomModelBuilder.floorY(of: room), peak = SurveyLayer.peakDoseRate(survey)
+        if scan.isClosed {
+            guard let saved = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")) else { return nil }
+            return HeatMapLayer.make(grid: saved, peak: peak, floorY: floorY)
+        }
         let footprint = room.floors.map { HeatMapBuilder.footprint(corners: $0.polygonCorners, transform: $0.transform) }
         guard let grid = HeatMapBuilder.build(readings: survey.readings, detector: survey.detector, footprint: footprint) else { return nil }
         do {
@@ -24,7 +30,7 @@ enum HeatMapProvider {
         } catch {
             print("⚠️ Could not save heatmap.json: \(error)")
         }
-        return HeatMapLayer.make(grid: grid, peak: SurveyLayer.peakDoseRate(survey), floorY: RoomModelBuilder.floorY(of: room))
+        return HeatMapLayer.make(grid: grid, peak: peak, floorY: floorY)
     }
 }
 

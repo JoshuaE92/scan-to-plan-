@@ -199,6 +199,9 @@ final class EquipmentEditor {
     enum Mode { case idle, placing(EquipmentSpec), moving }
 
     private(set) var items: [EquipmentPlacement]
+    /// A finished plan: tapping a machine still shows its size and fit, but nothing about it can change
+    var isClosed = false { didSet { for b in editButtons { b.isHidden = isClosed } } }
+    private var editButtons: [UIButton] = []
     private(set) var selectedId: String?
     private(set) var mode = Mode.idle { didSet { onModeChange?() } }
     /// Called when it starts or stops waiting for a tap on the floor (Workspace shows that with a Cancel button)
@@ -237,7 +240,16 @@ final class EquipmentEditor {
         rebuild()
     }
 
+    /// Reads equipment.json again (the other view may have changed it)
+    func reload() {
+        guard !isClosed else { return }
+        items = EquipmentStore.load(scanFolder: scanFolder)
+        deselect()
+        onChange?()
+    }
+
     func openCatalog() {
+        guard !isClosed else { return }
         let catalog = EquipmentCatalogViewController { [weak self] spec in self?.startPlacing(spec) }
         host?.present(UINavigationController(rootViewController: catalog), animated: true)
     }
@@ -343,6 +355,7 @@ final class EquipmentEditor {
     }
 
     private func commit() {
+        guard !isClosed else { return }
         do { try EquipmentStore.save(items, scanFolder: scanFolder) }
         catch { print("⚠️ Could not save equipment.json: \(error)") }
         rebuild()
@@ -423,7 +436,9 @@ final class EquipmentEditor {
             config.cornerStyle = .medium
             config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 2, bottom: 6, trailing: 2)
             config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .systemFont(ofSize: 12, weight: .semibold); return a }
-            bar.addArrangedSubview(UIButton(configuration: config, primaryAction: UIAction { _ in action() }))
+            let button = UIButton(configuration: config, primaryAction: UIAction { _ in action() })
+            if title != "Info", title != "Done" { editButtons.append(button) }
+            bar.addArrangedSubview(button)
         }
         let inner = UIStackView(arrangedSubviews: [card, bar])      // a hidden arranged view takes no space
         inner.axis = .vertical

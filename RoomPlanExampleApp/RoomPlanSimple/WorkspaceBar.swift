@@ -142,9 +142,11 @@ final class WorkspaceDock: UIStackView {
     var isPlaced = false { didSet { refresh() } }
     var hasSurvey = false { didSet { routeButton.isEnabled = hasSurvey } }
     /// There's a route already: the big button shows it again, and a second one finds a new way
-    var hasRoute = false { didSet { newRouteButton.isHidden = !hasRoute } }
+    var hasRoute = false { didSet { refresh() } }
     /// Off while a route is drawing itself
     var canSuggest = true { didSet { for b in [suggestButton, newRouteButton] { b.isEnabled = canSuggest } } }
+    /// A finished plan: every button that would change it is gone
+    var isClosed = false { didSet { toolsButton.setBadge(nil); refresh() } }
     var hasLegend = false { didSet { refresh() } }
     var hint: String? { didSet { hintLabel.text = hint; refresh() } }
     var routeResult: String? { didSet { routeLabel.text = routeResult; refresh() } }
@@ -169,7 +171,8 @@ final class WorkspaceDock: UIStackView {
     private let layerRows = UIStackView()
     private lazy var layersPanel = PanelBox(content: layerRows)
     private lazy var routePanel = PanelBox(content: WorkspaceDock.column([
-        suggestButton, newRouteButton, WorkspaceDock.row([drawButton, startButton, objectiveButton])]))
+        suggestButton, newRouteButton, shapeRow]))
+    private lazy var shapeRow = WorkspaceDock.row([drawButton, startButton, objectiveButton])
     private lazy var toolsPanel = PanelBox(content: WorkspaceDock.column([
         WorkspaceDock.row([tagButton, equipmentButton, measureButton, lifeSizeButton]),
         WorkspaceDock.row([labelsButton, walkButton, replaceButton, UIView()])]))
@@ -211,7 +214,6 @@ final class WorkspaceDock: UIStackView {
             }, for: .touchUpInside)
         }
         routeButton.isEnabled = false
-        newRouteButton.isHidden = true
         refresh()
     }
 
@@ -266,6 +268,9 @@ final class WorkspaceDock: UIStackView {
         routeBox.isHidden = routeResult == nil || mode != nil
         keyButton.isHidden = !hasLegend
         legendBox.isHidden = !(hasLegend && keyOpen)
+        newRouteButton.isHidden = !hasRoute || isClosed
+        routeButton.isHidden = isClosed && !hasRoute         // finished without one: nothing to show
+        for view in [shapeRow, tagButton, equipmentButton, labelsButton, earlyLabelsButton] { view.isHidden = isClosed }
     }
 
     // MARK: Labels progress

@@ -67,6 +67,7 @@ struct FactInputs {
     var heat: HeatMapGrid?
     var route: RouteFile?
     var keyframes: KeyframeLookup?
+    var isFinished = false              // a closed plan: don't suggest changing it
 
     static func load(from folder: URL) throws -> FactInputs {
         let roomURL = folder.appendingPathComponent("room.json")
@@ -100,6 +101,7 @@ struct FactInputs {
         f.heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: folder.appendingPathComponent("heatmap.json"))
         f.route = try? SurveyFiles.readJSON(RouteFile.self, from: folder.appendingPathComponent("route.json"))
         f.keyframes = KeyframeLookup.load(scanFolder: folder)
+        f.isFinished = PlanVersions.isClosed(folder)
         return f
     }
 }
@@ -162,10 +164,11 @@ enum RoomFacts {
                 checks.append(EntryCheck(text: "The \"route avoids this\" areas changed after the route was planned", why: "Its dose and path may be out of date. Plan the route again."))
             }
         } else {
-            facts.append(RoomFact(id: "plan", question: "What will the plan cost us?", answer: "Unknown: no route planned yet.",
+            facts.append(RoomFact(id: "plan", question: "What will the plan cost us?", answer: f.isFinished ? "Unknown: this plan was finished without a route." : "Unknown: no route planned yet.",
                 why: "Dose is rate times time, so a team needs a route to know either one.",
                 source: "DOE-STD-1098-2017 Art. 321.1g; 29 CFR 1910.120(c)(4)(iii)"))
-            checks.append(EntryCheck(text: "No route planned yet", why: "Without one there is no dose or time estimate. Tap Suggest route in Workspace."))
+            checks.append(EntryCheck(text: f.isFinished ? "Finished without a route" : "No route planned yet",
+                                     why: "Without one there is no dose or time estimate." + (f.isFinished ? "" : " Tap Suggest route in Workspace.")))
         }
 
         // 3. Access
@@ -235,12 +238,36 @@ enum RoomFacts {
                          facts: facts, checks: checks, cannotTell: cannotTell)
     }
 
+    // MARK: - Finishing
+
+    /// What the team is agreeing to, read from the saved files: exactly what gets closed. Shown before Finish.
+    static func agreement(_ f: FactInputs, equipment: Int) -> String {
+        func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
+        let path = routePoints(f), tags = f.tags.filter { !$0.isRejected }
+        var lines: [String] = []
+        if let r = f.route {
+            let length = zip(path, path.dropFirst()).reduce(Float(0)) { $0 + simd_distance($1.0, $1.1) }
+            lines += ["Path: \(meters(length)) in and out, walking \(duration(r.walkTimeMin))",
+                      "SIMULATED dose: \(number(Float(r.totalDose))) of \(number(Float(r.doseLimit))) µSv budget (assumed)"]
+        } else { lines.append("No route in this plan.") }
+        lines.append([count(Hazards.find(f).count, "hazard", "hazards"), count(tags.count, "tag", "tags"),
+                      count(equipment, "piece of equipment", "pieces of equipment")].joined(separator: ", "))
+        if let r = f.route, r.totalDose > r.doseLimit { lines.append("⚠︎ The path goes over the dose budget.") }
+        let crossed = Hazards.crossed(by: path, tags)
+        if !crossed.isEmpty { lines.append("⚠︎ The path goes through a red area: \(tally(crossed.map(\.label))).") }
+        let open = tags.filter(\.isPending).count
+        if open > 0 { lines.append("⚠︎ \(count(open, "suggested name hasn't", "suggested names haven't")) been confirmed by anyone.") }
+        return lines.joined(separator: "\n")
+    }
+
     // MARK: - Pieces
 
-    /// Reads the saved scan, works out the sheet and saves it as facts.json (what the AI will be given later)
+    /// Reads the saved scan, works out the sheet and saves it as facts.json (what the AI will be given later).
+    /// A finished plan is only read.
     static func make(from folder: URL) throws -> (inputs: FactInputs, sheet: FactSheet) {
         let inputs = try FactInputs.load(from: folder)
         let sheet = build(inputs)
+        guard !PlanVersions.isClosed(folder) else { return (inputs, sheet) }
         do { try SurveyFiles.writeJSON(sheet, to: folder.appendingPathComponent("facts.json")) }
         catch { print("⚠️ Could not save facts.json: \(error)") }
         return (inputs, sheet)
@@ -524,7 +551,7 @@ enum Rundown {
         if !others.isEmpty { gaps.append("\(others.count) \(covered.isEmpty ? "" : "other ")\(others.count == 1 ? "object isn't" : "objects aren't") confirmed, and any of them could be a hazard") }
         if let far = RoomFacts.farFromReadings(f), far > 0 { gaps.append("\(RoomFacts.percent(far)) of the floor is far from any reading") }
         steps.append(RundownStep(text: gaps.map { $0 + ". " }.joined() + "The scan can't see contamination, gas or what's inside containers. This is not a clearance to enter."
-                                    + (f.route == nil ? " Next, plan a route." : ""),
+                                    + (f.route == nil && !f.isFinished ? " Next, plan a route." : ""),
                                  target: others.isEmpty ? .none : .objects(others.map(\.id))))
         return steps
     }

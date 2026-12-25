@@ -17,6 +17,13 @@ resolution in meters. Here the two ground axes are x and z (y is up).
 import Foundation
 import simd
 
+/// Clear steps, not a rainbow: green is the lowest band, red the hottest. Fractions of the survey's peak, not safety levels.
+enum RadiationBands {
+    static let rgb: [SIMD3<Double>] = [[0.17, 0.63, 0.17], [0.62, 0.80, 0.23], [0.95, 0.84, 0.00], [0.95, 0.56, 0.17], [0.84, 0.15, 0.16]]
+    static let edges: [Double] = [0.05, 0.15, 0.35, 0.65]
+    static func band(forFractionOfPeak f: Double) -> Int { edges.firstIndex { f < $0 } ?? rgb.count - 1 }
+}
+
 struct HeatMapGrid: Codable {
     let originX: Float            // meters, scan frame: lower-x edge of column 0
     let originZ: Float            // meters, scan frame: lower-z edge of row 0

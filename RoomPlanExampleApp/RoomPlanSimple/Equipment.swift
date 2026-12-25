@@ -235,6 +235,7 @@ enum EquipmentStore {
     }
 
     static func save(_ items: [EquipmentPlacement], scanFolder: URL) throws {
+        try PlanVersions.checkOpen(scanFolder.appendingPathComponent(fileName))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(EquipmentFile(items: items)).write(to: scanFolder.appendingPathComponent(fileName), options: .atomic)

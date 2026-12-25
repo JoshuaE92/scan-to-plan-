@@ -1,7 +1,8 @@
 /*
 Scan-to-Plan addition (not part of the original sample).
 
-Workspace: list the saved scans, import a scan folder, and open one in AR (WorkspaceARViewController).
+My rooms: every room with a picture of it, import a scan folder, and open one in AR (WorkspaceARViewController).
+Also here: the row that shows a room (home screen, this list, versions), the versions of one room, and rename.
 */
 
 import UIKit
@@ -12,12 +13,26 @@ final class WorkspaceViewController: UITableViewController, UIDocumentPickerDele
 
     private var scans: [ScanFolder] = []
 
+    /// The list, or with a scan: that room already open, and Back goes to the list.
+    /// Full screen, so dragging the model can't pull the screen down, and the home screen refreshes when it closes.
+    static func opening(_ scan: ScanFolder? = nil) -> UINavigationController {
+        let nav = UINavigationController(rootViewController: WorkspaceViewController(style: .insetGrouped))
+        nav.modalPresentationStyle = .fullScreen
+        if let scan, let room = try? ScanLibrary.loadRoom(from: scan) { nav.pushViewController(WorkspaceARViewController(scan: scan, room: room), animated: false) }
+        return nav
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Workspace"
+        title = "My rooms"
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(closeTapped))
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Import scan", style: .plain, target: self, action: #selector(importTapped))
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+    }
+
+    /// Also when coming back from a scan: it may have been finished meanwhile
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
         reload()
     }
 
@@ -25,7 +40,7 @@ final class WorkspaceViewController: UITableViewController, UIDocumentPickerDele
         scans = ScanLibrary.list()
         if scans.isEmpty {
             let label = UILabel()
-            label.text = "No scans yet.\n\nTap Import scan and pick a scan folder (the one that contains room.json)."
+            label.text = "No scans yet.\n\nScan a room from the home screen, or tap Import scan and pick a scan folder (the one that contains room.json)."
             label.numberOfLines = 0
             label.textAlignment = .center
             label.textColor = .secondaryLabel
@@ -75,9 +90,26 @@ final class WorkspaceViewController: UITableViewController, UIDocumentPickerDele
         scans.count
     }
 
+    /// Press and hold a room
+    override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
+        let scan = scans[indexPath.row]
+        return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+            UIMenu(children: [
+                UIAction(title: "Make a copy", image: UIImage(systemName: "plus.square.on.square")) { _ in
+                    do { _ = try ScanLibrary.copy(scan); self?.reload() }
+                    catch { self?.showMessage(title: "Couldn't make a copy", message: error.localizedDescription) }
+                },
+                UIAction(title: "Rename", image: UIImage(systemName: "character.cursor.ibeam")) { _ in
+                    guard let self else { return }
+                    RoomActions.rename(scan, on: self) { [weak self] in self?.reload() }
+                },
+            ])
+        })
+    }
+
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
-        cell.textLabel?.text = scans[indexPath.row].name
+        RoomRow.show(scans[indexPath.row], in: cell)
         cell.accessoryType = .disclosureIndicator
         return cell
     }
@@ -97,5 +129,143 @@ final class WorkspaceViewController: UITableViewController, UIDocumentPickerDele
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         present(alert, animated: true)
+    }
+}
+
+// MARK: - One room as a row: picture, name, what state it's in
+
+@MainActor
+enum RoomRow {
+    nonisolated static let pictureSize = CGSize(width: 112, height: 84)
+
+    static func content(_ scan: ScanFolder, title: String? = nil, picture: UIImage?) -> UIListContentConfiguration {
+        var c = UIListContentConfiguration.subtitleCell()
+        c.text = title ?? scan.title
+        c.textProperties.font = .preferredFont(forTextStyle: .headline)
+        c.secondaryText = title == nil ? scan.status : nil
+        c.secondaryTextProperties.color = .secondaryLabel
+        c.secondaryTextProperties.numberOfLines = 0
+        c.textToSecondaryTextVerticalPadding = 4
+        c.image = picture ?? UIImage(systemName: "cube.transparent")
+        c.imageProperties.maximumSize = pictureSize
+        c.imageProperties.reservedLayoutSize = pictureSize
+        c.imageProperties.cornerRadius = 8
+        c.imageProperties.tintColor = .tertiaryLabel
+        c.imageToTextPadding = 12
+        return c
+    }
+
+    /// The row right away, its picture as soon as it's drawn
+    static func show(_ scan: ScanFolder, title: String? = nil, in cell: UITableViewCell) {
+        let ready = RoomPictures.ready(scan.url)
+        cell.contentConfiguration = content(scan, title: title, picture: ready)
+        cell.accessibilityIdentifier = scan.url.path         // cells are reused: the picture may arrive when it shows another room
+        guard ready == nil else { return }
+        Task { [weak cell] in
+            let picture = await RoomPictures.make(scan.url)
+            guard let cell, cell.accessibilityIdentifier == scan.url.path else { return }
+            cell.contentConfiguration = content(scan, title: title, picture: picture)
+        }
+    }
+}
+
+/// Draws each picture once (RoomPicture.swift) and keeps it until the room changes
+enum RoomPictures {
+    private static let memory = NSCache<NSString, UIImage>()
+    private static let queue = DispatchQueue(label: "room-pictures", qos: .userInitiated)       // one at a time
+
+    /// Changes when anything in the picture does
+    private static func key(_ folder: URL) -> NSString {
+        let times = ["room.json", "heatmap.json", "tags.json", "route.json", "equipment.json"].map { name -> String in
+            let date = (try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(name).path))?[.modificationDate] as? Date
+            return date.map { String(Int($0.timeIntervalSince1970 * 1000)) } ?? "-"
+        }
+        return (folder.path + times.joined(separator: " ")) as NSString
+    }
+
+    static func ready(_ folder: URL) -> UIImage? { memory.object(forKey: key(folder)) }
+
+    static func make(_ folder: URL) async -> UIImage? {
+        await withCheckedContinuation { done in
+            queue.async {
+                let key = key(folder)
+                if let image = memory.object(forKey: key) { done.resume(returning: image); return }
+                let size = CGSize(width: RoomRow.pictureSize.width * 3, height: RoomRow.pictureSize.height * 3)
+                let image = RoomPicture.draw(folder: folder, size: size).map { UIImage(cgImage: $0, scale: 3, orientation: .up) }
+                if let image { memory.setObject(image, forKey: key) }
+                done.resume(returning: image)
+            }
+        }
+    }
+}
+
+@MainActor
+enum RoomActions {
+    static func rename(_ scan: ScanFolder, on screen: UIViewController, then: @escaping () -> Void) {
+        let alert = UIAlertController(title: "Rename room", message: nil, preferredStyle: .alert)
+        alert.addTextField { $0.text = scan.title; $0.autocapitalizationType = .sentences; $0.clearButtonMode = .always }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak alert, weak screen] _ in
+            guard let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return }
+            do { try ScanLibrary.rename(scan, to: name); then() }
+            catch {
+                let problem = UIAlertController(title: "Couldn't rename it", message: error.localizedDescription, preferredStyle: .alert)
+                problem.addAction(UIAlertAction(title: "OK", style: .default))
+                screen?.present(problem, animated: true)
+            }
+        })
+        screen.present(alert, animated: true)
+    }
+}
+
+// MARK: - The versions of one room
+
+final class VersionsViewController: UITableViewController {
+    private let scan: ScanFolder
+    private let onPick: (ScanFolder) -> Void
+    private var groups: [(title: String, rows: [(title: String, scan: ScanFolder)])] = []
+
+    init(scan: ScanFolder, onPick: @escaping (ScanFolder) -> Void) {
+        self.scan = scan
+        self.onPick = onPick
+        super.init(style: .insetGrouped)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Versions"
+        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+
+        let versions = PlanVersions.all(in: scan.home).reversed().map { (title: $0.plan.label, scan: ScanFolder(name: scan.name, url: $0.url, finished: $0.plan)) }
+        let drafts = PlanVersions.drafts(in: scan.home).reversed().map { (title: $0.plan.label, scan: ScanFolder(name: scan.name, url: $0.url, finished: $0.plan)) }
+        if PlanVersions.isEditing(scan.home) {
+            let working = ScanFolder(name: scan.name, url: scan.home)
+            groups.append(("Now", [(working.status, working)]))
+        }
+        if !versions.isEmpty { groups.append(("Finished", Array(versions))) }
+        if !drafts.isEmpty { groups.append(("Unfinished work that was kept", Array(drafts))) }
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { groups.count }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { groups[section].rows.count }
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { groups[section].title }
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        section == groups.count - 1 ? "Tap one to look at it. Nothing changes unless you tap Restore there." : nil
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
+        let row = groups[indexPath.section].rows[indexPath.row]
+        RoomRow.show(row.scan, title: row.title, in: cell)
+        cell.accessoryType = row.scan.url.path == scan.url.path ? .checkmark : .none       // the one that's open
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        let picked = groups[indexPath.section].rows[indexPath.row].scan
+        dismiss(animated: true) { [onPick, scan] in if picked.url.path != scan.url.path { onPick(picked) } }
     }
 }
