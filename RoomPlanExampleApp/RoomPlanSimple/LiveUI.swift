@@ -6,12 +6,13 @@ The connection is LiveSession.swift, what gets sent is LiveShare.swift.
 */
 
 import RealityKit
+import SwiftUI
 import UIKit
 import simd
 
 extension Notification.Name {
-    /// The Workspace put someone else's tags in the file. Walkthrough, on top of it, draws them again.
-    static let liveTagsChanged = Notification.Name("liveTagsChanged")
+    /// The Workspace saved what someone else changed. Walkthrough, on top of it, draws it again. `object`: what changed, nil = everything.
+    static let livePlanChanged = Notification.Name("livePlanChanged")
 }
 
 /// The other people, drawn in the room: a small floating robot where their eyes are, a faint beam the way they look,
@@ -20,18 +21,16 @@ extension Notification.Name {
 @MainActor
 final class LivePeople {
     static let layerName = "LivePeople"
-    private static let colors: [UIColor] = [.systemPink, .systemBlue, .systemPurple, .systemIndigo, .magenta, .black]     // nothing the heat map, furniture or tags use
     private let layer = Entity()
     private var figures: [String: LiveFigure] = [:]
     private let surfaces: MeasureSurfaces?
+    private let floorY: Float
 
     init(floorY: Float, room: URL) {
         surfaces = try? MeasureSurfaces.load(from: room, floorY: floorY)
+        self.floorY = floorY
         layer.name = Self.layerName
     }
-
-    /// The same color on every device: it comes from the name
-    static func color(_ name: String) -> UIColor { colors[name.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) % 9973 } % colors.count] }
 
     /// Tells the others where you are and what's in the middle of your screen
     func share(eye: SIMD3<Float>, look: SIMD3<Float>, inside: Bool, equipment: [MeasureBox]) {
@@ -49,15 +48,18 @@ final class LivePeople {
         let people = LiveSession.shared.people.filter { $0.value.pose != nil && Date().timeIntervalSince($0.value.seen) < 5 }
         for (peer, figure) in figures where people[peer] == nil {
             figure.root.removeFromParent()
+            figure.marks.removeFromParent()
             figures[peer] = nil
         }
         for (peer, person) in people {
             guard let pose = person.track.pose(now: now) else { continue }
-            let figure = figures[peer] ?? LiveFigure(person.name, Self.color(person.name))
+            let figure = figures[peer] ?? LiveFigure(person.name, TeamColor.of(person.name, LiveSession.shared.colors) ?? .systemGray)
             if figures[peer] == nil {
                 figures[peer] = figure
                 layer.addChild(figure.root)
+                layer.addChild(figure.marks)
             }
+            figure.show(person.mark, floorY: floorY)
             figure.show(pose, eye: eye, inside: inside)
         }
     }
@@ -68,10 +70,16 @@ final class LivePeople {
 @MainActor
 final class LiveFigure {
     let root = Entity()
-    private let robot = Entity(), head = Entity(), body = Entity(), sign = Entity(), dot = Entity()
+    let marks = Entity()                    // what they measure or draw right now
+    private let robot = Entity(), head = Entity(), body = Entity(), dot = Entity()
+    private var sign = Entity()
+    private var shown: LiveMark?
+    private let name: String, color: UIColor
     private let beam: ModelEntity
 
     init(_ name: String, _ color: UIColor) {
+        self.name = name
+        self.color = color
         let glow = Self.mix(color, .white, 0.45)
         let egg: [(r: Float, y: Float)] = (0...16).map { i in
             let a = Float(i) / 16 * Float.pi
@@ -82,15 +90,6 @@ final class LiveFigure {
         head.addChild(ModelEntity(mesh: Self.visor(width: 0.6, height: 0.13, lift: 1.08), materials: [UnlitMaterial(color: glow)]))
         body.addChild(Self.round([(0, -0.15), (0.09, -0.155), (0.145, -0.175), (0.165, -0.21), (0.16, -0.27), (0.135, -0.36), (0.1, -0.45), (0.055, -0.54), (0.02, -0.59), (0, -0.6)], color))
 
-        let text = MeshResource.generateText(name, extrusionDepth: 0.01, font: .systemFont(ofSize: 0.16, weight: .bold))
-        let b = text.bounds
-        let label = ModelEntity(mesh: text, materials: [UnlitMaterial(color: .white)])
-        label.position = [-b.center.x, 0.34 - b.center.y, 0.02]
-        let plate = ModelEntity(mesh: .generateBox(size: [b.extents.x + 0.12, b.extents.y + 0.1, 0.01]), materials: [UnlitMaterial(color: color)])
-        plate.position = [0, 0.34, 0]
-        sign.addChild(plate)
-        sign.addChild(label)
-
         beam = ModelEntity(mesh: Self.cone(), materials: [Self.beamMaterial(glow)])
         var haze = UnlitMaterial(color: glow)
         haze.blending = .transparent(opacity: 0.35)
@@ -99,8 +98,39 @@ final class LiveFigure {
         dot.addChild(halo)
         RoomModelBuilder.setDrawOrder(halo, 100_000)        // see-through things on top of the walls, always in the same order
         RoomModelBuilder.setDrawOrder(beam, 100_001)
-        for part in [head, body, sign] { robot.addChild(part) }
+        for part in [head, body] { robot.addChild(part) }
         for part in [robot, beam, dot] { root.addChild(part) }
+    }
+
+    /// What they're busy with: under their name, and in the room, in their color
+    func show(_ mark: LiveMark, floorY: Float) {
+        guard mark != shown else { return }
+        if shown == nil || mark.doing != shown?.doing {
+            sign.removeFromParent()
+            sign = TagLayer.sign(name, mark.doing ?? "", color)
+            sign.scale = [0.75, 0.75, 0.75]
+            sign.position = [0, mark.doing == nil ? 0.3 : 0.36, 0]
+            robot.addChild(sign)
+        }
+        if mark.measure != shown?.measure || mark.draw != shown?.draw {
+            for old in Array(marks.children) { old.removeFromParent() }
+            for p in mark.measure.prefix(2) {
+                let ball = ModelEntity(mesh: .generateSphere(radius: 0.07), materials: [UnlitMaterial(color: color)])
+                ball.position = p
+                marks.addChild(ball)
+            }
+            if mark.measure.count >= 2 {
+                let a = mark.measure[0], b = mark.measure[1]
+                marks.addChild(EquipmentModels.bar(a, b, thick: [0.03, 0.03], color))
+                let label = TagLayer.sign(String(format: "%.2f m", simd_length(b - a)), name, color)
+                label.position = (a + b) / 2 + [0, 0.3, 0]
+                marks.addChild(label)
+            }
+            if mark.draw.count >= 2, let line = RouteLayer.tube(mark.draw.map { [$0.x, floorY + 0.1, $0.y] }, radius: 0.04) {
+                marks.addChild(ModelEntity(mesh: line, materials: [RouteLayer.material(color)]))
+            }
+        }
+        shown = mark
     }
 
     func show(_ pose: LivePose, eye: SIMD3<Float>, inside: Bool) {
@@ -127,6 +157,10 @@ final class LiveFigure {
 
         let toMe = eye - pose.eye
         if simd_length(SIMD2(toMe.x, toMe.z)) > 1e-4 { sign.orientation = simd_quatf(angle: atan2(toMe.x, toMe.z), axis: [0, 1, 0]) }
+        for label in marks.children where label.name == TagLayer.labelName {
+            let to = eye - label.position
+            label.orientation = simd_quatf(angle: atan2(to.x, to.z), axis: [0, 1, 0])
+        }
     }
 
     // MARK: Shapes (the front is -z, like a camera)
@@ -242,6 +276,67 @@ final class LiveFigure {
 
 @MainActor
 enum LiveUI {
+    /// What you're busy with, for the others to see
+    static var mark = LiveMark() { didSet { if mark != oldValue { LiveSession.shared.send(mark) } } }
+
+    // MARK: Who did what
+
+    /// Writes it down in the room's history. Someone else did it: also a short message at the top of the screen.
+    static func did(_ lines: [String], by who: String, in scan: ScanFolder, colors: [String: Int]) {
+        guard !lines.isEmpty, who != "me" else { return }
+        var team = Team.load(near: scan.url)
+        for line in lines { team.log(who, line) }
+        team.save(to: scan.url)
+        if who != LiveSession.shared.myName { toast(who, lines.last!, TeamColor.of(who, colors) ?? .systemGray) }
+    }
+
+    /// You changed equipment: the others get it. Workspace and Walkthrough both end up here.
+    static func shareEquipment(_ old: [EquipmentPlacement], _ new: [EquipmentPlacement], in scan: ScanFolder) {
+        let change = ListChanges.between(old, new)
+        guard !change.isEmpty, LiveSession.shared.isLive(in: scan.name) else { return }
+        LiveSession.shared.send(.equipment(change))
+        did(LiveWords.equipment(old, new), by: LiveSession.shared.myName, in: scan, colors: LiveSession.shared.colors)
+    }
+
+    private static weak var lastToast: UIView?
+
+    private static func toast(_ who: String, _ what: String, _ color: UIColor) {
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
+        lastToast?.removeFromSuperview()
+        let text = NSMutableAttributedString(string: who, attributes: [.font: UIFont.preferredFont(forTextStyle: .subheadline).withWeight(.bold)])
+        text.append(NSAttributedString(string: " " + what, attributes: [.font: UIFont.preferredFont(forTextStyle: .subheadline)]))
+        let label = UILabel()
+        label.attributedText = text
+        label.textColor = .white
+        label.numberOfLines = 2
+        label.translatesAutoresizingMaskIntoConstraints = false
+        let box = UIView()
+        box.backgroundColor = color.withAlphaComponent(0.95)
+        box.layer.cornerRadius = 14
+        box.layer.borderWidth = 1
+        box.layer.borderColor = UIColor.white.withAlphaComponent(0.6).cgColor
+        box.isUserInteractionEnabled = false                 // never in the way of a tap
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(label)
+        window.addSubview(box)
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: box.topAnchor, constant: 8), label.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -8),
+            label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 14), label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -14),
+            box.centerXAnchor.constraint(equalTo: window.centerXAnchor),
+            box.widthAnchor.constraint(lessThanOrEqualTo: window.widthAnchor, constant: -32),
+            box.topAnchor.constraint(equalTo: window.safeAreaLayoutGuide.topAnchor, constant: 150),       // under the title and the labels
+        ])
+        lastToast = box
+        UIAccessibility.post(notification: .announcement, argument: text.string)
+        UIView.animate(withDuration: 0.4, delay: 3.5, options: .allowUserInteraction) { box.alpha = 0 } completion: { _ in box.removeFromSuperview() }
+    }
+
+    static func showActivity(_ scan: ScanFolder, on screen: UIViewController) {
+        let list = UIHostingController(rootView: ActivityList(team: Team.load(near: scan.url)) { [weak screen] in screen?.dismiss(animated: true) })
+        list.sheetPresentationController?.detents = [.medium(), .large()]
+        screen.present(list, animated: true)
+    }
+
     /// The name others see, and that goes on your tags. Asked once; Join and Work together both start here.
     static func withName(on screen: UIViewController, _ then: @escaping (String) -> Void) {
         if let name = UserDefaults.standard.string(forKey: TagStore.nameKey) { then(name); return }

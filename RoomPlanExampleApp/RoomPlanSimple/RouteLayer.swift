@@ -45,8 +45,8 @@ enum RouteLayer {
     }
 
     /// The same label for a finished plan, straight from the saved route
-    static func summary(_ saved: RouteFile) -> String {
-        "Agreed route. SIMULATED dose: \(dose(saved.totalDose)) µSv\n" + time(saved.walkTimeMin, stay: saved.stayLimitMin, limit: saved.doseLimit)
+    static func summary(_ saved: RouteFile, title: String = "Agreed route.") -> String {
+        "\(title) SIMULATED dose: \(dose(saved.totalDose)) µSv\n" + time(saved.walkTimeMin, stay: saved.stayLimitMin, limit: saved.doseLimit)
     }
 
     private static func dose(_ v: Double) -> String { v >= 10 ? String(format: "%.0f", v) : (v >= 0.1 ? String(format: "%.2f", v) : String(format: "%.3f", v)) }

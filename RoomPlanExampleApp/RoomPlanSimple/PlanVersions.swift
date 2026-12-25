@@ -80,7 +80,7 @@ enum PlanVersions {
     static let draftsName = "drafts"
     static let editingName = "editing"
     /// About the room as a whole, so never part of a version. The fact sheet is worked out again each time.
-    private static let leftOut: Set<String> = [folderName, draftsName, editingName, RoomInfo.fileName, marker, "facts.json", ".DS_Store"]
+    private static let leftOut: Set<String> = [folderName, draftsName, editingName, RoomInfo.fileName, "team.json", marker, "facts.json", ".DS_Store"]
 
     static func isClosed(_ folder: URL) -> Bool {
         FileManager.default.fileExists(atPath: folder.appendingPathComponent(marker).path)

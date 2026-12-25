@@ -107,6 +107,9 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         }
         editor.onChange = { [weak self] in self?.updateEquipmentBlockers() }
         editor.isClosed = scan.isClosed
+        editor.team = Team.load(near: scan.url).colors
+        editor.onShare = { [scan] old, new in LiveUI.shareEquipment(old, new, in: scan) }
+        editor.onModeChange = { [weak self] in self?.showDoing() }
         editor.attach(to: solid)
         equipment = editor
         updateEquipmentBlockers()
@@ -118,7 +121,10 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
             measureItem?.title = on ? "Stop" : "Measure"
             measureItem?.style = on ? .done : .plain
             if on { self?.equipment?.deselect() }
+            self?.showDoing()
         }
+        tool.onPoints = { LiveUI.mark.measure = $0 }
+        showDoing()
         measure = tool
         let addItem = UIBarButtonItem(title: "＋ Equipment", primaryAction: UIAction { [weak self] _ in self?.measure?.setOn(false); self?.equipment?.openCatalog() })
         navigationItem.rightBarButtonItems = scan.isClosed ? [measureItem] : [addItem, measureItem]
@@ -190,7 +196,28 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
             layerEntities["Heat map"] = heat
             heatGrid = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json"))
         }
-        // Route: the saved route as a line on the floor, an objective flag and the entry marker
+        showRoute(in: solid)
+        showTags(in: solid)
+        // In a live room, the Workspace under this screen receives what the others change
+        tagsObserver = NotificationCenter.default.addObserver(forName: .livePlanChanged, object: nil, queue: .main) { [weak self, weak solid] note in
+            let what = note.object as? String               // nil = everything
+            MainActor.assumeIsolated {
+                guard let self, let solid else { return }
+                self.equipment?.team = Team.load(near: self.scan.url).colors
+                if what == nil || what == "equipment" { self.equipment?.refresh() }
+                if what == nil || what == "route" { self.showRoute(in: solid) }
+                if what == nil || what == "tags" { self.showTags(in: solid) }
+                self.applyLayers()
+            }
+        }
+        setupLayerButtons()
+        applyLayers()
+        setupDoseLabel(hasSurvey: survey != nil && heatGrid != nil)
+    }
+
+    /// The saved route as a line on the floor, an objective flag and the entry marker
+    private func showRoute(in solid: Entity) {
+        layerEntities["Route"]?.removeFromParent()
         if let route = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json")) {
             let layer = Entity()
             layer.name = "RouteLayer"
@@ -214,18 +241,12 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
             solid.addChild(layer)
             layerEntities["Route"] = layer
         }
-        showTags(in: solid)
-        // In a live room, the Workspace under this screen receives the others' tags
-        tagsObserver = NotificationCenter.default.addObserver(forName: .liveTagsChanged, object: nil, queue: .main) { [weak self, weak solid] _ in
-            MainActor.assumeIsolated {
-                guard let self, let solid else { return }
-                self.showTags(in: solid)
-                self.applyLayers()
-            }
-        }
-        setupLayerButtons()
-        applyLayers()
-        setupDoseLabel(hasSurvey: survey != nil && heatGrid != nil)
+    }
+
+    /// Under your name, the others read what you're busy with
+    private func showDoing() {
+        LiveUI.mark.doing = measure?.isOn == true ? "measuring" : equipment?.isWaitingForTap == true ? "placing equipment"
+            : equipment?.selectedName.map { "on the \($0)" } ?? "walking through"
     }
 
     /// The same pins and labels as Workspace. A live room gets the layer (and its button) even without tags: some may come in.
@@ -233,7 +254,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         layerEntities["Tags"]?.removeFromParent()
         let tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
         guard !tags.isEmpty || LiveSession.shared.isLive(in: scan.name) else { return }
-        let layer = TagLayer.make(tags, floorY: floorY)
+        let layer = TagLayer.make(tags, floorY: floorY, team: Team.load(near: scan.url).colors)
         solid.addChild(layer)
         layerEntities["Tags"] = layer
     }
@@ -288,15 +309,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
 
     /// Tag labels turn to face you, like in Workspace
     private func faceTagLabels() {
-        guard let layer = layerEntities["Tags"], layer.isEnabled else { return }
-        let eye = SIMD3<Float>(position.x, floorY + Self.eyeHeight, position.y)
-        for pin in layer.children {
-            guard let holder = pin.findEntity(named: TagLayer.labelName) else { continue }
-            let toCamera = eye - holder.position(relativeTo: nil)
-            let flat = SIMD2(toCamera.x, toCamera.z)
-            guard simd_length(flat) > 1e-5 else { continue }
-            holder.setOrientation(simd_quatf(angle: atan2(flat.x, flat.y), axis: SIMD3(0, 1, 0)), relativeTo: nil)
-        }
+        if let sceneAnchor { TagLayer.face(in: sceneAnchor, camera: SIMD3(position.x, floorY + Self.eyeHeight, position.y)) }
     }
 
     // The dosimeter: dose rate at your feet from the heat map estimate, and what you'd have taken by standing/walking here.

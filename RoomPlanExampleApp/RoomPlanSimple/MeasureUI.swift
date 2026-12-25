@@ -16,6 +16,7 @@ final class MeasureTool {
     private let includeCeiling: Bool
     private let extraBoxes: () -> [MeasureBox]            // placed equipment counts as a surface
     private weak var host: UIViewController?
+    var onPoints: (([SIMD3<Float>]) -> Void)?             // for the others in a live room
     private weak var content: Entity?
     private var points: [(p: SIMD3<Float>, what: String)] = []
     private var markers = Entity()
@@ -78,6 +79,7 @@ final class MeasureTool {
     // MARK: Drawing
 
     private func redraw() {
+        onPoints?(points.map(\.p))
         markers.removeFromParent()
         markers = Entity()
         markers.name = "MeasureLayer"

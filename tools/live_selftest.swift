@@ -21,6 +21,31 @@ check("applying it gives the same list", change.applied(to: [a, b]) == [a2, c])
 check("nothing changed = nothing sent", TagChanges.between([a, b], [a, b]).isEmpty)
 check("someone else's tag stays", change.applied(to: [a, b, tag("z", "Mine")]).contains { $0.id == "z" })
 
+// 1a. Notes: two people write on the same tag at the same moment
+func note(_ id: String, _ who: String, _ at: String) -> TagNote { TagNote(id: id, author: who, text: "from \(who)", at: at) }
+var byMaria = a, bySam = a
+byMaria.notes = [note("n1", "Maria", "2026-12-24T10:00:01Z")]
+bySam.notes = [note("n2", "Sam", "2026-12-24T10:00:02Z")]
+let one = TagChanges(changed: [byMaria]), two = TagChanges(changed: [bySam])
+check("two notes at once: both stay, same order everywhere", one.applied(to: two.applied(to: [a])) == two.applied(to: one.applied(to: [a])) && two.applied(to: [byMaria])[0].shownNotes.map(\.author) == ["Maria", "Sam"])
+var back = byMaria; back.notes[0].text = ""
+check("a note taken back stays gone", TagChanges(changed: [back]).applied(to: [byMaria])[0].shownNotes.isEmpty && TagChanges(changed: [bySam]).applied(to: [back])[0].shownNotes.map(\.id) == ["n2"])
+let oldFile = Data("[{\"id\":\"t1\",\"label\":\"Old\",\"note\":\"Leaks\",\"pos\":[1,2,3],\"source\":\"human\",\"status\":\"kept\",\"author\":\"Ana\",\"updatedAt\":\"2026-12-16T00:00:00Z\"}]".utf8)
+let oldTag = try JSONDecoder().decode([Tag].self, from: oldFile)[0]
+check("a note from an old file belongs to the tag's author", oldTag.note == "Leaks" && oldTag.shownNotes.map(\.author) == ["Ana"])
+check("and it's the same after saving again", try JSONDecoder().decode(Tag.self, from: JSONEncoder().encode(oldTag)) == oldTag)
+
+// 1c. Who did what, in words
+check("words: note, rename, new, gone", LiveWords.tags([a, b], [byMaria, c]) == ["wrote on Drum: from Maria", "added the tag Leak", "removed the tag Door"])
+let genie = EquipmentPlacement.new(spec: EquipmentCatalog.all[0], at: [1, 2])
+var moved = genie; moved.x = 3
+check("words: equipment", LiveWords.equipment([], [genie]) == ["placed the \(genie.model)"] && LiveWords.equipment([genie], [moved]) == ["moved the \(genie.model)"] && LiveWords.equipment([genie], []) == ["removed the \(genie.model)"])
+var team = Team()
+for name in ["Josh", "Maria", "Sam", "Ana", "Li", "Bo"] { Team.giveColor(to: name, in: &team.colors) }
+check("six people, six colors", Set(team.colors.values).count == 6)
+team.log("Josh", "turned the Genie"); team.log("Josh", "turned the Genie"); team.log("Maria", "turned the Genie")
+check("the same thing again right away is one line", team.activity.count == 2)
+
 // 1b. The package
 let hostRooms = folder("host"), scan = folder("host/scan_20261215_210354")
 try Data("{\"room\":1}".utf8).write(to: scan.appendingPathComponent("room.json"))
@@ -52,16 +77,38 @@ final class Device {
     let live = LiveSession()
     let name: String
     var tags: [Tag] = []
+    var equipment: [EquipmentPlacement] = []
+    var route: RouteFile?
+    var by: [String] = []                   // who the changes that came in were from
     var ended: String?
     var room: String?
     init(_ name: String) { self.name = name }
     func open() {
-        live.currentTags = { [unowned self] in tags }
-        live.onTags = { [unowned self] in tags = $0(tags) }
+        live.currentPlan = { [unowned self] in LivePlan(tags: tags, equipment: equipment, route: route, team: Team()) }
+        live.onChange = { [unowned self] change, who in
+            by.append(who)
+            switch change {
+            case .tags(let c): tags = c.applied(to: tags)
+            case .equipment(let c): equipment = c.applied(to: equipment)
+            case .route(let r): route = r.file
+            case .plan(let p): tags = p.tags; equipment = p.equipment; route = p.route
+            }
+        }
         live.onEnd = { [unowned self] in ended = $0 }
         live.opened()
     }
-    func edit(_ how: (inout [Tag]) -> Void) { let old = tags; how(&tags); live.send(TagChanges.between(old, tags)) }
+    func edit(_ how: (inout [Tag]) -> Void) { let old = tags; how(&tags); live.send(.tags(.between(old, tags))) }
+    func place(_ how: (inout [EquipmentPlacement]) -> Void) { let old = equipment; how(&equipment); live.send(.equipment(.between(old, equipment))) }
+    func draw(_ x: Float) { route = way(x, by: live.myName); live.send(.route(LiveRoute(file: route))) }
+}
+/// A short route. `x` tells them apart.
+func way(_ x: Float, by who: String) -> RouteFile {
+    let p: [SIMD2<Float>] = [[0, 0], [x, 1], [0, 0]]
+    let plan = RoutePlan(points: p, objectiveIndex: 1, entry: p[0], objective: p[1], hottest: p[1], doseIn: 1, doseOut: 1, doseAtObjective: 1, walkSeconds: 1,
+                         lengthMeters: 1, rateAtObjective: 1, stayLimitMinutes: 1, anchors: p, anchorPointIndex: [0, 1, 2], objectiveAnchor: 1)
+    var file = RouteFile(plan: plan, settings: RouterSettings(), floorY: 0, avoidedTags: [])
+    file.by = who
+    return file
 }
 func wait(_ seconds: Double, _ done: () -> Bool) -> Bool {
     let end = Date().addingTimeInterval(seconds)
@@ -72,6 +119,8 @@ func wait(_ seconds: Double, _ done: () -> Bool) -> Bool {
 let hostName = "Test host \(ProcessInfo.processInfo.processIdentifier)"
 let josh = Device(hostName), maria = Device("Maria"), sam = Device("Sam"), eve = Device("Eve")
 josh.tags = [a, b]
+josh.equipment = [genie]
+josh.route = way(1, by: hostName)
 josh.live.start(folder: "scan_20261215_210354", home: scan, title: "House", name: josh.name)
 josh.open()
 josh.live.onAsk = { name, answer in answer(name != "Eve") }
@@ -93,6 +142,31 @@ if !found {
     print(String(format: "     (%.1f s after asking)", Date().timeIntervalSince(began)))
     join(sam)
     check("a second guest gets in too", wait(20) { sam.room != nil && sam.tags == [a, b] && josh.live.people.count == 2 })
+    check("a guest gets the equipment and the route too", maria.equipment == [genie] && maria.route?.objective == [1, 1])
+    check("everyone has a different color, the same on every device", Set(josh.live.colors.values).count == 3 && maria.live.colors == josh.live.colors && wait(5) { sam.live.colors == josh.live.colors })
+    var brokk = EquipmentPlacement.new(spec: EquipmentCatalog.all[1], at: [2, 2])
+    brokk.author = "Maria"
+    maria.place { $0.append(brokk) }
+    check("a machine a guest places shows up for all, with who did it", wait(5) { josh.equipment.count == 2 && sam.equipment.count == 2 } && josh.by.last == "Maria" && sam.by.last == "Maria" && sam.equipment.last?.author == "Maria")
+    josh.place { $0[0].x = 7 }
+    sam.place { $0.removeAll { $0.id == brokk.id } }
+    check("moving one and removing another at once: both happen everywhere", wait(5) { [josh, maria, sam].allSatisfy { $0.equipment.count == 1 && $0.equipment[0].x == 7 } })
+    maria.draw(5)
+    check("a route a guest changes shows up for all", wait(5) { josh.route?.objective == [5, 1] && sam.route?.objective == [5, 1] && sam.route?.by == "Maria" })
+    for i in 0..<20 {                                   // three fingers on the route at the same moment
+        for (k, d) in [josh, maria, sam].enumerated() { d.draw(Float(100 * k + i)) }
+        _ = wait(0.01) { false }
+    }
+    _ = wait(1.5) { false }
+    check("everyone changing the route: all end up with the same one", Set([josh, maria, sam].map { $0.route!.objective[0] }).count == 1)
+    maria.live.send(LiveMark(doing: "measuring", measure: [[0, 0, 0], [1, 0, 0]]))
+    maria.live.send(LiveMark(doing: "drawing a route", draw: [[0, 0], [1, 1]]))
+    check("people see what the others are busy with, the last thing too", wait(5) { [josh, sam].allSatisfy { $0.live.people.values.contains { $0.name == "Maria" && $0.mark.doing == "drawing a route" && $0.mark.draw.count == 2 } } })
+    let twin = Device(hostName)
+    join(twin)
+    check("a second person with the same name gets a number", wait(20) { twin.room != nil && twin.live.myName == hostName + " 2" } && josh.live.people.values.contains { $0.name == hostName + " 2" })
+    twin.live.stop()
+    _ = wait(5) { josh.live.people.count == 2 && maria.live.people.count == 2 }
     maria.edit { $0.append(c) }
     check("a tag from one guest reaches the host and the other guest", wait(5) { josh.tags.count == 3 && sam.tags.count == 3 })
     josh.edit { $0.removeAll { $0.id == "b" } }
@@ -113,8 +187,8 @@ if !found {
     sam.live.stop()
     check("when someone leaves, the others see it", wait(5) { josh.live.people.count == 1 && maria.live.people.count == 1 })
     if josh.live.people.count != 1 { print("     still there: \(josh.live.people.values.map(\.name))") }
-    josh.live.stop()
-    check("when the host stops, guests are told and keep their copy", wait(15) { maria.ended != nil } && fm.fileExists(atPath: temp.appendingPathComponent("Maria/\(maria.room ?? "")/room.json").path))
+    josh.live.stop(why: "finished")
+    check("when the host stops, guests are told and keep their copy", wait(15) { maria.ended == "finished" } && fm.fileExists(atPath: temp.appendingPathComponent("Maria/\(maria.room ?? "")/room.json").path))
 }
 
 // Smooth movement: someone walks 1 m/s, their positions come 20 times a second but up to 80 ms late, on another clock
