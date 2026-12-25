@@ -203,7 +203,10 @@ enum LiveWords {
 enum LiveMessage: Codable {
     case hello(name: String)            // guest -> host: may I come in?
     case refused
-    case you(name: String)              // host -> guest: the name everyone sees you by
+    case you(name: String, seat: String, key: Data)     // host -> guest: you're in. The name everyone sees, and what you need to come back
+    /// Coming back after the line broke. Guest -> host, then host -> guest. The key itself is never sent, only a proof of having it,
+    /// good for this one connection. `got`: how many of your changes the host has.
+    case back(seat: String, proof: Data, got: Int)
     case people([String: String], colors: [String: Int])       // host -> guest: who else is here (id and name), everyone's color by name
     case pose(from: String, LivePose)   // `from` is filled in by the host
     case mark(from: String, LiveMark)   // the same

@@ -2,6 +2,7 @@
 // If "gets the room" fails: the Mac's firewall may be asking whether this program may accept connections. Allow it and run again.
 // Part 1: tag changes and the room package. Part 2: a real host and two real guests, connected over this Mac's network.
 import Foundation
+import Network
 import simd
 
 setvbuf(stdout, nil, _IONBF, 0)       // so a crash doesn't swallow the lines before it
@@ -81,6 +82,7 @@ final class Device {
     var route: RouteFile?
     var by: [String] = []                   // who the changes that came in were from
     var ended: String?
+    var breaks = 0                          // how often the line broke. Counted, because being back can take less than one look
     var room: String?
     init(_ name: String) { self.name = name }
     func open() {
@@ -94,6 +96,7 @@ final class Device {
             case .plan(let p): tags = p.tags; equipment = p.equipment; route = p.route
             }
         }
+        live.onPeople = { [unowned self] in if live.isReconnecting { breaks += 1 } }
         live.onEnd = { [unowned self] in ended = $0 }
         live.opened()
     }
@@ -182,6 +185,57 @@ if !found {
     check("people see where the others are", wait(5) { maria.live.send(pose); return josh.live.people.values.contains { $0.name == "Maria" && $0.pose == pose } && sam.live.people.values.contains { $0.pose == pose } })
     let got = temp.appendingPathComponent("Maria/\(maria.room ?? "")/keyframes")
     check("all photos arrive, complete", wait(20) { (try? fm.contentsOfDirectory(atPath: got.path).count) == 12 } && (try? Data(contentsOf: got.appendingPathComponent("011.jpg"))) == photo)
+    // The line breaks. `asks`: how often the host was asked to let someone in
+    var asks = 0
+    josh.live.onAsk = { name, answer in asks += 1; answer(name != "Eve") }
+    func pick(_ d: Device, _ id: String) -> Tag? { d.tags.first { $0.id == id } }
+    func tag(_ id: String, _ label: String) -> Tag { var t = a; t.id = id; t.label = label; return t }
+    let everyone = [josh, maria, sam]
+    maria.live.line?.cut()
+    check("line cut: the guest notices, and the room stays live", maria.live.isReconnecting && maria.live.isLive && maria.ended == nil)
+    maria.edit { $0.append(tag("off1", "Made offline")) }
+    maria.place { $0[0].x = 9 }
+    maria.draw(41); maria.draw(42)
+    josh.edit { $0.append(tag("host1", "Host, meanwhile")) }
+    let cutAt = Date()
+    check("she's back by herself, nobody had to let her in", wait(20) { !maria.live.isReconnecting && maria.live.people.count == 2 } && asks == 0)
+    print(String(format: "     (%.1f s)", Date().timeIntervalSince(cutAt)))
+    check("what she did offline reaches everyone", wait(5) { everyone.allSatisfy { pick($0, "off1") != nil && $0.equipment[0].x == 9 && $0.route?.objective == [42, 1] } })
+    check("and she gets what she missed", wait(5) { pick(maria, "host1") != nil })
+    check("still Maria, with her own color, once in the list", maria.live.myName == "Maria" && josh.live.people.count == 2 && sam.live.people.count == 2 && maria.live.colors == josh.live.colors)
+
+    // Worse: nobody is told. She goes on working and everything she sends disappears.
+    let before = maria.breaks
+    maria.live.line?.isMuted = true
+    maria.edit { $0.append(tag("lost1", "Sent into nothing")) }
+    let mutedAt = Date()
+    check("a line that just goes silent is noticed", wait(12) { maria.breaks == before + 1 })
+    print(String(format: "     (%.1f s)", Date().timeIntervalSince(mutedAt)))
+    check("and the change that disappeared still arrives", wait(20) { everyone.allSatisfy { pick($0, "lost1") != nil } } && asks == 0)
+
+    // Cut right after a change: the host may have it already. It must count once, or it would undo what came after.
+    for i in 0..<6 {
+        maria.edit { tags in tags[tags.firstIndex { $0.id == "a" }!].label = "Maria \(i)" }
+        _ = wait(Double(i) * 0.002) { false }
+        maria.live.line?.cut()
+        _ = wait(0.1) { false }                       // the host may or may not have it
+        if pick(josh, "a")?.label == "Maria \(i)" { josh.edit { tags in tags[tags.firstIndex { $0.id == "a" }!].label = "Josh \(i)" } }
+        _ = wait(10) { !maria.live.isReconnecting }
+        _ = wait(0.5) { false }
+        let labels = everyone.map { pick($0, "a")!.label }
+        if Set(labels).count != 1 || (josh.by.isEmpty) { failed += 1; print("FAIL cut \(i): \(labels)") }
+        if josh.tags.contains(where: { $0.label == "Josh \(i)" }) == false, labels[0] != "Maria \(i)" { failed += 1; print("FAIL cut \(i), wrong winner: \(labels)") }
+    }
+    check("cut in the middle of a change, 6 times: everyone still has the same", Set(everyone.map { $0.tags.map(\.label).sorted() }).count == 1)
+
+    // Someone without the key, calling as if they were coming back
+    let thief = LiveLink(NWConnection(to: maria.live.nearbyHost!, using: LiveLink.parameters), isHost: false)
+    var told: [String] = []
+    thief.onMessage = { if case .refused = $0 { told.append("refused") } else { told.append("something else") } }
+    thief.onOpen = { [unowned thief] in thief.send(.back(seat: maria.live.seatId!, proof: thief.proof(of: Data(count: 32)), got: 0)) }
+    thief.start()
+    check("without the right key you don't get back in", wait(8) { !told.isEmpty } && told == ["refused"] && josh.live.people.count == 2)
+
     join(eve)
     check("someone the host refuses gets nothing", wait(20) { eve.ended != nil } && eve.room == nil && ((try? fm.contentsOfDirectory(atPath: temp.appendingPathComponent("Eve").path)) ?? []).isEmpty)
     sam.live.stop()
