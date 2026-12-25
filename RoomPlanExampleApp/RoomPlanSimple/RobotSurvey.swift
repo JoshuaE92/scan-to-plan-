@@ -45,6 +45,9 @@ struct RobotSurvey {
     init(folder: URL) throws {
         info = try SurveyFiles.readJSON(Info.self, from: folder.appendingPathComponent("survey.json"))
         readings = try SurveyFiles.loadReadings(from: folder.appendingPathComponent("readings.csv"))
+        guard readings.allSatisfy({ $0.timestamp.isFinite && $0.position.x.isFinite && $0.position.y.isFinite && $0.position.z.isFinite }) else {
+            throw SurveyError.badFile("readings.csv has a time or place that isn't a number")       // one of these would blank the whole map
+        }
         let room = folder.appendingPathComponent("room.json")
         layout = try RoomLayout.load(from: room)
         footprint = try Self.floors(in: room)

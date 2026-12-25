@@ -38,14 +38,23 @@ After the first scan: what don't we know, and what should the next drone do abou
 |---|---|---|
 | Never measured | no reading within 0.5 m | 20% |
 | Quick look only | under 10 s of readings that close, so the count could be luck | 22% |
-| Measured well | 10 s or more | 58% |
+| Enough readings | 10 s or more | 58% |
 | Unidentified | a big object with no photo | 1, beside the hottest floor |
 
-**The flight (SIMULATED):** it picks up to 12 useful places, tries every combination, and keeps the one worth the most that still gets home with 20% of the battery left. Simple rules, not AI. It shows what *would* be measured, never what the reading would be. With the same 6:43 as the robot: 58% → 94%.
+**The flight (SIMULATED):** it finds the places worth a hover, tries every combination of the 12 best, keeps the one with the highest score that gets home with 20% of the battery left, then fits in more places if there's room. Simple rules, not AI. The score counts floor fixed at the stops, not on the way. It shows what *would* be measured, never what the reading would be.
+
+| Battery | Stops | Enough readings |
+|---|---|---|
+| 3 min | 3 of 18 | 58% → 69% |
+| 5 min | 7 of 18 | 58% → 82% |
+| 6:43 (the robot's time) | 11 of 18 | 58% → 92% |
+| 10 min | all 18 | 58% → 98% |
 
 **Assumed:** 0.09 m/s (the robot's own middle speed when moving), 10 s per hover, 20 s per photo, 25 cm of room around the drone, flying at the detector's height, objects can't be flown over. Never measured counts double a quick look. Unknown floor beside hot floor counts double.
 
-Say: "This floor was never measured, so we don't know." Don't say "it's safe" or "it's hot".
+**It doesn't check:** dose, contamination, other heights, inside objects. It can't clear a room. The 0.5 m rule comes from our accuracy test, not from physics: a strong source shows up from farther away, a small patch can be missed closer. A drone's wind can stir up loose contamination.
+
+Say: "This floor was never measured, so we don't know." Don't say "it's safe" or "it's hot", and don't say "92% measured": it *would be*.
 
 ## Checks
 `tools/run_robot_selftest.sh`: numbers match the original file, the drive never crosses a wall or the object, the map is hottest where the robot read the most, the replay is right, what's unknown matches the readings, and the flight gets home in time without going through a wall.
