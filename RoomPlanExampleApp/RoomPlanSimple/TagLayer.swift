@@ -90,6 +90,46 @@ enum TagLayer {
         return pin
     }
 
+    /// The pins at this point of the screen (rules: PinOnScreen). `maxDepth`: leave out pins behind a wall.
+    static func tapped(_ point: CGPoint, in arView: ARView, room: Entity, tags: [Tag], maxDepth: Float = .infinity) -> [Tag] {
+        guard let layer = room.findEntity(named: layerName), layer.isEnabled else { return [] }
+        let camera = arView.cameraTransform
+        let ahead = camera.rotation.act(SIMD3(0, 0, -1))
+        let shown = tags.filter { !$0.isRejected }
+        let pins = shown.compactMap { tag -> PinOnScreen? in
+            guard let pin = layer.children.first(where: { $0.name == "tag-" + tag.id }) else { return nil }
+            let depth = simd_length(pin.convert(position: SIMD3(0, 0.45, 0), to: nil) - camera.translation)
+            guard depth <= maxDepth else { return nil }
+            let parts = pin.children.compactMap { part -> CGRect? in
+                let b = part.visualBounds(relativeTo: part)
+                var spots: [CGPoint] = []
+                for x in [b.min.x, b.max.x] { for y in [b.min.y, b.max.y] { for z in [b.min.z, b.max.z] {
+                    let world = part.convert(position: SIMD3(x, y, z), to: nil)
+                    guard simd_dot(world - camera.translation, ahead) > 0.01, let p = arView.project(world) else { return nil }     // behind you
+                    spots.append(p)
+                } } }
+                let xs = spots.map(\.x), ys = spots.map(\.y)
+                return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+            }
+            return PinOnScreen(id: tag.id, parts: parts, isPending: tag.isPending, depth: depth)
+        }
+        return PinOnScreen.tapped(point, pins).compactMap { id in shown.first { $0.id == id } }
+    }
+
+    /// Opens the pin you tapped, or asks which one if they overlap there
+    static func choose(_ found: [Tag], at point: CGPoint, on screen: UIViewController, open: @escaping (Tag) -> Void) {
+        guard found.count > 1 else { found.first.map(open); return }
+        let sheet = UIAlertController(title: "Which one?", message: nil, preferredStyle: .actionSheet)
+        for tag in found.prefix(6) {
+            let name = (tag.label.isEmpty ? "Tag" : tag.label) + (tag.isPending ? "?" : "") + (tag.owner.map { " · \($0)" } ?? "")
+            sheet.addAction(UIAlertAction(title: name, style: .default) { _ in open(tag) })
+        }
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        sheet.popoverPresentationController?.sourceView = screen.view           // iPad and Mac need a place to point at
+        sheet.popoverPresentationController?.sourceRect = CGRect(origin: point, size: .zero)
+        screen.present(sheet, animated: true)
+    }
+
     /// Text on a plate, with a smaller second line. Turns to face you: see `face`.
     static func sign(_ title: String, _ small: String, _ color: UIColor) -> Entity {
         let holder = Entity()

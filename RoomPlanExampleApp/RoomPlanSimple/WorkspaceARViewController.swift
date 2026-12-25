@@ -257,8 +257,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             if pickMode != .none { pickFloorPoint(at: point) }                            // ...unless picking a start/objective
             else if addTagMode { addTag(at: point) }                                      // ...or adding a tag
             else if let measure, measure.handleTap(ray: roomRay(at: point)) { }            // ...or measuring
+            else if equipment?.isWaitingForTap != true, openTag(at: point) { }             // ...or tapping a pin
             else if let equipment, equipment.handleTap(ray: roomRay(at: point), floor: floorSpot(at: point)) { showDoing() }   // ...or equipment
-            else { editTagIfTapped(at: point); showDoing() }                              // ...or tapping an existing pin
+            else { showDoing() }
             return
         }
 
@@ -395,7 +396,12 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     /// EXPERIMENT: step inside the same room (Walkthrough). Back returns here; nothing here is changed.
     private func walkTapped() {
-        navigationController?.pushViewController(WalkthroughViewController(scan: scan, room: room), animated: true)
+        let walk = WalkthroughViewController(scan: scan, room: room)
+        walk.openTag = { [weak self] id, screen, whenGone in
+            guard let self, let tag = self.tags.first(where: { $0.id == id }) else { return }
+            self.edit(tag, isNew: false, on: screen, whenGone: whenGone)
+        }
+        navigationController?.pushViewController(walk, animated: true)
     }
 
     private func replaceTapped() {
@@ -1209,20 +1215,31 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         edit(tag, isNew: true)
     }
 
-    private func editTagIfTapped(at screenPoint: CGPoint) {
-        guard let (o, d) = roomRay(at: screenPoint) else { return }
-        let hit = tags.filter { !$0.isRejected }.compactMap { tag -> (Float, Tag)? in
-            // the ball sits 0.45 m above the tag's point; accept taps near the whole pin
-            let center = tag.position + SIMD3(0, 0.35, 0)
-            return RayMath.hitSphere(origin: o, direction: d, center: center, radius: 0.4).map { ($0, tag) }
-        }.min { $0.0 < $1.0 }
-        if let (_, tag) = hit {
-            if tag.isPending, !scan.isClosed { review([tag]) } else { edit(tag, isNew: false) }
+    /// Always the tag's card, also for a suggested name. Going through all the suggestions with photos has its own button.
+    private func openTag(at screenPoint: CGPoint) -> Bool {
+        guard let roomContent else { return false }
+        let found = TagLayer.tapped(screenPoint, in: arView, room: roomContent, tags: tags)
+        TagLayer.choose(found, at: screenPoint, on: self) { [weak self] in self?.edit($0, isNew: false) }
+        return !found.isEmpty
+    }
+
+    /// The scan photo of the tag's object, on top of its card
+    private func showPhoto(of tag: Tag, on card: UIViewController) {
+        guard let object = room.objects.first(where: { $0.identifier.uuidString == tag.anchorObjectId }) else { return }
+        let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json"))
+        guard let keyframes = KeyframeLookup.load(scanFolder: scan.url),
+              let image = ObjectPhoto.crop(of: object, scan: scan, keyframes: keyframes, layout: layout) else {
+            let alert = UIAlertController(title: "No clear scan photo of this object", message: nil, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            card.present(alert, animated: true)
+            return
         }
+        card.present(ScanPhotoViewController(image: image, caption: "Scan photo. The tag says: \(tag.label)\(tag.isPending ? "?" : ""). Something else may be in front of it."), animated: true)
     }
 
     /// The tag's card (TagCard.swift). On a finished plan it's read only.
-    private func edit(_ tag: Tag, isNew: Bool) {
+    /// `screen`: Walkthrough opens it too.
+    private func edit(_ tag: Tag, isNew: Bool, on screen: UIViewController? = nil, whenGone: (() -> Void)? = nil) {
         let id = tag.id
         let model = TagCardModel(tag, colors: team.colors, isNew: isNew, isClosed: scan.isClosed, change: { [weak self] how in
             guard let self, let i = self.tags.firstIndex(where: { $0.id == id }) else { return }
@@ -1246,13 +1263,15 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         card.onGone = { [weak self] in
             self?.openTagName = nil
             self?.showDoing()
+            whenGone?()
         }
+        if tag.anchorObjectId != nil { model.showPhoto = { [weak self, weak card, weak model] in if let card, let model { self?.showPhoto(of: model.tag, on: card) } } }
         model.close = { [weak card] in card?.dismiss(animated: true) }
         card.sheetPresentationController?.detents = [.medium(), .large()]
         tagCard = model
         openTagName = isNew ? "a new tag" : tag.label
         showDoing()
-        present(card, animated: true)
+        (screen ?? self).present(card, animated: true)
     }
 
     private func faceLabels() {
@@ -1273,6 +1292,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         shareTags()
         showLabelsProgress()
         rebuildTagLayer()
+        NotificationCenter.default.post(name: .livePlanChanged, object: "tags")        // Walkthrough, if it's open on top
         // In a live room, whoever changed the area plans the new route for everyone, even if it isn't on their screen
         replanIfAreasChanged(evenIfHidden: LiveSession.shared.isLive(in: scan.name))
     }
@@ -1607,7 +1627,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         lastRoute = file
         do { try SurveyFiles.writeJSON(file, to: scan.url.appendingPathComponent("route.json")) }
         catch { print("⚠️ Could not save route.json: \(error)") }
-        if !isSame { shareRoute(LiveRoute(file: file, isMoving: dragAnchor != nil)) }
+        if !isSame {
+            shareRoute(LiveRoute(file: file, isMoving: dragAnchor != nil))
+            NotificationCenter.default.post(name: .livePlanChanged, object: "route")
+        }
 
         let animation = RouteLayer.Animation(path: plan.points, objectiveIndex: plan.objectiveIndex, grid: grid.heat, floorY: floorY)
         var text = RouteLayer.summary(plan, settings: grid.settings) + (file.by.map { "\nRoute by \($0)" } ?? "")
