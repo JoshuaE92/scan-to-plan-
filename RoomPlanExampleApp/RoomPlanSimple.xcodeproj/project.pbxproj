@@ -51,6 +51,9 @@
 		CC000001DEADBEEF00000045 /* RadiationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000045 /* RadiationModel.swift */; };
 		CC000001DEADBEEF00000046 /* SurveySimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000046 /* SurveySimulator.swift */; };
 		CC000001DEADBEEF00000047 /* SurveyLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000047 /* SurveyLayer.swift */; };
+		CC000001DEADBEEFB0000003 /* RobotSurveys in Resources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFB0000003 /* RobotSurveys */; };
+		CC000001DEADBEEFB0000002 /* RobotSurveyViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFB0000002 /* RobotSurveyViewController.swift */; };
+		CC000001DEADBEEFB0000001 /* RobotSurvey.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFB0000001 /* RobotSurvey.swift */; };
 		CC000001DEADBEEF00000048 /* HeatMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000048 /* HeatMap.swift */; };
 		CC000001DEADBEEF00000049 /* HeatMapLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000049 /* HeatMapLayer.swift */; };
 		CC000001DEADBEEF00000050 /* RoomLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000050 /* RoomLayout.swift */; };
@@ -159,6 +162,9 @@
 		CC000002DEADBEEF00000045 /* RadiationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadiationModel.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000046 /* SurveySimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveySimulator.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000047 /* SurveyLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveyLayer.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEFB0000003 /* RobotSurveys */ = {isa = PBXFileReference; lastKnownFileType = folder; path = RobotSurveys; sourceTree = "<group>"; };
+		CC000002DEADBEEFB0000002 /* RobotSurveyViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotSurveyViewController.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEFB0000001 /* RobotSurvey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotSurvey.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000048 /* HeatMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeatMap.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000049 /* HeatMapLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeatMapLayer.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000050 /* RoomLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomLayout.swift; sourceTree = "<group>"; };
@@ -302,6 +308,9 @@
 				CC000002DEADBEEF00000061 /* MeasureUI.swift */,
 				CC000002DEADBEEF00000048 /* HeatMap.swift */,
 				CC000002DEADBEEF00000047 /* SurveyLayer.swift */,
+				CC000002DEADBEEFB0000003 /* RobotSurveys */,
+				CC000002DEADBEEFB0000002 /* RobotSurveyViewController.swift */,
+				CC000002DEADBEEFB0000001 /* RobotSurvey.swift */,
 				CC000002DEADBEEF00000046 /* SurveySimulator.swift */,
 				CC000002DEADBEEF00000045 /* RadiationModel.swift */,
 				CC000002DEADBEEF00000044 /* WorkspaceARViewController.swift */,
@@ -474,6 +483,7 @@
 				213F69B22A128836000BE6B0 /* LaunchScreen.storyboard in Resources */,
 				ACEF94BA2820AD2400776A9D /* Assets.xcassets in Resources */,
 				ACEF94B82820AD2300776A9D /* Main.storyboard in Resources */,
+				CC000001DEADBEEFB0000003 /* RobotSurveys in Resources */,
 				CC000001DEADBEEF00000015 /* Localizable.strings in Resources */,
 				CC000001DEADBEEF00000016 /* InfoPlist.strings in Resources */,
 			);
@@ -545,6 +555,8 @@
 				CC000001DEADBEEF00000061 /* MeasureUI.swift in Sources */,
 				CC000001DEADBEEF00000048 /* HeatMap.swift in Sources */,
 				CC000001DEADBEEF00000047 /* SurveyLayer.swift in Sources */,
+				CC000001DEADBEEFB0000002 /* RobotSurveyViewController.swift in Sources */,
+				CC000001DEADBEEFB0000001 /* RobotSurvey.swift in Sources */,
 				CC000001DEADBEEF00000046 /* SurveySimulator.swift in Sources */,
 				CC000001DEADBEEF00000045 /* RadiationModel.swift in Sources */,
 				CC000001DEADBEEF00000044 /* WorkspaceARViewController.swift in Sources */,
