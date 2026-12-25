@@ -116,7 +116,7 @@ enum RoomModelBuilder {
         case .opening: return translucent(UIColor(red: 0.16, green: 0.62, blue: 0.56, alpha: 1), 0.18)
         case .window:  return translucent(UIColor(red: 0.29, green: 0.44, blue: 0.65, alpha: 1), 0.5)
         // Unlit (flat color) on purpose: lit materials trigger RealityKit's mesh-shadow shader, which crashed on the big scan
-        case .object:  return UnlitMaterial(color: UIColor(red: 0.96, green: 0.64, blue: 0.38, alpha: 1))
+        case .object:  return UnlitMaterial(color: UIColor(red: 0.54, green: 0.61, blue: 0.72, alpha: 1))       // blue-gray, like the room pictures: green to red only ever mean radiation
         }
     }
 

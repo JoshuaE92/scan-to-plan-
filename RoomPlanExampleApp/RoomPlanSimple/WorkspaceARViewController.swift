@@ -118,6 +118,13 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         team = Team.load(near: scan.url)
         setupMenu()
         view.backgroundColor = .black
+        // The camera or a dark background is behind the title, also when the phone is in light mode
+        let bar = UINavigationBarAppearance()
+        bar.configureWithTransparentBackground()
+        bar.titleTextAttributes = [.foregroundColor: UIColor.white]
+        navigationItem.standardAppearance = bar
+        navigationItem.scrollEdgeAppearance = bar
+        navigationItem.compactAppearance = bar
 
         openedAt = Date()
         showStarting()
