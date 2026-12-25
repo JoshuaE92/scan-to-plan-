@@ -139,6 +139,12 @@ class HomeViewController: UIViewController {
         buttonsStack.addArrangedSubview(workspaceButton)
         buttonsStack.addArrangedSubview(helpButton)
 
+        // Scan-to-Plan: a real robot's readings, on a screen of their own (RobotSurveyViewController)
+        let robotButton = UIButton(type: .system)
+        configureButton(robotButton, title: "Robot survey", subtitle: "Real readings from a real robot", icon: "dot.radiowaves.left.and.right", backgroundColor: .systemTeal)
+        robotButton.addAction(UIAction { [weak self] _ in self?.present(RobotSurveyViewController.opening(), animated: true) }, for: .touchUpInside)
+        buttonsStack.insertArrangedSubview(robotButton, at: 2)
+
         contentStack.addArrangedSubview(buttonsStack)
     }
 
