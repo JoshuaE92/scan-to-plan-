@@ -11,12 +11,12 @@ It has its own screen and files. It isn't in My rooms, because rooms there say S
 | Map | `LUNL_SLAM_map.pgm` + `.yaml`: a flat picture, 5 cm per pixel | Walls, doorway and big objects are traced into `room.json` |
 | Photos | none in this dataset | Tap to see a photo needs photos **and** where the camera was for each one |
 
-`python3 tools/robot_survey_convert.py` makes `RobotSurveys/LUNL/`. Another survey = another entry in `SURVEYS` at the top. We tell it where the room ends (`room_top`), because the map runs on past the doorway.
+`python3 tools/robot/robot_survey_convert.py` makes `RobotSurveys/LUNL/`. Another survey = another entry in `SURVEYS` at the top. We tell it where the room ends (`room_top`), because the map runs on past the doorway.
 
 **Real:** readings, path, wall and object outlines. **Assumed:** every height. Marks on the map thinner than about 20 cm are left out.
 
 ## Accuracy: how good is the heat map on real readings?
-Hide some readings, build the map from the rest, compare (`tools/run_robot_accuracy.sh`). A "flat guess" says the average everywhere; the map only helps if it beats that.
+Hide some readings, build the map from the rest, compare (`tools/robot/run_robot_accuracy.sh`). A "flat guess" says the average everywhere; the map only helps if it beats that.
 
 | What was hidden | Map misses by | Flat guess misses by | Better by |
 |---|---|---|---|
@@ -57,4 +57,4 @@ After the first scan: what don't we know, and what should the next drone do abou
 Say: "This floor was never measured, so we don't know." Don't say "it's safe" or "it's hot", and don't say "92% measured": it *would be*.
 
 ## Checks
-`tools/run_robot_selftest.sh`: numbers match the original file, the drive never crosses a wall or the object, the map is hottest where the robot read the most, the replay is right, what's unknown matches the readings, and the flight gets home in time without going through a wall.
+`tools/tests/run_robot_selftest.sh`: numbers match the original file, the drive never crosses a wall or the object, the map is hottest where the robot read the most, the replay is right, what's unknown matches the readings, and the flight gets home in time without going through a wall.

@@ -3,7 +3,7 @@
 ## Who / what
 Joshua Estime, UCF CS student, solo, building **Scan-to-Plan AR** for the METIL Quickstart Winternship (DOE/NNSA problem statements). Demo **Jan 7, 2027** (recorded). New to Swift and iOS; comfortable with Python.
 
-Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (milestones; take the next open item) → `docs/ARCHITECTURE.md` (how, file formats). Sources: `docs/SOURCES.md`. Review: `docs/REVIEW.md`. Real robot data: `data/manchester/`.
+Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (milestones; take the next open item) → `docs/ARCHITECTURE.md` (how, file formats). Sources: `docs/SOURCES.md`. Review: `docs/REVIEW.md`. Real robot data: `data/manchester/`. Where everything is: `README.md`. All tests: `tools/run_tests.sh`.
 
 ## How to work with me
 - **Plain language, short.** Explain why, not just what. I want to understand, not just paste.

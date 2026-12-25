@@ -67,7 +67,7 @@ Status: ✅ opened and confirmed · ⚠️ partly confirmed / page not fully rea
 | OpenAI GPT / Nemotron approved in GovCloud (Jun 2026) | https://aws.amazon.com/about-aws/whats-new/2026/06/addl-bedrock-model-fedramp-il-5-govcloud/ | ✅ |
 
 ## G. Earlier candidate ideas (background only)
-Full notes with every URL: `research_notes/DOE problem spaces for METIL/` and `research_notes/METIL data scan/`
+Full notes with every URL: `research_notes/problem-spaces/` and `research_notes/data-and-feasibility/`
 
 ## Wall shielding (simulated; added Dec 15)
 | Claim | Source | Status |

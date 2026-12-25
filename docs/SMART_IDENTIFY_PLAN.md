@@ -22,14 +22,14 @@ The model is a **preview** and can be removed at short notice. For the demo, run
 - [ ] **5. Whole room.** Every object, plus the "check before entry" list. Before the Jan 2 feature freeze.
 
 ## Build notes
-- Key: `GROQ_API_KEY` in `RoomPlanExampleApp/.env` (ignored by git). Never in chat, code or commits. Turn on Zero Data Retention in Groq's Data Controls.
+- Key: `GROQ_API_KEY` in `app/.env` (ignored by git). Never in chat, code or commits. Turn on Zero Data Retention in Groq's Data Controls.
 - `Secrets.swift` reads `.env`, but a phone cannot see the Mac's file. How the key reaches the phone still has to be decided in step 3.
 - Keyframes are saved sideways: rotate 90 degrees clockwise, then crop with a margin. Avoid crops under 200 pixels.
 - `KeyframeLookup.best(for:)` already finds the best photo of a spot. `Tag` already has `source` and `status`.
 - Handle: no internet, limit reached (HTTP 429), slow reply, bad JSON.
 
 ## Step 2 results (Dec 22, 50 internet photos)
-Files: `tools/groq_photo_test.py`, `tools/text_reader_test.swift`, `data/identify_test/` (answers in `photos.json`, AI replies in `groq_results.json`).
+Files: `tools/identify/groq_photo_test.py`, `tools/identify/text_reader_test.swift`, `data/identify_test/` (answers in `photos.json`, AI replies in `groq_results.json`).
 
 - **Groq, category as scored: 44 right, 0 unknown, 6 wrong.** The prompt and scoring were set before the run and not changed after.
 - 5 of the 6 were named correctly but put in the wrong category: beer kegs (p46, p47) and a wooden barrel (p50) as drums, wet floor signs (p48, p49) as hazard signs.
@@ -53,7 +53,7 @@ Joshua flagged this on Dec 22. Be ready to answer: "How do you know when the AI 
 2. At least 8 of 10 deliberately unclear photos are flagged.
 3. Also report how many clear photos get flagged (too many = useless).
 
-**Result (finished Dec 23): passed 1 and 2; 3 is too high.** Rule: `needs_check` in `tools/groq_photo_test_v2.py`.
+**Result (finished Dec 23): passed 1 and 2; 3 is too high.** Rule: `needs_check` in `tools/identify/groq_photo_test_v2.py`.
 | Photos | Right | Flagged |
 |---|---|---|
 | 14 new, clear | 13 | 10 |
@@ -71,10 +71,10 @@ Joshua flagged this on Dec 22. Be ready to answer: "How do you know when the AI 
 - It refills gradually: about one photo every 20 minutes once empty. A 24-object room check is about half a day's budget, so run it before the demo and save the answers.
 
 ## Step 3 progress
-- `KeyframeLookup.cropRect(corners:in:)` written; 6 new self-tests pass (`tools/run_keyframe_selftest.sh`).
+- `KeyframeLookup.cropRect(corners:in:)` written; 6 new self-tests pass (`tools/tests/run_keyframe_selftest.sh`).
 - Tried on the 24 objects in the Dec 15 house scan: every one got a crop, upright. In several, something else is in front (a wall edge, a couch), because `best(for:)` checks walls but not furniture. These should come back as "check before entry"; not tested on real crops yet.
 - Connected in Walkthrough (Dec 22): tapping a scanned object shows its cropped photo, with a button for the whole photo. Works on the phone (Joshua, Dec 22).
-- Auto-labeling with a stand-in labeler (`AutoLabel.swift`, no AI): opening a scan suggests labels for sofas and storage; keep / rename / reject / skip in `LabelReviewViewController.swift`. Works on the phone (Joshua, Dec 22). Self-test: `tools/run_autolabel_selftest.sh`.
+- Auto-labeling with a stand-in labeler (`AutoLabel.swift`, no AI): opening a scan suggests labels for sofas and storage; keep / rename / reject / skip in `LabelReviewViewController.swift`. Works on the phone (Joshua, Dec 22). Self-test: `tools/tests/run_autolabel_selftest.sh`.
 - Next: a Groq labeler behind the same `ObjectLabeler` protocol. It also needs the cropped photo passed in, and a way to get the key onto the phone.
 
 ## Framework decision (Dec 22): build the flow first, real AI later

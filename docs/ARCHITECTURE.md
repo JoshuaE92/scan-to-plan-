@@ -198,7 +198,7 @@ In real use: point the same calls at a government-approved endpoint or an on-sit
 Scans from dad's phone → my phone via AirDrop/Files. Python is used to check the Swift math gives the same answers (same inputs → same heat map/route).
 
 ## Live workspace
-`LiveShare.swift` = what's sent and how tag changes combine. `LiveSession.swift` = the connection. `LiveUI.swift` = teammates in the room, the Join screen, your name. Test: `tools/run_live_selftest.sh` (a real host and two real guests on the Mac).
+`LiveShare.swift` = what's sent and how tag changes combine. `LiveSession.swift` = the connection. `LiveUI.swift` = teammates in the room, the Join screen, your name. Test: `tools/tests/run_live_selftest.sh` (a real host and two real guests on the Mac).
 - One host, others join. Apple's Network framework: same Wi-Fi or device to device, no server. The host accepts each person. Every guest has one line, to the host, encrypted with a fresh key per connection (CryptoKit: X25519, then ChaCha20-Poly1305). What it doesn't do: prove who someone is beyond the name they typed. A real site would need that.
 - The first version used Multipeer Connectivity. Apple is phasing it out, and on Dec 24 it locked up inside itself on the Mac and froze the whole app, so it was replaced.
 - Only LiveSession.swift knows how the connection works.

@@ -21,10 +21,10 @@ Drag handles, Draw route and its retrace (built Dec 16–17, Mac-tested only). T
 5. Checkpoint C (Jan 3): AI identify (tap an object → keyframe crop + DOE context → image LLM → suggestion to accept/reject). Tags already have `source` / `status` fields for it; needs an API key kept out of git.
 
 ## Where things are (one repo now)
-- The app lives in `RoomPlanExampleApp/` **inside this repo** (it was a nested clone of holg/RoomPlanExampleApp; its old git history is saved at `~/Projects/scan-to-plan-app-history.git`, outside the repo). Keep `RoomPlanExampleApp/LICENSE/`. Push goes to `JoshuaE92/scan-to-plan-` only.
-- App files we wrote (RoomPlanExampleApp/RoomPlanSimple/): RadiationModel, SurveySimulator, HeatMap, **RoomLayout** (room.json → walls/doors/objects, shielding), **Router** (A*, planThrough, sketch clean-up, RouteFile), SurveyLayer, HeatMapLayer, RouteLayer (trail, handles), **Tags**, TagLayer, RoomModelBuilder, WorkspaceARViewController.
+- The app lives in `app/` **inside this repo** (it was a nested clone of holg/RoomPlanExampleApp; its old git history is saved at `~/Projects/scan-to-plan-app-history.git`, outside the repo). Keep `app/LICENSE/`. Push goes to `JoshuaE92/scan-to-plan-` only.
+- App files we wrote (app/RoomPlanSimple/): RadiationModel, SurveySimulator, HeatMap, **RoomLayout** (room.json → walls/doors/objects, shielding), **Router** (A*, planThrough, sketch clean-up, RouteFile), SurveyLayer, HeatMapLayer, RouteLayer (trail, handles), **Tags**, TagLayer, RoomModelBuilder, WorkspaceARViewController.
 - Names we can't use: `FloorPlan*` (the sample has them), `RoomGeometry` (RealityKit).
-- Mac tests: `tools/run_radiation_selftest.sh` (all pass). Mac tools: `run_survey.sh`, `run_heatmap.sh`, `run_route.sh <scan> [x z]` (reads tags.json too), `plot_topdown.py`.
+- Mac tests: `tools/tests/run_radiation_selftest.sh` (all pass). All tests at once: `tools/run_tests.sh`. Mac tools, in `tools/scan/`: `run_survey.sh`, `run_heatmap.sh`, `run_route.sh <scan> [x z]` (reads tags.json too), `plot_topdown.py`.
 - Wall shielding = assumed 10 cm concrete (NIST), labeled in the Key and docs/SOURCES.md.
 
 ## Run it on the phone (works even when Xcode's Run button is stale)
