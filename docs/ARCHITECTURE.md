@@ -197,8 +197,10 @@ Scans from dad's phone → my phone via AirDrop/Files. Python is used to check t
 
 ## Live workspace
 `LiveShare.swift` = what's sent and how tag changes combine. `LiveSession.swift` = the connection. `LiveUI.swift` = teammates in the room, the Join screen, your name. Test: `tools/run_live_selftest.sh` (a real host and two real guests on the Mac).
-- One host, others join. Apple's Multipeer Connectivity: device to device, encrypted, no server. The host accepts each person. Apple marks it deprecated from iOS 27 ("use Network framework"); it still works, and only LiveSession.swift knows about it.
+- One host, others join. Apple's Network framework: same Wi-Fi or device to device, no server. The host accepts each person. Every guest has one line, to the host, encrypted with a fresh key per connection (CryptoKit: X25519, then ChaCha20-Poly1305). What it doesn't do: prove who someone is beyond the name they typed. A real site would need that.
+- The first version used Multipeer Connectivity. Apple is phasing it out, and on Dec 24 it locked up inside itself on the Mac and froze the whole app, so it was replaced.
+- Only LiveSession.swift knows how the connection works.
 - A guest gets the plan first (so it opens at once), then the photos one by one. It's saved as its own room, `<scan>_live`, never on top of theirs. `sources.json` (the simulation's answer key) is never sent.
 - Tag changes go to the host, which sends them to everyone, also back to the sender. So the host's order counts and all lists end up the same.
-- Positions are in the room's own frame, 10 times a second, so they're right at any model size and in Walkthrough.
+- Positions go through the host too. They're in the room's own frame, 10 times a second, so they're right at any model size and in Walkthrough.
 - Live now: people and tags. Not yet: route and equipment. The host finishes the plan; that ends the live room.

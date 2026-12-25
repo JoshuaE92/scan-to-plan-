@@ -1380,7 +1380,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private func shareWhereIAm() {
         guard view.window != nil, let people, let roomContent, placedAnchor != nil else { return }
         let eye = roomContent.convert(position: arView.cameraTransform.translation, from: nil)
-        people.update(in: roomContent, eye: eye)
+        people.update(in: roomContent, eye: eye, inside: false)
         let floorY = RoomModelBuilder.floorY(of: room)
         // Pointing past the model, the floor there can be far away: then there's nothing in the room they're looking at
         let spot = floorSpot(at: CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)).flatMap { simd_length($0) < 60 ? SIMD3($0.x, floorY, $0.y) : nil }

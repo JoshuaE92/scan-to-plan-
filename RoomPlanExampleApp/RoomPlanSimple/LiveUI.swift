@@ -5,7 +5,6 @@ Live workspace, what you see of it: your teammates in the room (LivePeople), the
 The connection is LiveSession.swift, what gets sent is LiveShare.swift.
 */
 
-import MultipeerConnectivity
 import RealityKit
 import UIKit
 import simd
@@ -20,9 +19,9 @@ extension Notification.Name {
 @MainActor
 final class LivePeople {
     static let layerName = "LivePeople"
-    private static let colors: [UIColor] = [.systemTeal, .systemPink, .systemYellow, .systemIndigo, .systemMint, .systemBrown, .systemPurple]
+    private static let colors: [UIColor] = [.systemPink, .systemBlue, .systemPurple, .systemIndigo, .magenta, .black]     // nothing the heat map, furniture or tags use
     private let layer = Entity()
-    private var figures: [MCPeerID: (body: Entity, spot: Entity)] = [:]
+    private var figures: [String: (body: Entity, spot: Entity)] = [:]
     private let floorY: Float
 
     init(floorY: Float) {
@@ -33,8 +32,8 @@ final class LivePeople {
     /// The same color on every device: it comes from the name
     static func color(_ name: String) -> UIColor { colors[name.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) % 9973 } % colors.count] }
 
-    /// Every frame. `eye`: your own eyes in the room's frame, for turning the names to you.
-    func update(in room: Entity, eye: SIMD3<Float>) {
+    /// Every frame. `eye`: your own eyes in the room's frame, for turning the names to you. `inside`: you're in Walkthrough.
+    func update(in room: Entity, eye: SIMD3<Float>, inside: Bool) {
         if layer.parent !== room { room.addChild(layer) }
         // Quiet for a while (app in the background, bad connection): better not shown than shown in the wrong place
         let people = LiveSession.shared.people.filter { $0.value.pose != nil && Date().timeIntervalSince($0.value.seen) < 5 }
@@ -51,8 +50,9 @@ final class LivePeople {
             // Positions come 10 times a second: glide to the newest one instead of jumping
             let step: Float = isNew ? 1 : 0.2
             figure.body.position += (pose.eye - figure.body.position) * step
-            // Looking at the model from outside, someone is meters away at room scale: a bigger ball and name, so you can still read it
-            figure.body.scale = SIMD3(repeating: pose.isInside ? 1 : 2.5)
+            // From outside, the room is the size of a table: a bigger ball and name, so you can still read it
+            figure.body.scale = SIMD3(repeating: inside && pose.isInside ? 1 : 2.5)
+            figure.spot.scale = SIMD3(repeating: inside ? 1 : 1.6)
             if let spot = pose.looksAt {
                 figure.spot.position += (SIMD3(spot.x, floorY + 0.06, spot.z) - figure.spot.position) * step
             }

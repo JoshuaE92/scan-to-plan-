@@ -42,12 +42,15 @@ struct TagChanges: Codable, Equatable {
 }
 
 enum LiveMessage: Codable {
-    case pose(LivePose)
+    case hello(name: String)            // guest -> host: may I come in?
+    case refused
+    case people([String: String])       // host -> guest: who else is here, id and name
+    case pose(from: String, LivePose)   // `from` is filled in by the host
     case tags(TagChanges)
     case allTags([Tag])                 // host -> someone who just opened the room: exactly this list
     case opened(photos: [String])       // guest -> host: the room is open, and these photos are already here
     case ended                          // the host stopped
-    case left                           // a guest is going. Said out loud: the system can take a long time to notice
+    case left                           // a guest is going. Said out loud: noticing a dead line takes a while
 }
 
 /// The room as one file: the plan first, so it opens at once. The photos follow one by one (they're over 95% of the size).

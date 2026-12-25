@@ -243,7 +243,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         guard let sceneAnchor else { return }
         guard LiveSession.shared.isLive(in: scan.name) else { sceneAnchor.findEntity(named: LivePeople.layerName)?.removeFromParent(); return }
         let eye = SIMD3<Float>(position.x, floorY + Self.eyeHeight, position.y)
-        people.update(in: sceneAnchor, eye: eye)
+        people.update(in: sceneAnchor, eye: eye, inside: true)
         let ahead = camera.orientation.act([0, 0, -1])
         var spot: SIMD3<Float>?
         if ahead.y < -0.05 { spot = eye + ahead * (-Self.eyeHeight / ahead.y) }

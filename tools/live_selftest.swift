@@ -1,8 +1,10 @@
 // Mac test for the live workspace. Run: tools/run_live_selftest.sh
+// If "gets the room" fails: the Mac's firewall may be asking whether this program may accept connections. Allow it and run again.
 // Part 1: tag changes and the room package. Part 2: a real host and two real guests, connected over this Mac's network.
 import Foundation
 import simd
 
+setvbuf(stdout, nil, _IONBF, 0)       // so a crash doesn't swallow the lines before it
 var failed = 0
 func check(_ name: String, _ ok: Bool) { print(ok ? "PASS" : "FAIL", name); if !ok { failed += 1 } }
 let fm = FileManager.default
@@ -94,11 +96,11 @@ if !found {
     josh.edit { $0.removeAll { $0.id == "b" } }
     check("a tag the host deletes is gone everywhere", wait(5) { [josh, maria, sam].allSatisfy { !$0.tags.contains { $0.id == "b" } } })
     for i in 0..<20 {                                   // everyone renames the same tag at the same moment
-        for d in [josh, maria, sam] { d.edit { $0[$0.firstIndex { $0.id == "a" }!].label = "\(d.name) \(i)" } }
+        for d in [josh, maria, sam] { d.edit { tags in if let k = tags.firstIndex(where: { $0.id == "a" }) { tags[k].label = "\(d.name) \(i)" } } }
         _ = wait(0.01) { false }
     }
     _ = wait(2) { false }
-    let labels = [josh, maria, sam].map { $0.tags.first { $0.id == "a" }!.label }
+    let labels = [josh, maria, sam].map { $0.tags.first { $0.id == "a" }?.label ?? "\($0.name) doesn't have it" }
     check("everyone changing the same tag: all lists end up the same (\(labels[0]))", Set(labels).count == 1)
     let pose = LivePose(eye: [1, 1.6, 2], looksAt: [3, 0, 4], isInside: true)
     check("people see where the others are", wait(5) { maria.live.send(pose); return josh.live.people.values.contains { $0.name == "Maria" && $0.pose == pose } && sam.live.people.values.contains { $0.pose == pose } })
