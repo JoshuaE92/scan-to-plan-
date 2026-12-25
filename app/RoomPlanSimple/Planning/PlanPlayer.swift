@@ -27,8 +27,8 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
     static let stripes = [EquipmentModels.color(0.20, 0.45, 0.95), EquipmentModels.color(0.15, 0.70, 0.45), EquipmentModels.color(0.75, 0.30, 0.85), EquipmentModels.color(0.98, 0.80, 0.20)]
     let root = Entity()
     private let heat: HeatMapGrid, room: RoomLayout
-    private let source = PlanFigures.source(), box = PlanFigures.container(), doorMark = Entity(), glow: ModelEntity
-    private var people: [PersonFigure] = [], walked: [[Float]] = []
+    private let source = PlanFigures.source(), box = PlanFigures.container(), doorMark = Entity(), waitMark = Entity(), glow: ModelEntity
+    private var people: [PersonFigure] = [], walked: [[Float]] = [], gathered: [Float] = []     // meters: all along, and just to the waiting spot
     private var texture: TextureResource?, glowKey = "", glowAt = 0.0
     private var run: RetrievalRun?, plan: RetrievalPlan?, speed = 0.5, limit = 1000.0
 
@@ -42,13 +42,15 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
         root.name = Self.name
         root.position.y = floorY
         for (i, halo) in source.children.enumerated() { if let halo = halo as? ModelEntity { RoomModelBuilder.setDrawOrder(halo, 100_010 + Int32(i)) } }
-        // The way in: a green ring on the floor
-        for k in 0..<20 {
-            let a = Float(k) / 20 * 2 * .pi, dot = EquipmentModels.box([0.11, 0.03, 0.06], at: [cos(a) * 0.32, 0.04, sin(a) * 0.32], EquipmentModels.color(0.20, 0.85, 0.40))
-            dot.orientation = simd_quatf(angle: -a + .pi / 2, axis: [0, 1, 0])
-            doorMark.addChild(dot)
+        // Rings on the floor. Green: the way in. Blue: where they wait, if you chose a spot
+        for (mark, color) in [(doorMark, EquipmentModels.color(0.20, 0.85, 0.40)), (waitMark, EquipmentModels.color(0.25, 0.60, 1.0))] {
+            for k in 0..<20 {
+                let a = Float(k) / 20 * 2 * .pi, dot = EquipmentModels.box([0.11, 0.03, 0.06], at: [cos(a) * 0.32, 0.04, sin(a) * 0.32], color)
+                dot.orientation = simd_quatf(angle: -a + .pi / 2, axis: [0, 1, 0])
+                mark.addChild(dot)
+            }
         }
-        for e in [glow, source, box.root, doorMark] { root.addChild(e) }
+        for e in [glow, source, box.root, doorMark, waitMark] { root.addChild(e) }
         box.root.isEnabled = false
     }
 
@@ -82,6 +84,8 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
         show([PersonFigure(stripe: Self.stripes[0])])
         source.isEnabled = true; source.position = [plan.source.x, 0.1, plan.source.y]
         doorMark.position = [plan.door.x, 0, plan.door.y]
+        waitMark.isEnabled = plan.crew > 1 && plan.waitingSpot != nil
+        if let w = plan.waitingSpot { waitMark.position = [w.x, 0, w.y] }
         box.root.isEnabled = hasContainer; box.root.position = [plan.container.x, 0, plan.container.y]
         box.lid.position = [0, 0.62, 0]; box.lid.isEnabled = true
         paintFloor(plan.source, inContainer: false)
@@ -94,6 +98,8 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
         walked = run.people.map { p in
             p.keyframes.indices.reduce(into: [Float]()) { $0.append($1 == 0 ? 0 : $0[$1 - 1] + simd_distance(p.keyframes[$1 - 1].position, p.keyframes[$1].position)) }
         }
+        gathered = run.people.enumerated().map { k, p in p.keyframes.firstIndex { $0.step != .gathering }.map { walked[k][$0] } ?? 0 }
+        if let at = run.people.last?.keyframes.first(where: { $0.step == .waiting })?.position { waitMark.position = [at.x, 0, at.y] }       // the free floor closest to your tap
         show(0)
     }
 
@@ -122,6 +128,8 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
     }
 
     private func pose(_ figure: PersonFigure, _ p: RetrievalPerson, _ k: Int, _ t: Double, source: SIMD3<Float>, run: RetrievalRun) {
+        // On the way to the waiting spot they go one behind the other, 1.2 s apart. Only drawn that way: the numbers have them side by side
+        let behind = max(t - Double(k) * 1.2, 0), t = p.now(behind).step == .gathering ? behind : t
         let q = p.now(t), frames = p.keyframes, last = frames.last!.time
         var at = q.at, pace: Float = 0, far = walked[k][q.index]
         if q.index + 1 < frames.count {
@@ -139,7 +147,10 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
         let ahead = (0..<9).reduce(SIMD2<Float>.zero) { $0 + face(t + (Double($1) / 8 - 0.5) * 1.4) }
         // More than one person: they wait and stand next to each other, not inside each other
         let slot = SIMD2<Float>(0, (Float(k) - Float(run.people.count - 1) / 2) * 0.6)
-        if q.step == .waiting || q.step == .walkingIn { at += slot * max(0, 1 - far / 2) }
+        // At a chosen spot person 1 leaves right away, so the others share the ring: just one of them stands right on it
+        let ring = plan?.waitingSpot == nil ? slot : SIMD2<Float>(0, k == 0 ? 0 : (Float(k - 1) - Float(run.people.count - 2) / 2) * 0.5)
+        if q.step == .gathering { at += slot * max(0, 1 - far) + ring * max(0, 1 - (gathered[k] - far)) }
+        if q.step == .waiting || q.step == .walkingIn { at += ring * max(0, 1 - (far - gathered[k]) / 2) }
         if q.step == .out || q.step == .walkingOut { at += slot * max(0, 1 - (walked[k].last! - far)) }
         let working = [.pickingUp, .grabbing, .carrying, .settingDown, .puttingAway].contains(q.step)
         figure.pose(at: [at.x, 0, at.y], heading: simd_length(ahead) > 1e-3 ? simd_normalize(ahead) : SIMD2(1, 0), walked: far, speed: pace,
@@ -401,7 +412,7 @@ extension RetrievalRun {
     static let curies = 120.0                                               // the made-up source, the same as in the Mac preview
     static let ratePerCurie = 2900.0                                        // uSv/h at 1 m per Ci, Cs-137 (docs/SOURCES.md)
 
-    enum Target: Int { case container, source, door }
+    enum Target: Int { case container, source, door, waiting }
 
     let card = PlanCard(), stage: PlanStage
     var stageRoot: Entity { stage.root }
@@ -451,7 +462,7 @@ extension RetrievalRun {
     private func askWhere(problem: String? = nil) {
         playing = false; takesTaps = true
         var rows = [header]
-        let ask = ["Where does the lead container go?", "Where is the source?", "Where do people come in?"][target.rawValue]
+        let ask = ["Where does the lead container go?", "Where is the source?", "Where do people come in?", "Where do the others wait?"][target.rawValue]
         rows.append(PlanCard.text(ask, .title3, bold: true))
         rows.append(PlanCard.text(problem ?? "Tap the floor of the model.", color: problem == nil ? .lightGray : .systemOrange))
         rows.append(targets())
@@ -460,7 +471,7 @@ extension RetrievalRun {
     }
 
     private func targets() -> UIView {
-        let s = UISegmentedControl(items: ["Container", "Source", "Way in"])
+        let s = UISegmentedControl(items: ["Container", "Source", "Way in"] + (plan.crew > 1 ? ["Waiting"] : []))
         s.selectedSegmentIndex = target.rawValue
         s.addAction(UIAction { [weak self, weak s] _ in
             guard let self, let s, let t = Target(rawValue: s.selectedSegmentIndex) else { return }
@@ -471,7 +482,14 @@ extension RetrievalRun {
         return s
     }
 
-    private func ready() {
+    /// Who gets the most from waiting (walking to the spot included), and how much of their dose that is
+    private func waitingPart(_ run: RetrievalRun) -> (who: Int, dose: Double, total: Double)? {
+        guard run.people.count > 1 else { return nil }
+        return run.people.map { ($0.number, ($0.doseByStep[.waiting] ?? 0) + ($0.doseByStep[.gathering] ?? 0), $0.totalDose) }.max { $0.1 < $1.1 }
+    }
+
+    /// `note` = what came of "Suggest a spot"
+    private func ready(note: String? = nil) {
         playing = false; takesTaps = true
         showsBreak = false
         let people = plan.crew == 1 ? "1 person" : "Up to \(plan.crew) people"
@@ -481,8 +499,17 @@ extension RetrievalRun {
             rows.append(PlanCard.text(changed ? "Your saved plan. The room changed since then, so play it again." : "Your saved plan", .footnote, color: changed ? .systemOrange : .lightGray))
         }
         rows += [  targets(),
-                   PlanCard.text("Tap the floor to move the \(["container", "source", "way in"][target.rawValue]).", .footnote, color: .lightGray),
-                   PlanCard.button("Play the plan", "play.fill", main: true) { [weak self] in self?.play(from: 0) },
+                   PlanCard.text(target == .waiting ? "Tap the floor to choose where they wait for their turn." : "Tap the floor to move the \(["container", "source", "way in"][target.rawValue]).", .footnote, color: .lightGray)]
+        if target == .waiting {
+            if let run, let w = waitingPart(run) { rows.append(PlanCard.text("Person \(w.who) gets \(mrem(w.dose)) of their \(mrem(w.total)) mrem from waiting.")) }
+            else if run?.problem != nil { rows.append(PlanCard.text("Too hot to wait there: a second person doesn't help.", color: .systemOrange)) }
+            else { rows.append(PlanCard.text("One person can do this job, so nobody waits.")) }
+            if let note { rows.append(PlanCard.text(note, .footnote, color: .systemOrange)) }
+            var spots = [PlanCard.button("Suggest a spot", "wand.and.stars") { [weak self] in self?.suggestWaiting() }]
+            if plan.waitingSpot != nil { spots.append(PlanCard.button("At the way in") { [weak self] in self?.plan.waitingSpot = nil; self?.work() }) }
+            if run.map({ $0.people.count > 1 || $0.problem != nil }) == true { rows.append(PlanCard.side(spots)) }
+        }
+        rows += [  PlanCard.button("Play the plan", "play.fill", main: true) { [weak self] in self?.play(from: 0) },
                    PlanCard.more("\(people), limit \(mrem(settings.doseLimitMicroSv)) mrem", [
                        PlanCard.pair(PlanCard.text("Made-up source", .footnote, color: .lightGray), PlanCard.text("\(String(format: "%.0f", plan.sourceRateAt1m / Self.ratePerCurie)) Ci Cs-137", .footnote)),
                        PlanCard.pair(PlanCard.text("Pole", .footnote, color: .lightGray), PlanCard.text("\(String(format: "%g", plan.poleLength)) m", .footnote)),
@@ -501,13 +528,30 @@ extension RetrievalRun {
         case .container: plan.container = spot; hasContainer = true
         case .source: plan.source = spot
         case .door: plan.door = spot
+        case .waiting: plan.waitingSpot = spot
         }
         work(near: target == .container, before: before)
+    }
+
+    /// Looks for a waiting spot that lowers the highest dose
+    private func suggestWaiting() {
+        job += 1
+        takesTaps = false
+        card.fill([header, PlanCard.text("Looking for a better spot…", color: .lightGray)])
+        let id = job, now = plan, heat = heat, room = room, settings = settings
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let better = RetrievalSimulator.betterWaitingSpot(now, grid: RouteGrid(heat: heat, room: room, settings: settings), room: room)
+            await MainActor.run {
+                guard let self, id == self.job else { return }
+                if let better { self.plan = better; self.work() } else { self.ready(note: "No spot found that clearly lowers the highest dose.") }
+            }
+        }
     }
 
     /// Plays the plan through the engine, away from the main thread. A container spot that doesn't fit moves to the closest one that does
     private func work(near: Bool = false, before: (RetrievalPlan, Bool)? = nil, thenPlay: Bool = false) {
         guard hasContainer else { target = .container; stage.place(plan, hasContainer: false); askWhere(); return }
+        if plan.crew == 1, target == .waiting { target = .container }
         job += 1
         setPlaying(false); takesTaps = false; time = 0
         stage.place(plan, hasContainer: true)                               // you see your tap at once
@@ -753,6 +797,10 @@ extension RetrievalRun {
         if !over {                                                          // how close it is, so 98 of 100 doesn't look comfortable
             let spare = Int(run.margin * 100)
             rows.append(PlanCard.text(spare < 1 ? "Breaks if the source is any stronger." : "Breaks if the source is \(spare)% stronger.", bold: true, color: spare < 10 ? .systemOrange : .white))
+        }
+        if let w = waitingPart(run), w.dose >= 0.15 * w.total {             // a real part of someone's dose: worth moving
+            rows.append(PlanCard.text("Person \(w.who) gets \(mrem(w.dose)) of their \(mrem(w.total)) mrem from waiting."))
+            rows.append(PlanCard.button("Choose where they wait", "figure.stand") { [weak self] in self?.target = .waiting; self?.stopPlaying() })
         }
         if run.placingDose >= 10 {
             let lowest = run.people.map(\.totalDose).min() ?? 0

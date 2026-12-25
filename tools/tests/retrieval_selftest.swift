@@ -242,6 +242,46 @@ func turnedDown(_ c: SIMD2<Float>) -> Bool { do { _ = try RetrievalSimulator.run
 check("a container halfway through a wall is refused", turnedDown(SIMD2(10.5, 7.45)))
 check("placing the container counts in the total", abs(near.totalDose - near.crewDose - near.placingDose) < 1e-9 && near.placingDose > 0)
 
+// ---- 8. Choosing where they wait
+do {
+    var p = plan(farSpot); p.crew = 2
+    p.waitingSpot = door
+    let same = try! RetrievalSimulator.run(p, grid: grid, room: room)
+    check("waiting at the way in = no waiting spot chosen", abs(same.highestDose - two.highestDose) < 0.01, "\(f(same.highestDose)) vs \(f(two.highestDose))")
+    let hot = source + SIMD2<Float>(0, -2.2)
+    p.waitingSpot = hot
+    let bad = try! RetrievalSimulator.run(p, grid: grid, room: room)
+    check("waiting next to the source is worse", bad.highestDose > two.highestDose + 10, "\(f(bad.highestDose)) vs \(f(two.highestDose)), \(bad.people.count) people")
+    var alone = plan(farSpot); alone.waitingSpot = hot
+    check("one person alone ignores the waiting spot", abs(try! RetrievalSimulator.run(alone, grid: grid, room: room).highestDose - far.highestDose) < 1e-9)
+
+    // The low-limit crew: a chosen spot, everything checked again from the positions, the walk there included
+    p.crew = 3; p.waitingSpot = SIMD2(door.x + 3, door.y)
+    let moved = try! RetrievalSimulator.run(p, grid: hardGrid, room: room)
+    rules("3 people, waiting spot inside", moved, farSpot)
+    check("everyone walks to the spot first, together, and that walk costs dose", moved.people.count == 3 && moved.people.allSatisfy { $0.keyframes[0].step == .gathering && $0.doseByStep[.gathering]! > 0 }
+          && Set(moved.people.map { $0.keyframes.first { $0.step != .gathering }!.time }).count == 1, f(moved.people[0].doseByStep[.gathering]!, 2))
+    check("they wait where you said", moved.people.dropFirst().allSatisfy { q in q.keyframes.filter { $0.step == .waiting }.allSatisfy { simd_distance($0.position, p.waitingSpot!) < 0.4 } })
+
+    // Never a pause after it already went wrong
+    var late = 0, runs = 0
+    for (i, x) in stride(from: Float(1), to: 17, by: 1.6).enumerated() { for z in stride(from: Float(1), to: 11, by: 1.7) {
+        var q = plan(farSpot); q.crew = 2 + i % 3; q.waitingSpot = SIMD2(x, z)
+        guard let r = try? RetrievalSimulator.run(q, grid: hardGrid, room: room) else { continue }
+        runs += 1; if let b = r.problem, b.time > b.overTime + 1e-6 { late += 1 }
+    } }
+    check("\(runs) waiting spots: the pause never comes after someone is already over", late == 0 && runs > 30, "\(late)")
+
+    let began = Date()
+    var q = plan(farSpot); q.crew = 3; q.waitingSpot = hot
+    let better = RetrievalSimulator.betterWaitingSpot(q, grid: hardGrid, room: room)
+    let before = try! RetrievalSimulator.run(q, grid: hardGrid, room: room).highestDose, after = better.map { try! RetrievalSimulator.run($0, grid: hardGrid, room: room).highestDose }
+    check("a better spot really is better", (after ?? .infinity) < before * 0.98, "\(f(before)) -> \(after.map { f($0) } ?? "none") in \(f(Date().timeIntervalSince(began), 2)) s")
+    check("nobody waits: no better spot to offer", RetrievalSimulator.betterWaitingSpot(plan(farSpot), grid: grid, room: room) == nil)
+    var kept = q; kept.waitingSpot = SIMD2(3, 5.5)
+    check("a chosen waiting spot is saved with the plan", try! JSONDecoder().decode(RetrievalPlan.self, from: JSONEncoder().encode(kept)) == kept)
+}
+
 // A kept plan (job.json): comes back the same, gives the same answer, and says so when the room changed
 do {
     var p = plan(near.source.last!.position); p.crew = 2; p.poleLength = 2.5

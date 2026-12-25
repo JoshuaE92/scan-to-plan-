@@ -118,7 +118,7 @@ scan_2026.../            the working copy (what you edit)
  "checks":[{"text":"...","why":"...","objectId":"roomplan-uuid (optional)","position":[x,y,z]}],"cannotTell":["..."]}
 ```
 
-**job.json** (Get the source out: the plan you kept with **Use this plan**; `RetrievalFile` in SourceRetrieval.swift). Holds what goes in (way in, source, container, crew, pole, times, limit) plus the people and highest dose the simulation gave then. Opening it plays it through the engine again; if the answer is different, the app says the room changed. SIMULATED, made-up source.
+**job.json** (Get the source out: the plan you kept with **Use this plan**; `RetrievalFile` in SourceRetrieval.swift). Holds what goes in (way in, source, container, crew, waiting spot if you chose one, pole, times, limit) plus the people and highest dose the simulation gave then. Opening it plays it through the engine again; if the answer is different, the app says the room changed. SIMULATED, made-up source.
 
 **equipment.json** (placed equipment, Dec 18; separate from the scan: room.json is never changed. Written on every add / move / turn / pose / delete)
 ```json

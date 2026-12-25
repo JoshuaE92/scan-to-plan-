@@ -11,7 +11,9 @@ The job, in order:
  3. put it away in the container. After that the lead stops nearly all of it
 
 One person does all of it, or a crew splits it like a relay:
- - Only one person works at a time. The others wait at the waiting spot, and waiting costs dose too.
+ - Only one person works at a time. The others wait, and waiting costs dose too.
+ - They wait at the way in, or at a waiting spot you choose. Then the crew walks there together first, the job starts from there, and
+   that walk counts too: a spot far from the source is no help if the way to it is hot. One person alone never waits, so they go straight in.
  - While it is still being picked up, the next person just takes over the work.
  - While it is being carried, it is set down on open floor, and the next person grabs it where the last one stood.
  - The next person walks in when the last one leaves the source.
@@ -82,7 +84,7 @@ struct RetrievalFile: Codable {
 // MARK: - The playback coming out
 
 enum RetrievalStep: String, CaseIterable {
-    case waiting, walkingIn, pickingUp, grabbing, carrying, settingDown, puttingAway, walkingOut, out
+    case waiting, walkingIn, pickingUp, grabbing, carrying, settingDown, puttingAway, walkingOut, out, gathering
     var inWords: String {
         switch self {
         case .waiting: return "waiting"
@@ -94,6 +96,7 @@ enum RetrievalStep: String, CaseIterable {
         case .puttingAway: return "putting it in the container"
         case .walkingOut: return "walking out"
         case .out: return "out"
+        case .gathering: return "walking to the waiting spot"
         }
     }
 }
@@ -162,6 +165,7 @@ struct RetrievalRun {
 
 enum RetrievalError: String, Error {
     case cantReachSource = "There is no way to get to the source."
+    case cantReachWaitingSpot = "There is no way to walk to that waiting spot."
     case cantReachContainer = "There is no way to carry it to the container with this pole."
     case containerDoesNotFit = "The container doesn't fit there: a wall or furniture is in the way."
     case containerSpotTooHot = "Too close to the source: whoever puts the container there would go over the limit."
@@ -215,7 +219,8 @@ struct RetrievalSimulator {
     private struct HandOff {
         let carryIndex: Int                 // where on the carry path (0 = still where it was found)
         let source: SIMD2<Float>
-        let walkIn: Leg, walkOut: Leg
+        var walkIn: Leg
+        let walkOut: Leg
         let waitRate: Double                // uSv per second at the waiting spot while the source lies here
     }
 
@@ -224,7 +229,9 @@ struct RetrievalSimulator {
     private let wait: SIMD2<Float>
     private let carryPath: [SIMD2<Float>], tips: [SIMD2<Float>]          // the person, and the source on the pole behind them
     private let carryTime: [Double], carryWaitDose: [Double]             // running totals along the carry path
-    private let handOffs: [HandOff]                                      // [0] = where the source was found
+    private var gather: Leg                                              // everyone, from the way in to the waiting spot, before the job starts
+    private let straightIn: Leg                                          // one person alone: from the way in to the source, no waiting spot
+    private var handOffs: [HandOff]                                      // [0] = where the source was found
     private let lastWalkOut: Leg
     private let placingDose: Double
     private let pickUpRate: Double                                       // uSv per second
@@ -279,9 +286,10 @@ struct RetrievalSimulator {
         let placingDose = whereFound(plan.container) * plan.placeContainerSeconds
         if placingDose > grid.settings.doseLimitMicroSv { throw RetrievalError.containerSpotTooHot }
         let lying = floor(whereFound)
-        guard let door = lying.nearestFreeCell(to: plan.door), let waitCell = lying.nearestFreeCell(to: plan.waitingSpot ?? plan.door),
-              let walkIn = RetrievalSimulator.approach(plan.source, from: waitCell, on: lying, walls: all, reach: reach) else { throw RetrievalError.cantReachSource }
-        let stand = walkIn.last!
+        guard let door = lying.nearestFreeCell(to: plan.door), let straight = RetrievalSimulator.approach(plan.source, from: door, on: lying, walls: all, reach: reach) else { throw RetrievalError.cantReachSource }
+        let stand = straight.last!
+        guard let waitCell = plan.waitingSpot == nil ? door : lying.nearestFreeCell(to: plan.waitingSpot!), let toWait = lying.findPath(from: door, to: waitCell),
+              let walkIn = plan.waitingSpot == nil ? straight : lying.findPath(from: waitCell, to: stand) else { throw RetrievalError.cantReachWaitingSpot }
         guard !walls.contains(where: { RouteGrid.distance(from: plan.container, to: $0) < 0.3 }),
               !room.objects.dropLast().contains(where: { $0.contains(plan.container, margin: 0.3) }) else { throw RetrievalError.containerDoesNotFit }
         guard let trip = RetrievalSimulator.carry(plan, from: stand, on: floor { _ in 0 }, walls: tall, speed: speed) else { throw RetrievalError.cantReachContainer }
@@ -312,6 +320,7 @@ struct RetrievalSimulator {
         }
         self.plan = plan; self.speed = speed; self.limit = grid.settings.doseLimitMicroSv; self.wait = wait
         self.carryPath = path; self.tips = tips; self.carryTime = times; self.carryWaitDose = waits
+        self.straightIn = leg(straight, whereFound); self.gather = leg(toWait, whereFound)
         self.handOffs = spots; self.lastWalkOut = leg(home, leftover)
         self.placingDose = placingDose
         self.carryMeters = meters
@@ -358,7 +367,7 @@ struct RetrievalSimulator {
     private func turns(cap: Double, people: Int, marks: [Mark], costs: [[(dose: Double, seconds: Double, waitDose: Double)?]]) -> [Turn]? {
         let done = marks.count - 1
         var waited = [Double](repeating: .infinity, count: marks.count), cameFrom: [[Int]] = []
-        waited[0] = 0
+        waited[0] = gather.last!.dose
         for _ in 0..<people {
             var next = [Double](repeating: .infinity, count: marks.count), from = [Int](repeating: -1, count: marks.count)
             for a in 0..<done where waited[a] < .infinity {
@@ -392,7 +401,7 @@ struct RetrievalSimulator {
         var marks = stride(from: 0, to: plan.pickUpSeconds, by: 1).map { Mark(spot: 0, pickedSeconds: $0) }
         marks += handOffs.indices.dropFirst().map { Mark(spot: $0, pickedSeconds: plan.pickUpSeconds) } + [alone]
         let costs = marks.indices.map { a in marks.indices.map { b in b > a && marks[a].spot != nil ? cost(marks[a], marks[b]) : nil } }
-        var low = 0.0, high = cost(start, alone).dose
+        var low = 0.0, high = gather.last!.dose + cost(start, alone).dose
         for _ in 0..<30 {                                                    // halve the range each time
             let middle = (low + high) / 2
             if let t = turns(cap: middle, people: crew, marks: marks, costs: costs) { best = t; high = middle } else { low = middle }
@@ -404,8 +413,13 @@ struct RetrievalSimulator {
 
     /// The fewest people who fit, up to the plan's crew. If no number fits: the whole crew, with the highest dose as low as it gets
     func run() -> RetrievalRun {
-        var last = play(bestSplit(crew: 1))
-        for n in stride(from: 2, through: plan.crew, by: 1) where last.problem != nil { last = play(bestSplit(crew: n)) }
+        var solo = self
+        solo.handOffs[0].walkIn = straightIn; solo.gather = [straightIn[0]]
+        var last = solo.play(bestSplit(crew: 1))
+        for n in stride(from: 2, through: plan.crew, by: 1) where last.problem != nil {
+            let split = bestSplit(crew: n)
+            if split.count > 1 { last = play(split) }                       // a hot waiting spot: splitting it is worse than one person alone
+        }
         return last
     }
 
@@ -425,6 +439,7 @@ struct RetrievalSimulator {
             func sourceIs(_ p: SIMD2<Float>, inContainer: Bool = false) { source.append(SourceKeyframe(time: t, position: p, inContainer: inContainer)) }
 
             // Waiting: one keyframe each time someone before them did something, so the dose follows what the source was doing
+            walk(gather, .gathering)
             for before in best[0..<k] {
                 for piece in waitingPieces(before) { stay(piece.seconds, dose: piece.dose, at: wait, .waiting) }
             }
@@ -485,6 +500,7 @@ struct RetrievalSimulator {
         }
         // Closer container: near the way they already carry it, on open floor with room around it. The farthest from the source that leaves
         // 10% to spare, or else the farthest that fits at all
+        if let better = coolerWaitingSpot(plan, grid: grid, room: room) { _ = works("Wait in a better spot", better.plan, better.sim) }
         let walls = room.wallSegmentsWithDoorways(), h = grid.heat
         var close: [(plan: RetrievalPlan, sim: RetrievalSimulator)] = []
         for source in now.handOffs.dropFirst().reversed().map(\.source) {
@@ -517,6 +533,37 @@ struct RetrievalSimulator {
             if works("Use \(n) people", sim.plan, sim) { break }
         }
         return out
+    }
+
+    /// A spot to wait where the person with the highest dose gets clearly less (at least 2%), played through the engine. nil = nobody waits, or there's none
+    static func betterWaitingSpot(_ plan: RetrievalPlan, grid: RouteGrid, room: RoomLayout) -> RetrievalPlan? { coolerWaitingSpot(plan, grid: grid, room: room)?.plan }
+
+    private static func coolerWaitingSpot(_ plan: RetrievalPlan, grid: RouteGrid, room: RoomLayout) -> (plan: RetrievalPlan, sim: RetrievalSimulator)? {
+        guard plan.crew > 1, let now = try? RetrievalSimulator(plan, grid: grid, room: room), let door = grid.nearestFreeCell(to: plan.door) else { return nil }
+        let today = now.run(), h = grid.heat, canReach = grid.reachable(from: door)
+        guard today.people.count > 1 || today.problem != nil else { return nil }
+        // How much someone standing there gets while the source lies there and while it moves by, walls included
+        let lies = now.straightIn.last!.time + plan.pickUpSeconds, last = now.tips.count - 1
+        let moments = [(plan.source, lies)] + stride(from: 0, to: last, by: max(last / 8, 1)).map { (now.tips[$0], now.carryTime[last] / 8) }
+        func waiting(_ c: SIMD2<Float>) -> Double {
+            moments.reduce(0) { sum, m in
+                sum + m.1 * room.transmission(from: SIMD3(m.0.x, 1, m.0.y), to: SIMD3(c.x, 1, c.y)) / max(Double(simd_distance_squared(m.0, c)), 0.09)
+            }
+        }
+        // The best one close to the way in, the best one a bit farther...: farther is cooler to stand but longer to walk, so the engine decides
+        let bands: [Float] = [1.5, 3, 5, 8, 100]
+        var best = [(spot: SIMD2<Float>, dose: Double)?](repeating: nil, count: bands.count)
+        for row in stride(from: 0, to: h.height, by: 3) { for col in stride(from: 0, to: h.width, by: 3) where canReach[row * grid.width + col] {
+            let c = h.cellCenter(col: col, row: row), band = bands.firstIndex { simd_distance(c, plan.door) < $0 }!, dose = waiting(c)
+            if dose < best[band]?.dose ?? .infinity { best[band] = (c, dose) }
+        } }
+        var pick: (plan: RetrievalPlan, sim: RetrievalSimulator)?, lowest = today.highestDose * 0.98
+        for b in best.compactMap({ $0 }) {
+            var p = plan; p.waitingSpot = b.spot
+            guard let sim = try? RetrievalSimulator(p, grid: grid, room: room), case let x = sim.run(), x.highestDose < lowest else { continue }
+            pick = (p, sim); lowest = x.highestDose
+        }
+        return pick
     }
 
     private func waitingPieces(_ turn: Turn) -> [(seconds: Double, dose: Double)] {
@@ -639,7 +686,9 @@ struct RetrievalSimulator {
         for (p, turn) in zip(people, turns) {
             guard let next = p.keyframes.firstIndex(where: { $0.dose > limit + 1e-6 }), next > 0 else { continue }
             let a = p.keyframes[next - 1], b = p.keyframes[next], over = a.time + (b.time - a.time) * (limit - a.dose) / (b.dose - a.dose)
-            let stop = turnBack(p, turn), pause = stop?.time ?? p.keyframes.first { $0.step == .walkingIn }!.time
+            // Over before they even start working: they shouldn't be waiting there at all
+            let tooHotToWait = a.step == .waiting || a.step == .gathering
+            let stop = tooHotToWait ? nil : turnBack(p, turn), pause = tooHotToWait ? 0 : stop?.time ?? p.keyframes.first { $0.step == .walkingIn }!.time
             if let first, first.time <= pause { continue }
             let biggest = p.doseByStep.max { $0.value < $1.value }!.key
             var left: Double?
