@@ -1,6 +1,10 @@
-# PLAN: Day by day (rewritten Dec 18 → Jan 7)
-Rule: **don't start a new feature until the current one runs on the phone.** Check off items and add a one-line log at the bottom each day.
+# PLAN: Milestones (rewritten Dec 22 → Jan 7)
+Rule: **don't start a new feature until the current one runs on the phone.** Check off items and add a line to the log when something is finished.
 📱 = needs dad's LiDAR phone · 💻 = Mac only · 🍏 = my iPhone 15 Plus
+
+**Why milestones (Joshua, Dec 22):** the daily plan kept going out of date, because work goes faster than planned or the idea changes. So: features in order, a checkpoint at the end of each milestone, and only a few fixed dates. Finish early = start the next one.
+
+**Fixed dates:** Jan 2 evening = feature freeze · Jan 3 = record the demo video · Jan 7 = demo. Off: Dec 25, Jan 1.
 
 **Why rewritten (Dec 18):** Checkpoints A and B were done by Dec 17, about 10 days early. The old day-by-day plan is in git history (commit 9adc70b). Tabletop mode was dropped (PRD M9 is now "save + reopen"). New planner features (measuring, equipment fit) and the team features (sharing) moved up.
 
@@ -24,33 +28,33 @@ Rule: **don't start a new feature until the current one runs on the phone.** Che
 | Dec 20 | ✅ **Walkthrough layers (W3, built Dec 18)**: heat map on the floor, route line, tag pins, small running dose number | Walking the route shows the colors under your feet |
 | any day Dec 18–23 | 📱 **Props scan** on dad's phone: printed radiation symbol on a bin, a few "drums", a placard, a narrow doorway | New hero scan with keyframes; the props show up in tap-to-photo |
 
-## Work week (Dec 21–27): one ~2 h block a day
-| Day | Task | Done when |
-|---|---|---|
-| Mon Dec 21 | 💻 Hot spot → nearest object rule + "fact sheet" in code (Mac test) | The fact sheet lists hot spot, nearby objects, route dose, areas with no photos |
-| Tue Dec 22 | 🍏 **Rundown split**: "The room" (what to watch out for, what nobody has identified, what the scan can't see), then "Your plan" (only with a route). Hazards mark themselves red and the route goes around them. Plain code, no AI | On the phone: name an object "Steel drum": it turns red, the route moves around it, and the rundown says to watch out for it |
-| Wed Dec 23 | 🍏 Tap an object from the Rundown → jump there in Walkthrough with the photo and ghost camera | Every object mentioned can be checked against its evidence |
-| Thu Dec 24 | 💻🍏 **Manchester real-robot data** through the same screens + `docs/INGEST.md` (map, path, readings, photos) | Real readings show as a heat map; INGEST.md written |
-| Fri Dec 25 | 🎄 OFF | — |
-| Sat Dec 26 | Catch-up + **record fallback video #1** | Backup clip saved |
-| Sun Dec 27 | ✅ **Checkpoint C** (moved up from Jan 3): the full story runs end to end | Scan → heat map → route + dose → measure/fit → Rundown → check in Walkthrough |
+## Milestone 1: the full story works (Checkpoint C, aim for Dec 27)
+In order:
+- [x] 💻 Hot spot → nearest object rule + fact sheet in code
+- [x] 🍏 **Rundown split**: "The room", then "Your plan". Hazards mark themselves red and the route goes around them. Plain code, no AI
+- [x] 🍏 **Finish + reopen** (S6 step 1, Joshua Dec 22: do this first): the team agrees on what's marked, taps Finish (top left; a route is optional, Dec 24), and the plan is closed. Reopen it to re-examine or train; changing it makes version 2 and never touches the original. *Done when:* a finished plan reopens exactly as agreed after an app restart, and a change becomes version 2. **Works on the phone (Joshua, Dec 24):** Edit, Versions, Restore, Make a copy, Rename, one My rooms list with 3D pictures
+- [ ] 📱🍏 **New scan → Workspace** (Dec 24): saving a scan also puts it in the Workspace, with an Open in Workspace button. No export and import on the same phone. *Done when:* a fresh scan on dad's phone opens with its photos and heat map
+- [ ] 🍏 Tap an object from the Rundown → jump there in Walkthrough with the photo and ghost camera. *Done when:* every object mentioned can be checked against its evidence
+- [ ] 💻🍏 **Manchester real-robot data** through the same screens + `docs/INGEST.md` (map, path, readings, photos). *Done when:* real readings show as a heat map
 
-## Make it a team tool (Dec 28–Jan 2)
-| Day | Task | Done when |
-|---|---|---|
-| Mon Dec 28 | 🍏 **First AI call**: identify one object from its best photo; keep / rename / reject. API key kept out of git | Tapping a box shows a real suggestion |
-| Tue Dec 29 | 🍏 **Ask** (PRD S2): type a question or tap a ready-made one, the AI answers from the scan's facts, and what it mentions lights up on the model | "What should we check first?" lights up the right object; a question the scan can't answer gets "The scan doesn't tell us" |
-| Wed Dec 30–Thu Dec 31 | 🍏📱 **Share plan round trip (S6)**: 2nd phone adds notes/tags, sends back, merge; each note shows who wrote it | Phone B adds a tag, Phone A merges it |
-| Fri Jan 1 | 🎆 OFF | — |
-| Sat Jan 2 | Buffer (detector or map uncertainty only if everything else is done). **Feature freeze** in the evening + fallback video #2 | — |
+✅ **Checkpoint C:** scan → heat map → route + dose → measure/fit → Rundown → check in Walkthrough, start to end without a problem. Then **record fallback video #1**.
 
-## Ship (Jan 3–7)
-| Day | Task |
-|---|---|
-| **Sun Jan 3** | **Record the demo video** (PRD §4 story; 2-phone share only if S6 works) |
-| Mon Jan 4 | Slides |
-| Tue Jan 5–Wed Jan 6 | Buffer: retakes, dry runs, small fixes only |
-| Thu Jan 7 | Demo 🎉 |
+## Milestone 2: AI and teamwork (aim for Jan 2)
+In order:
+- [ ] 🍏💻 **Live shared workspace** (S6 step 3, like Figma for a site; moved first, Joshua Dec 24: it's the main collaboration feature): two devices in the same room, each with its own view. One starts it, the other joins and gets the room by itself. First see who is where and live tags with names, then "look here", then routes. Second device = the Mac (the iPhone app runs there), so it doesn't need dad's phone. *Done when:* both people see each other move, and a tag added on one appears on the other
+- [ ] 🍏 **First AI call**: identify one object from its best photo; keep / rename / reject. API key kept out of git. *Done when:* tapping a box shows a real suggestion
+- [ ] 🍏 **Ask** (PRD S2): type a question or tap a ready-made one, the AI answers from the scan's facts, and what it mentions lights up. *Done when:* "What should we check first?" lights up the right object, and a question the scan can't answer gets "The scan doesn't tell us"
+- [ ] 🍏 **Training mode** (PRD S7, Joshua Dec 24): a finished room talks you through itself, asks you questions, and you can ask back. Needs Ask first. **Place in the order not decided**: the milestone was already full. *Done when:* a finished room asks at least 3 questions from its own facts and says whether each answer is right
+- [ ] 🍏 **Plan file + report** (S6 step 2): share a finished plan as a file that opens in the app (model + all edits), and a report (path, SIMULATED dose, hazards, tags and who added them). *Done when:* a second phone opens the file and sees the same plan
+- [ ] Only if everything above is done: detector or map uncertainty
+
+✅ **Checkpoint D:** the whole demo works on the phone with these in it. **Feature freeze Jan 2 in the evening**, then fallback video #2.
+
+## Milestone 3: ship (Jan 3–7)
+- [ ] **Jan 3: record the demo video** (PRD §4 story; 2-phone part only if the live workspace works)
+- [ ] Slides
+- [ ] Retakes, dry runs, small fixes only
+- [ ] **Jan 7: demo** 🎉
 
 ---
 
@@ -67,14 +71,18 @@ Rule: **don't start a new feature until the current one runs on the phone.** Che
 - **Routes, every way they can go wrong** (Joshua, Dec 22: hard to judge by eye, since there are many ways around things). List each case and what the right answer is: hazard on the route, in a doorway, on the start, on the objective, no way around, two hazards side by side, a drawn route, a dragged route, Suggest new route, reopening a scan. Check as many as possible with a Mac test on small made-up rooms where the right answer is obvious, then a short phone list for the rest.
 
 ## Rules that make this hard to fail
-- Each day has ONE task with a clear "done when." Finish it, then stop.
-- Missed a day? Don't double up. Use the catch-up day; if it's full, drop the next item on the cut list.
-- Start each session with: "read CLAUDE.md, today is <date>, find my task in PLAN.md."
+- ONE feature at a time, each with a clear "done when." Finish it, then take the next one in the milestone.
+- Milestone running late? Don't move the fixed dates. Drop the next item on the cut list.
+- Start each session with: "read CLAUDE.md, today is <date>, find the next open item in PLAN.md."
 
-## Daily log
+## Log
 - Dec 15: Idea locked, data checked (Manchester OK), docs written.
 - Dec 15 (evening): PRD v0.4 (replay slider → stretch X7, auto-identify, photoreal stretch X8). First RoomPlan scan exported in all formats: mesh = model, parametric = boxes, room.json is the source of truth. PLAN Dec 28 and Dec 31 updated to match.
 - Dec 15–16: Readings, heat map, shielding, router, Suggest route, tags, avoid zones, drag + draw route (Checkpoint B by eye).
 - Dec 17: Walkthrough experiment (walk, collision, solid look, tap-to-photo, ghost camera). Tabletop mode dropped. Research: splats/point clouds (later), real-robot data inputs, detector vs LLM (IDEAS.md).
 - Dec 18: Plan rewritten (C moved to Dec 27; measure, equipment fit, sharing moved up).
 - Dec 22: Dec 23's Review scan swapped for **Ask** (PRD S2). The Rundown stays plain code, no AI. AI moved to Dec 28–29, after Checkpoint C: get the app's own flow right first, then add AI where it helps. Manchester data moved up, sharing moved back. Rundown split into "The room" and "Your plan", with watch-outs (needs the phone test).
+- Dec 22 (evening): Plan changed from days to milestones. Tried radiation you walk through in Walkthrough (see-through curtain, rolling sheets, solid wavy lines) and dropped it: disorienting, then messy. The floor heat map stays.
+- Dec 22 (night): Collab decided. Not two phones on one model in the same spot, but a shared workspace: the drone's scan opens for the team, they look together, agree on the path, finish and close it, reopen it later to re-examine or train. "Share plan round trip" became Finish + reopen → plan file + report → live workspace.
+- Dec 24: Finish no longer needs a route and moved from the Route panel to the top left. The Workspace list is split into In progress and Finished. Saving a scan now also saves it for the Workspace. Training mode written down (PRD S7). None of it tried on the phone yet.
+- Dec 24 (night): One way to work with rooms, after looking at Figma and Google Drive. Autosave keeps your work, Finish keeps a version forever, Edit starts the next one, Restore goes back (unfinished work is kept first), Make a copy is for a different plan. Home has one My rooms list; the original app's Saved Rooms moved to Settings.

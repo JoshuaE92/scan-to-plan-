@@ -22,13 +22,13 @@ Scans captured on dad's phone are moved to my phone **only during development** 
 - **Workspace mode** (built first): the scan placed in front of you, scaled up or down; walk around it, tap to add tags/notes, all layers + toggles, replay. The planning view.
 - **Walkthrough mode** (experiment, Dec 17): the same room at life size from a person's eye; joystick, wall collision, tap a spot to see the scan photo of it. Same scan coordinates, nothing copied. Placed equipment shows here too and blocks walking.
 - **Life size in AR** (Dec 18): a Workspace button switches the same model from 1:10 to 1:1 around the selected machine. It is NOT aligned to the real room (that is stretch X2); you place it on the floor and drag.
-- **Changed Dec 17:** no separate tabletop/briefing mode. Saved scans already keep tags, route and readings; opening one in **Workspace** (AR on a table, people around one phone) or **Walkthrough** (life-size, inside the room) does the same job, and better. Briefing and training = open a saved scan from the list. Shared understanding across phones = S6 (share plan).
+- **Changed Dec 17:** no separate tabletop/briefing mode. Saved scans already keep tags, route and readings; opening one in **Workspace** (AR on a table, people around one phone) or **Walkthrough** (life-size, inside the room) does the same job, and better. Briefing and training = open a saved scan from the list. Shared understanding across phones = S6 (shared workspace).
 - **Printed-card AR** (stretch): only if using physical props (blocks or a printed floor plan); ARKit image tracking.
 
-## Collaboration path (not built; shows room to grow)
-1. **Now (S6):** Share plan round trip. Send plan.json + tags.json + scan to another phone → they edit → send back → **merge**: tags matched by `id`; if both changed, newest `updatedAt` wins; new ids are added; each tag stores `author`. (Add `author` and `updatedAt` fields to tags.json.)
-2. **Next:** a sync server (on-site/approved for security). Apps upload changes (new tag, note) and download others'. Files already have ids + timestamps, so merging is simple.
-3. **Same room:** ARKit collaborative sessions (`isCollaborationEnabled`, confirmed; Apple has a sample).
+## Collaboration path (PRD S6: a shared workspace)
+1. **Finish + reopen** (built Dec 22 to 24): the team agrees on what's marked and taps Finish. The plan is closed: it opens exactly as agreed, for a second look or training. Edit opens the working copy again and the next Finish makes version 2; version 1 stays as it was. Going back to an older version first keeps unfinished work as a draft. Files: see "Finished plans" below.
+2. **Plan file + report:** send a finished plan to another phone. A version folder is already complete by itself, so this is packing that folder.
+3. **Live workspace:** two nearby phones in the same plan, each with its own view (you see who is where, "look here", live tags with names). Tags already have `id`, `author` and `updatedAt` for this. Teams in different places need a secure server (on-site or approved): not built.
 The **app never cares where data came from** (my scan, a drone, Manchester). Everything goes through the shared formats below. Each new source just needs a converter.
 
 ## Coordinates (important)
@@ -90,7 +90,29 @@ If a real file has no calibration, the heat map is shown in **counts per second*
  "tags":"tags.json","route":"route.json","heatmap":"heatmap.json","equipment":"equipment.json","created":"ISO-8601","updated":"ISO-8601"}
 ```
 
-**facts.json** (the fact sheet behind the Rundown, rewritten each time either opens; the input for the AI summary. Why each fact is there: `METRICS.md`)
+**Where scans come from:** saving a scan writes it to `Documents/Scans/scan_<time>/` (`ScanLibrary.save`: room.json, keyframes, scan_path.csv), where the Workspace lists it. Import scan copies a folder to the same place. The original app's Saved Rooms screen is a separate store without room.json, so rooms saved there before Dec 24 can't open in the Workspace.
+
+**Finished plans: `versions/v1/` + finished.json** (`PlanVersions.swift`)
+```
+scan_2026.../            the working copy (what you edit)
+    room.json, route.json, tags.json, plan.json, ...
+    info.json            the room's name, and which room it was copied from (never part of a version)
+    editing              empty file: Edit was tapped since the last Finish, so the room opens in the working copy
+    versions/v1/         what was agreed: a complete copy, photos too, plus finished.json
+    drafts/d1/           unfinished work kept by Restore; same shape, finished.json has "draft": true
+```
+```json
+{"scan":"scan_20261215_210354","version":1,"finished":"ISO-8601"}
+```
+- A route is optional. Without one there's no route.json in the version, and nothing offers to plan one. A saved route can also be left out when finishing.
+- Finish copies everything except `versions/` and `facts.json` (worked out again each time). It builds the copy under a hidden name and renames it at the end, so a crash can't leave half a version.
+- **A folder with a finished.json is closed.** Every save function (`SurveyFiles`, `TagStore`, `EquipmentStore`) calls `PlanVersions.checkOpen` first and refuses. A new save function has to do the same.
+- When a finished plan opens, nothing is worked out again: the heat map, readings and route are drawn from the saved files, no labels load, no hazards get marked. So a later app version can't change what was agreed.
+- My rooms opens the working copy if the room is being edited (or was never finished), else the newest version. `ScanFolder.url` = the folder that's open, `ScanFolder.home` = the room's own folder.
+- Make a copy = a new folder in `Documents/Scans` without versions or drafts.
+- The list pictures (`RoomPicture.swift`, SceneKit) are drawn from each version's own files and kept only in memory.
+
+**facts.json** (the fact sheet behind the Rundown, rewritten each time either opens, except on a finished plan; the input for the AI summary. Why each fact is there: `METRICS.md`)
 ```json
 {"note":"...","facts":[{"id":"radiation","question":"...","answer":"...","why":"...","source":"..."}],
  "checks":[{"text":"...","why":"...","objectId":"roomplan-uuid (optional)","position":[x,y,z]}],"cannotTell":["..."]}

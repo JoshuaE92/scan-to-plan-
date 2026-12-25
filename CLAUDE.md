@@ -3,7 +3,7 @@
 ## Who / what
 Joshua Estime, UCF CS student, solo, building **Scan-to-Plan AR** for the METIL Quickstart Winternship (DOE/NNSA problem statements). Demo **Jan 7, 2027** (recorded). New to Swift and iOS; comfortable with Python.
 
-Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (when; find today's tasks) → `docs/ARCHITECTURE.md` (how, file formats). Sources: `docs/SOURCES.md`. Review: `docs/REVIEW.md`. Real robot data: `data/manchester/`.
+Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (milestones; take the next open item) → `docs/ARCHITECTURE.md` (how, file formats). Sources: `docs/SOURCES.md`. Review: `docs/REVIEW.md`. Real robot data: `data/manchester/`.
 
 ## How to work with me
 - **Plain language, short.** Explain why, not just what. I want to understand, not just paste.
@@ -20,11 +20,14 @@ Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (when; find today's 
 - Views: **Workspace** (AR, the planning view) and **Walkthrough** (life-size, experiment). No separate Tabletop mode (dropped Dec 17): briefing/training = reopen a saved scan in either view. Printed-card AR = stretch.
 - Radiation is **simulated** with real constants; the phone stands in for a drone/robot.
 - The scan happens **inside our own app** (RoomPlan), not KIRI. KIRI is only a backup if Developer Mode on dad's phone isn't possible.
-- AI = one image-capable LLM API: **tap-to-identify objects (from saved scan keyframes) with DOE context** + **Ask** (questions about the scan; the answer lights up what it mentions). The Rundown is plain code, never AI. AI output is always a suggestion for human review. Hot spot → nearest object is a rule, not AI. Manual tag button as backup. Tags are **parented to the room root**: on the tapped box, or on the floor/wall if the scan missed the object. Never pitch "AI found the source." Share round trip (S6) only after Checkpoint C.
+- AI = one image-capable LLM API: **tap-to-identify objects (from saved scan keyframes) with DOE context** + **Ask** (questions about the scan; the answer lights up what it mentions). The Rundown is plain code, never AI. AI output is always a suggestion for human review. Hot spot → nearest object is a rule, not AI. Manual tag button as backup. Tags are **parented to the room root**: on the tapped box, or on the floor/wall if the scan missed the object. Never pitch "AI found the source."
 - **Smart Identify (decided Dec 22):** Groq free plan (`qwen/qwen3.8-27b`) behind a swappable interface, Apple's text reader as the offline helper, no training our own model. Plan: `docs/SMART_IDENTIFY_PLAN.md`.
 - Layer toggles are a must-have.
 - The room is drawn from room.json under ONE root entity; every layer is its child.
 - Heat map and dose always labeled **SIMULATED**.
+- **Plan by milestones and checkpoints, not by day** (Dec 22). Fixed dates: freeze Jan 2, record Jan 3, demo Jan 7.
+- **Collab = a shared workspace, like Figma for a site** (Dec 22): the drone's scan opens for the team, they agree on the path, finish and close it, reopen it to re-examine or train. Build order: Finish + reopen → plan file + report → live workspace (each phone keeps its own view). See PRD S6.
+- **Rooms work like files in Figma/Drive (Dec 24):** autosave always; Finish keeps a version forever (route optional); Edit starts the next version; Restore never loses work; Make a copy = a different plan. One My rooms list, with pictures.
 - Free Apple ID limits: 3 devices, 3 apps/device, 10 App IDs; reuse App IDs.
 - Shared file formats in ARCHITECTURE.md; all units in meters; y is up.
 
@@ -40,7 +43,8 @@ Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (when; find today's 
 | Camera identifying chemical reactions | Research-level; not feasible |
 | Unity / Isaac Sim / Omniverse | New to it / needs an NVIDIA GPU / extra layer |
 | Browser AR on iPhone (WebXR) | iOS Safari doesn't support it |
-| Live multi-user AR | Too much for the timeline (future slide) |
+| Two phones seeing one AR model in the same physical spot | Lining the phones up is the risky part, and it doesn't solve the team's problem. The live shared workspace does (own view on each phone) |
+| Radiation as waves/curtains standing in the room (Walkthrough) | Tried Dec 22: disorienting, then messy. The floor heat map does the job |
 | Training a custom object detector | Takes time and data (future slide) |
 | Virtual XRD lab, robot-dog-only sim, education game | Earlier candidates, replaced by this project |
 

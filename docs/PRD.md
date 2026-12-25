@@ -60,7 +60,13 @@ One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag 
 - S3 Flags on **unmeasured suspicious objects**
 - S4 **Equipment fit** (expanded Dec 18): pick real equipment from a catalog (first: Genie GS-1932 scissor lift, Brokk 200+ demolition robot), place / move / turn it in Workspace, see it at life size and in Walkthrough; footprint turns red on overlaps with scanned walls, objects or other equipment; doorway width × height check per pose. Sizes from manufacturer sheets, verified vs estimated listed (`docs/equipment/`). Visual aid only, never a safety claim.
 - S5 Show **map uncertainty** (where the map is guessing)
-- S6 (**only after Checkpoint C**; otherwise a slide) **Share plan, round trip**: send the plan to a 2nd phone → they add/edit tags and notes → send it back → my app **merges** their changes (match tags by id; newest edit wins; new tags added; each tag shows who made it). Demo it live on two phones. Pitch: "Google Docs-style shared workspace, turn-based today; live sync is the next step"
+- S6 **Shared workspace** (rewritten Dec 22; was: share plan round trip). Why: the drone's scan stays on the controller, so people see it one at a time and each builds a different picture of the site. The team opens the same plan, looks at it together before planning in detail, agrees on it, and finishes it. Steps: (1) **Finish + reopen**: a finished plan is closed (a route is optional: marking the room can be the whole job); reopen to re-examine or train; changes make version 2. (2) **Plan file + report**. (3) **Live**: like Figma, each phone has its own view, you see who is where and what they look at, "look here", live tags with names. Demo: two nearby phones, connected directly. Teams in different places need a secure server: say in the pitch that this part isn't built
+
+- S7 **Training mode** (Joshua, Dec 24; wanted, not designed yet): any finished room becomes a lesson without extra setup. The trainee opens it, the app talks them through the environment part by part (what's here, what to watch out for, what the scan can't tell), asks them questions along the way, and they can ask questions back.
+  - Builds on what exists: the Rundown (walk-through + voice), facts.json (the right answers) and Ask (S2, questions back). The new part is the app asking and checking the answer.
+  - Answers are checked against the facts by code, not judged by AI. Radiation stays SIMULATED; passing is never a clearance to enter.
+  - Voice: the iPhone's own voice works today, offline. ElevenLabs is an idea for a better one; check its cost, key handling and internet need first.
+  - Open: made-up scenarios on top of a real room, or only what was marked? One trainee, or a group?
 
 ### Stretch
 - X1 Manchester real robot data replay (proof on real readings)
