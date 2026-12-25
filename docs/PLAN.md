@@ -46,6 +46,17 @@ In order:
 - [ ] 🍏 **Ask** (PRD S2): type a question or tap a ready-made one, the AI answers from the scan's facts, and what it mentions lights up. *Done when:* "What should we check first?" lights up the right object, and a question the scan can't answer gets "The scan doesn't tell us"
 - [ ] 🍏 **Training mode** (PRD S7, Joshua Dec 24): a finished room talks you through itself, asks you questions, and you can ask back. Needs Ask first. **Place in the order not decided**: the milestone was already full. *Done when:* a finished room asks at least 3 questions from its own facts and says whether each answer is right
 - [ ] 🍏 **Plan file + report** (S6 step 2): share a finished plan as a file that opens in the app (model + all edits), and a report (path, SIMULATED dose, hazards, tags and who added them). *Done when:* a second phone opens the file and sees the same plan
+- [ ] 💻🍏 **Play the plan** (PRD S8, Joshua Dec 24), built in parallel on its own branch, piece by piece. **Place in the order not decided.** *Done when:* on the phone, a crew too small for the job turns red with a reason, and adding a person fixes it
+  - [x] 💻 Engine: plan in → timeline out (who is where, dose, swaps, what failed). `tools/run_crew_selftest.sh`, 25 checks
+  - [x] 💻 Job planner: tries the ways to do a job with the materials you have (lead sheet, long tool), one worker. `tools/run_job_selftest.sh`, 18 checks. Not in the app yet
+  - [x] 💻 Get the source into the container: one person or a crew that hands over, the radiation moves with them, says where it breaks and the fewest people needed. Made-up test hospital in `data/mini_hospital/` (same layout as a scan). `tools/run_retrieval_selftest.sh`, 88 checks, including what an outside critic found (Dec 25). Try it on the Mac: `tools/hospital_preview.py`. Not in the app yet
+  - [x] 💻 Make it look good in 3D on the Mac: the hospital, people who walk, the pole, the radiation moving on the floor, seen from above, following, or standing inside. `tools/run_plan_viewer.sh`. Reviewed Dec 25 by an engineer agent and a DOE-expert agent (AI, not real experts). Joshua checked it Dec 25: good, but the pole went through the bed. Fixed: they lift it over low furniture and go around tall
+  - [x] 💻 "Will the equipment fit?" engine: the Genie and the Brokk drive from the entrance to a spot, or it says why not (door, thing in the way, turn). `tools/run_trip_selftest.sh`, 44 checks
+  - [ ] 💻 A team that goes in together; people swap only when someone runs out of time
+  - [ ] 🍏 One worker in Workspace with Play / Pause and a dose counter (after the live workspace settles: it uses the same screens)
+  - [ ] 🍏 Whole crew, waiting spot, red reasons
+  - [ ] 🍏 The equipment check on a placed machine in Workspace (engine done, see above)
+  - [ ] 🍏 The same playback in Walkthrough, then the surprise reading
 - [ ] Only if everything above is done: detector or map uncertainty
 
 ✅ **Checkpoint D:** the whole demo works on the phone with these in it. **Feature freeze Jan 2 in the evening**, then fallback video #2.

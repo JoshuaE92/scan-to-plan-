@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Get the source into the container</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.45 system-ui;margin:0 auto;max-width:1000px;padding:18px;color:#1b1f24;background:#fff}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:18px 0 8px}p{margin:0 0 12px;color:#4a525b}.sim{font-size:12px;font-weight:600;background:#fff1c9;color:#6b4a00;padding:3px 8px;border-radius:5px;margin-left:8px}
+canvas{width:100%;display:block;border:1px solid #cfd5db;border-radius:8px;cursor:pointer}
+.row{display:flex;gap:22px;align-items:center;margin:12px 0}button{font:inherit;padding:7px 14px;border:1px solid #b9c0c8;border-radius:7px;background:#fff;color:inherit;cursor:pointer;white-space:nowrap}
+#play{background:#1257c9;border-color:#1257c9;color:#fff;font-weight:600;min-width:100px}#time{flex:1}label{flex:1;display:flex;flex-direction:column;gap:4px}
+#crew{display:flex;gap:6px}#crew button{padding:6px 12px}#crew button[aria-pressed=true]{background:#1b1f24;color:#fff;border-color:#1b1f24}
+#say{padding:12px 15px;border-radius:8px;background:#eef1f4;min-height:74px;font-size:17px;font-weight:600}#say.bad{background:#fde4e2;color:#8c1410}#say.ok{background:#dcf3e3;color:#0d4a26}#say small{display:block;font-size:14px;font-weight:400}
+.p{display:grid;grid-template-columns:78px 1fr 70px;gap:10px;align-items:center;margin-bottom:6px;font-variant-numeric:tabular-nums}.p b{white-space:nowrap}
+.tr{position:relative;height:26px;background:#e6e9ec;border-radius:5px;overflow:hidden;display:flex}.tr i{display:block;height:100%;opacity:.3}.tr u{position:absolute;top:0;bottom:0;width:3px;background:#d6281e}.tr s{position:absolute;inset:0 auto 0 0;overflow:hidden;display:flex}.tr s i{opacity:1;flex:none}
+#key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:#4a525b;margin:8px 0 0}#key i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px}
+#say.warn{background:#fff1c9;color:#6b4a00}.fx{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.fx button{text-align:left;font-size:14px;color:#1b1f24}.fx span{display:block;color:#4a525b;font-size:13px}</style></head><body>
+<h1>Get the source into the container<span class="sim">SIMULATED</span></h1><p>Click the floor to move the lead container (blue), then press Play.</p>
+<canvas id="c" width="1440" height="960"></canvas>
+<div class="row"><button id="play">Play</button><input id="time" type="range" min="0" max="1000" value="0" aria-label="Time"><button id="reset">Container by the front door</button></div>
+<div id="say"></div>
+<div class="row"><div><div style="margin-bottom:4px">People available</div><div id="crew"></div></div><label>Picking it up takes <b id="pv"></b><input id="pu" type="range" min="5" max="60" value="15"></label><label>Putting it away takes <b id="av"></b><input id="pa" type="range" min="5" max="60" value="10"></label></div>
+<div class="row"><label>Pole length <b id="lv"></b><input id="po" type="range" min="1" max="4" step="0.5" value="2"></label><label>Walking speed <b id="sv"></b><input id="sp" type="range" min="0.3" max="1.5" step="0.1" value="0.5"></label></div>
+<h2>Dose for each person</h2><div id="ppl"></div><div id="key"></div>
+<h2>What this assumes</h2><p id="as"></p>
+<script>
+const S=80,c=document.getElementById('c'),x=c.getContext('2d'),$=i=>document.getElementById(i);
+const words=['waiting','walking in','picking it up','taking over','carrying it','setting it down','putting it away','walking out','out'],kinds=[['Waiting','#9aa3ad',[0]],['Walking','#4f6b86',[1,7]],['Picking up','#b4540a',[2]],['Hand-off','#c79a12',[3,5]],['Carrying','#a3231a',[4]],['Putting away','#7a3b8f',[6]]];
+let D,run,C,crew=1,t=0,on=false,last=0,speed=4,ask=0;
+const mr=v=>(v/10).toFixed(0);const end=()=>!run||run.error?0:run.bad?run.bad.t:run.end;
+function mix(k,t,n){let i=k.findIndex(f=>f[0]>t);if(i<0)return k[k.length-1];if(i==0)return k[0];const a=k[i-1],b=k[i],f=(t-a[0])/(b[0]-a[0]);return a.map((v,j)=>j<n?v+(b[j]-v)*f:v)}
+async function go(){const my=++ask;on=false;$('pv').textContent=$('pu').value+' seconds';$('av').textContent=$('pa').value+' seconds';$('lv').textContent=$('po').value+' m';$('sv').textContent=(+$('sp').value).toFixed(1)+' m/s';
+ try{const r=await(await fetch(`/run?x=${C[0]}&z=${C[1]}&crew=${crew}&pick=${$('pu').value}&put=${$('pa').value}&pole=${$('po').value}&speed=${$('sp').value}`)).json();if(my!=ask)return;run=r;t=0;draw()}catch(e){run={error:'The preview stopped. Start it again with tools/hospital_preview.py'};draw()}}
+function glow(px,py,shut){const g=x.createRadialGradient(px,py,0,px,py,5.5*S),s=shut?.08:1;g.addColorStop(0,`rgba(214,40,30,${.75*s})`);g.addColorStop(.18,`rgba(240,120,30,${.5*s})`);g.addColorStop(.5,`rgba(250,200,60,${.25*s})`);g.addColorStop(1,'rgba(250,200,60,0)');x.fillStyle=g;x.fillRect(0,0,c.width,c.height)}
+function draw(){x.fillStyle='#fbfcfd';x.fillRect(0,0,c.width,c.height);const good=run&&!run.error,s=good?mix(run.src,t,3):[0,...D.source,0],q=[s[1]*S,s[2]*S];glow(...q,s[3]);
+ x.fillStyle='#d3d9df';for(const[a,b,w,h]of D.objects)x.fillRect((a-w)*S,(b-h)*S,2*w*S,2*h*S);
+ x.font='600 24px system-ui';x.textAlign='center';x.fillStyle='#69727c';for(const r of D.rooms)x.fillText(r.name,r.at[0]*S,r.at[1]*S-(r.name=='Hallway'?50:0));
+ x.strokeStyle='#2b3138';x.lineWidth=9;x.lineCap='round';x.beginPath();for(const w of D.walls){x.moveTo(w[0]*S,w[1]*S);x.lineTo(w[2]*S,w[3]*S)}x.stroke();
+ x.fillStyle='#1257c9';x.fillRect((C[0]-.3)*S,(C[1]-.3)*S,.6*S,.6*S);x.fillStyle='#fff';x.font='700 18px system-ui';x.fillText('LEAD',C[0]*S,C[1]*S+6);
+ if(!s[3]){x.fillStyle='#d6281e';x.beginPath();x.arc(...q,11,0,7);x.fill();x.strokeStyle='#fff';x.lineWidth=3;x.stroke()}
+ if(good){const now=run.people.map(p=>mix(p.k,t,4)),bad=run.bad&&t>=run.bad.t-1e-6?run.bad.person-1:-1;let line=0;
+  now.forEach((f,i)=>{const w=f[4]==0,p=[f[1]*S,f[2]*S+(w?line++*46:0)];if(f[4]==8&&t<run.end-1e-6&&i!=bad)return;const over=i==bad,busy=f[4]>=2&&f[4]<=6;
+   if(busy){x.strokeStyle='#5a4632';x.lineWidth=5;x.beginPath();x.moveTo(...p);x.lineTo(...q);x.stroke()}
+   if(f[4]==8)p[1]+=i*46;const m=[1,4,7].includes(f[4])&&!over?Math.sin(t*7.5)*9:0;x.fillStyle=over?'#c81e14':'#1b1f24';x.beginPath();x.ellipse(p[0]-9,p[1]+14+m,7,11,0,0,7);x.ellipse(p[0]+9,p[1]+14-m,7,11,0,0,7);x.fill();
+   x.fillStyle=over?'#e0352a':'#f0a51e';x.beginPath();x.ellipse(...p,22,16,0,0,7);x.fill();x.fillStyle='#fff';x.beginPath();x.arc(p[0],p[1]-5,13,0,7);x.fill();x.strokeStyle='#1b1f24';x.lineWidth=2;x.stroke();x.fillStyle='#1b1f24';x.font='700 17px system-ui';x.fillText(i+1,p[0],p[1]+1);
+   if(over){x.strokeStyle='#e0352a';x.lineWidth=6;x.beginPath();x.arc(...p,44,0,7);x.stroke()}});
+  const top=Math.max(1100,...run.people.map(p=>p.dose)),pc=v=>v/top*100;
+  $('ppl').innerHTML=run.people.map((p,i)=>{const seg=kinds.map(k=>`<i style="width:${pc(k[2].reduce((a,j)=>a+p.parts[j],0))}%;background:${k[1]}"></i>`).join('');return`<div class="p"><b>Person ${i+1}</b><div class="tr">${kinds.map(k=>`<i style="width:${pc(k[2].reduce((a,j)=>a+p.parts[j],0))}%;background:${k[1]}"></i>`).join('')}<s style="width:${pc(now[i][3])}%">${kinds.map(k=>`<i style="background:${k[1]};width:0" data-w="${pc(k[2].reduce((a,j)=>a+p.parts[j],0))}"></i>`).join('')}</s><u style="left:${pc(D.limit)}%"></u></div><span>${mr(now[i][3])} mrem</span></div>`}).join('');
+  document.querySelectorAll('.tr').forEach(r=>r.querySelectorAll('s i').forEach(i=>i.style.width=r.clientWidth*i.dataset.w/100+'px'))}else $('ppl').innerHTML='';
+ if(good)$('as').textContent=`${D.curies} Ci of Cs-137, one bare point source, made-up building. Limit 100 mrem for this job (an example: a health physicist sets the real one). Putting the container there is not played: about ${mr(run.placing)} mrem to whoever does it, if it takes ${run.placeSeconds/60} minutes. Times, pole and speed are estimates you can change. Handing over halfway sets the source on the floor. People who finish leave the area. Backup people, contamination and the pole bumping into walls are not simulated.`;$('time').value=end()?1000*t/end():0;$('play').textContent=on?'Pause':t>0&&t>=end()-1e-6?'Play again':'Play';say(good)}
+function say(good){const e=$('say');e.className='';if(!run)return e.textContent='...';if(!good){e.className='bad';return e.textContent=run.error}
+ const n=run.people.length,done=t>0&&t>=end()-1e-6;
+ if(done&&run.bad){e.className='bad';const f=run.fixes;e.innerHTML=run.bad.text[0].toUpperCase()+run.bad.text.slice(1)+`<small>${n>1?'The highest person would get':'The whole job would take'} ${mr(run.highest)} mrem. The limit is 100. ${f.length?'Any one of these fits:':'No single change we tried is enough. Combine a few, or use a robot.'}</small><div class="fx">${f.map((v,i)=>`<button data-i="${i}">${v.title}<span>Highest ${mr(v.highest)}, whole crew ${mr(v.crewDose)} mrem</span></button>`).join('')}</div>`;
+  e.querySelectorAll('button').forEach(b=>b.onclick=()=>{const v=f[b.dataset.i];C=[v.x,v.z];crew=v.crew;$('pu').value=v.pick;$('pa').value=v.put;$('po').value=v.pole;people();go()})}
+ else if(done){const tight=run.margin<.25;e.className=tight?'warn':'ok';e.innerHTML=`In the container, and ${n>1?(n==2?'both':'all '+n)+' people are':'they’re'} out under the limit${tight?', but it’s tight':''}.<small>Highest: ${mr(run.highest)} of 100 mrem. ${n>1?'Whole crew together: '+mr(run.crewDose)+' mrem. ':''}It breaks if the source is ${Math.floor(run.margin*100)}% stronger than you think. ${n<crew?(n==1?'1 person is':n+' people are')+' enough: sending more would only add dose. ':''}In this simulation. The team still decides.</small>`}
+ else{const a=t>0?run.people.map((p,i)=>[i+1,mix(p.k,t,4)[4]]).filter(v=>v[1]>0&&v[1]<8).map(v=>`Person ${v[0]} is ${words[v[1]]}`):[];e.textContent=t>0?a.join(' · '):'Ready'}}
+function tick(n){if(on){t=Math.min(t+(n-last)/1000*speed,end());if(t>=end())on=false;draw()}last=n;requestAnimationFrame(tick)}
+$('play').onclick=()=>{if(!end())return;if(t>=end()-1e-6)t=0;on=!on;draw()};$('time').oninput=e=>{on=false;t=end()*e.target.value/1000;draw()};for(const i of['pu','pa','po','sp'])$(i).oninput=go;
+$('reset').onclick=()=>{C=D.container;go()};c.onclick=e=>{const r=c.getBoundingClientRect();C=[+((e.clientX-r.left)/r.width*18).toFixed(2),+((e.clientY-r.top)/r.height*12).toFixed(2)];go()};
+function people(){$('crew').innerHTML=[1,2,3,4].map(n=>`<button aria-pressed="${n==crew}">${n}</button>`).join('');[...$('crew').children].forEach((b,i)=>b.onclick=()=>{crew=i+1;people();go()})}
+$('key').innerHTML=kinds.map(k=>`<span><i style="background:${k[1]}"></i>${k[0]}</span>`).join('')+'<span><i style="background:#d6281e;width:3px"></i>Limit, 100 mrem (1 mSv)</span>';
+(async()=>{D=await(await fetch('/room')).json();C=D.container;const h=new URLSearchParams(location.hash.slice(1));if(h.has('x'))C=[+h.get('x'),+h.get('z')];crew=+(h.get('crew')||1);for(const[k,i]of[['pick','pu'],['put','pa'],['pole','po'],['speed','sp']])if(h.has(k))$(i).value=h.get(k);people();await go();if(h.has('at')){t=end()*h.get('at');draw()}requestAnimationFrame(tick)})()
+</script></body></html>

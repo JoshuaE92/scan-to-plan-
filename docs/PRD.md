@@ -67,6 +67,12 @@ One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag 
   - Answers are checked against the facts by code, not judged by AI. Radiation stays SIMULATED; passing is never a clearance to enter.
   - Voice: the iPhone's own voice works today, offline. ElevenLabs is an idea for a better one; check its cost, key handling and internet need first.
   - Open: made-up scenarios on top of a real room, or only what was marked? One trainee, or a group?
+- S8 **Play the plan** (Joshua, Dec 24): choose the crew size, press Play, and watch simulated workers carry out the plan. It pauses where the plan breaks and says why in plain words; fix it and play again.
+  - Shows: each person's dose, leaving in time to walk out, swapping with the next person, whether the waiting spot is a bad one, whether the equipment can drive in from the entrance to its spot and back out. Next: a reading that comes back hotter than planned.
+  - Planning (watch the plan) is separate from Training (S7: do it yourself), but both can use the same engine. Seen in Workspace and in Walkthrough.
+  - Workers follow simple rules, not AI. Everything is SIMULATED; "no problems found" is never a clearance to enter.
+  - **Ways to do the job** (Joshua, Dec 25): say what the job is, how long it takes and what you have (a lead sheet, a long tool); the app tries each way with math, plays them side by side, and shows the one with the lowest dose of the ways it tried. Every number is listed as a fact with a source, from the plan, or an estimate. The team decides.
+  - **Get the source into the container** (Joshua, Dec 25), the first version to show: mark the source, the lead container and the door, press Play. One worker picks the source up with a pole, carries it to the container and leaves; the radiation moves with them. If the plan goes over the limit it pauses at the last moment to turn back and says why, then lists single changes that fit: distance and time first, more people last, because more people raise the crew's total dose. It uses the fewest people who fit and shows how much stronger the source could be before the plan breaks; move the container, change the step times or add people, and play again. With more people they take turns: one sets the source down, the next takes over; each gets less, the crew together gets more.
 
 ### Stretch
 - X1 Manchester real robot data replay (proof on real readings)

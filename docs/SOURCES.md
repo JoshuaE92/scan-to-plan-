@@ -77,6 +77,15 @@ Full notes with every URL: `research_notes/DOE problem spaces for METIL/` and `r
 | **ASSUMPTION (not from a source):** every wall is 10 cm of concrete-equivalent, so one wall passes e^(-1.81) = 16% of the dose rate. RoomPlan walls have zero thickness, so thickness/material is our labeled choice. Doors, windows and openings are treated as gaps (no shielding). | our choice, shown in the app Key as "assumed" | ❓ by design |
 | This is the narrow-beam attenuation coefficient; it ignores scatter ("buildup"), so real shielding passes somewhat more. Fine for a training simulation. | standard shielding practice | ⚠️ |
 
+## Lead shielding for the job planner (simulated; added Dec 25)
+
+**Source retrieval (Dec 25):** the 2 m pole, 15 s to pick up, 10 s to put away, 3 s to set down and 5 s to take over at a hand-off, 2 min to place the container, 5 cm lead container, the 120 Ci source and the 100 mrem job limit are EXAMPLES made up for testing, not from a source. **Read directly (Dec 25):** DOE-STD-1098-2017 (https://www.energy.gov/documents/doe-std-1098-2017pdf), article 311: efforts to reduce individual dose generally should not raise collective dose; article 211: special approval above 2,000 mrem in a year. Source recovery training slides citing IAEA (https://preparecenter.org/wp-content/uploads/2021/03/Adv-IRAPTER-Source-Recovery-6-3-13.pdf), slide 10: turn back at 10 R/h, total dose limit 5 R; IAEA's own document not checked. **Seen in a summary only:** OSHA 1910.120(q)(3): groups of two or more, backup standing by. The dose math uses the Cs-137 constant above and the lead value below.
+| Claim | Source | Status |
+|---|---|---|
+| 0.7 cm of lead stops half of the radiation from Cs-137 (half-value layer) | OSHA, Shielding Layer Examples: https://www.osha.gov/ionizing-radiation/introduction/shielding-layer-examples | ⚠️ read as a search excerpt (the page blocks automated reading); open it once to confirm |
+| Cross-check: NIST lead mu/rho 0.1248 at 0.6 MeV, 0.0887 at 0.8 MeV, density 11.35 gives 0.55 cm for an ideal narrow beam (interpolation is ours). OSHA's number shields less, so we use it. | https://physics.nist.gov/PhysRefData/XrayMassCoef/ElemTab/z82.html | ✅ |
+| **ESTIMATES (not from a source):** reach 1.4 m and 2.8 m, long tool 1.5x slower, 1 min to place the lead, 1.4 cm sheet | our placeholders until someone who does this work gives real ones | ❓ by design |
+
 ## Before-entry sheet (added Dec 22; how each is used: `METRICS.md`)
 | Claim | Source | Status |
 |---|---|---|

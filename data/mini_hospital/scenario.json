@@ -1,0 +1,75 @@
+{
+ "note": "MADE UP for testing",
+ "door": [
+  0.5,
+  6.1
+ ],
+ "source": [
+  16.9,
+  11.2
+ ],
+ "container": [
+  1.6,
+  5.6
+ ],
+ "source_isotope": "Cs-137",
+ "source_activity_Ci": 120,
+ "rooms": [
+  {
+   "name": "Reception",
+   "at": [
+    2.5,
+    2.5
+   ]
+  },
+  {
+   "name": "Exam room",
+   "at": [
+    7.5,
+    2.5
+   ]
+  },
+  {
+   "name": "Supplies",
+   "at": [
+    12,
+    2.5
+   ]
+  },
+  {
+   "name": "Office",
+   "at": [
+    16,
+    2.5
+   ]
+  },
+  {
+   "name": "Ward A",
+   "at": [
+    3,
+    9.6
+   ]
+  },
+  {
+   "name": "Ward B",
+   "at": [
+    9,
+    9.6
+   ]
+  },
+  {
+   "name": "Treatment room",
+   "at": [
+    15,
+    9.6
+   ]
+  },
+  {
+   "name": "Hallway",
+   "at": [
+    9,
+    6.1
+   ]
+  }
+ ]
+}

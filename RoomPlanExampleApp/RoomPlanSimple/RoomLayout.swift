@@ -27,6 +27,7 @@ struct Footprint2D {
     let axisZ: SIMD2<Float>      // unit vector along the box's depth
     let halfWidth: Float
     let halfDepth: Float
+    var top: Float = .infinity   // how high it reaches above the floor, in meters. Unknown = treat it as tall
 
     func contains(_ p: SIMD2<Float>, margin: Float = 0) -> Bool {
         let d = p - center
@@ -87,9 +88,14 @@ struct RoomLayout {
                 if key != "windows" { g.passages.append(line(c, ax, dims.x)); g.passageHeights.append(dims.y) }
             }
         }
+        // A scan's floor is not at height 0: it is where the walls start
+        let height = { (item: [String: Any]) in (item["transform"] as? [NSNumber]).flatMap { $0.count == 16 ? $0[13].floatValue : nil } }
+        let floorY = (json["walls"] as? [[String: Any]] ?? []).compactMap { w in frame(of: w).flatMap { f in height(w).map { $0 - f.3.y / 2 } } }.min()
         for item in json["objects"] as? [[String: Any]] ?? [] {
             if let (c, ax, az, dims) = frame(of: item) {
-                g.objects.append(Footprint2D(center: c, axisX: ax, axisZ: az, halfWidth: dims.x / 2, halfDepth: dims.z / 2))
+                var top = Float.infinity
+                if let floorY, let y = height(item) { top = y + dims.y / 2 - floorY }
+                g.objects.append(Footprint2D(center: c, axisX: ax, axisZ: az, halfWidth: dims.x / 2, halfDepth: dims.z / 2, top: top))
             }
         }
         return g
