@@ -7,6 +7,7 @@ The same fields will hold AI suggestions later ("source": "ai", "status": "pendi
 Pure Foundation + simd, so the math and the file format are tested on the Mac.
 */
 
+import CoreGraphics
 import Foundation
 import simd
 
@@ -172,5 +173,28 @@ enum RayMath {
         let t = simd_dot(center - origin, d)
         guard t > 0 else { return nil }
         return simd_length(origin + d * t - center) <= radius ? t : nil
+    }
+}
+
+/// Which pin did you tap? Decided on the screen, in points, so what you see is what you hit, at any model size.
+/// (Before, every pin had a big invisible ball in the room and the one closest to the camera won: you got the chair next to your tag.)
+struct PinOnScreen {
+    let id: String
+    let parts: [CGRect]             // its label and its ball
+    let isPending: Bool
+    let depth: Float                // meters from the camera
+
+    static let reach: CGFloat = 22  // a finger is about 44 points wide
+
+    /// The pins under your finger. More than one = they overlap right there, so ask. Nothing right under it: the nearest within reach.
+    static func tapped(_ point: CGPoint, _ pins: [PinOnScreen]) -> [String] {
+        func gap(_ pin: PinOnScreen) -> CGFloat {
+            pin.parts.map { r in hypot(max(r.minX - point.x, 0, point.x - r.maxX), max(r.minY - point.y, 0, point.y - r.maxY)) }.min() ?? .infinity
+        }
+        let under = pins.filter { gap($0) == 0 }
+        guard under.isEmpty else {  // tags people made or confirmed first, then the closest to the camera
+            return under.sorted { ($0.isPending ? 1 : 0, $0.depth) < ($1.isPending ? 1 : 0, $1.depth) }.map(\.id)
+        }
+        return pins.map { (gap($0), $0) }.filter { $0.0 <= reach }.min { $0.0 < $1.0 }.map { [$0.1.id] } ?? []
     }
 }

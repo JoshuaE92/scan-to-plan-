@@ -46,6 +46,9 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     private var yaw: Float = 0                 // radians, turning left/right (0 = looking toward -z)
     private var pitch: Float = 0               // radians, looking up/down
 
+    /// The Workspace under this screen owns the tags, so it opens the card
+    var openTag: ((_ id: String, _ screen: UIViewController, _ whenGone: @escaping () -> Void) -> Void)?
+
     init(scan: ScanFolder, room: CapturedRoom) {
         self.scan = scan
         self.room = room
@@ -375,6 +378,20 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         if let measure, measure.isOn {
             _ = measure.handleTap(ray: arView.ray(through: point).map { ($0.origin, $0.direction) })
             return
+        }
+        // A pin, unless a wall or an object is in front of it
+        if equipment?.isWaitingForTap != true, let sceneAnchor {
+            let eye = arView.cameraTransform.translation
+            let clear = arView.hitTest(point).first.map { simd_length($0.position - eye) + 0.5 } ?? .infinity
+            let found = TagLayer.tapped(point, in: arView, room: sceneAnchor, tags: TagStore.load(from: scan.url.appendingPathComponent("tags.json")), maxDepth: clear)
+            if !found.isEmpty {
+                tapMarker.isEnabled = false
+                TagLayer.choose(found, at: point, on: self) { [weak self] tag in
+                    guard let self else { return }
+                    self.openTag?(tag.id, self) { [weak self] in self?.showDoing() }
+                }
+                return
+            }
         }
         if let equipment, let ray = arView.ray(through: point) {
             var floor: SIMD2<Float>?

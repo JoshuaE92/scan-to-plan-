@@ -18,6 +18,7 @@ final class TagCardModel: ObservableObject {
     let change: (@escaping (inout Tag) -> Void) -> Void
     let delete: () -> Void
     var close: () -> Void = {}
+    var showPhoto: (() -> Void)?            // nil = not tied to a scanned object
 
     init(_ tag: Tag, colors: [String: Int], isNew: Bool, isClosed: Bool, change: @escaping (@escaping (inout Tag) -> Void) -> Void, delete: @escaping () -> Void) {
         self.tag = tag
@@ -73,6 +74,14 @@ struct TagCard: View {
                         person(who, tag.source == "human" ? "changed it last" : tag.status == "edited" ? "gave it this name" : "confirmed the name", tag.updatedAt)
                     }
                 }
+                if tag.isPending || model.showPhoto != nil {
+                    Section {
+                        if tag.isPending, !model.isClosed {
+                            Button { model.change { $0 = AutoLabel.confirm($0) } } label: { Label("Yes, it's a \(tag.label)", systemImage: "checkmark.circle.fill") }
+                        }
+                        if let photo = model.showPhoto { Button(action: photo) { Label("See the scan photo", systemImage: "photo") } }
+                    } header: { if tag.isPending { Text("Nobody confirmed this name yet") } }
+                }
                 Section("Notes") {
                     if tag.shownNotes.isEmpty { Text(model.isClosed ? "No notes." : "No notes yet.").foregroundStyle(.secondary) }
                     ForEach(tag.shownNotes) { note in
@@ -116,7 +125,7 @@ struct TagCard: View {
                     if tag.avoidSetBy == "app" { Text("Marked red by the app because of its name. If you change that, your choice stays.") }
                 }
                 if !model.isClosed, !model.isNew {
-                    Button("Delete tag", role: .destructive) { model.delete(); model.close() }
+                    Button(tag.isPending ? "No, remove this tag" : "Delete tag", role: .destructive) { model.delete(); model.close() }
                 }
             }
             .navigationTitle(model.isNew ? "New tag" : "Tag")
@@ -149,7 +158,7 @@ struct TagCard: View {
     private func saveName() {
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !model.isClosed, !typed.isEmpty, typed != tag.label else { return }
-        model.change { $0.label = typed }
+        model.change { if $0.isPending { $0 = AutoLabel.confirm($0, newLabel: typed) } else { $0.label = typed } }
     }
 
     private func saveNote() {

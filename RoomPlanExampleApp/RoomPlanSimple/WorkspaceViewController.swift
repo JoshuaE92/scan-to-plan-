@@ -189,23 +189,23 @@ enum RoomPictures {
     private static let queue = DispatchQueue(label: "room-pictures", qos: .userInitiated)       // one at a time
 
     /// Changes when anything in the picture does
-    private static func key(_ folder: URL) -> NSString {
+    private static func key(_ folder: URL, _ size: CGSize) -> NSString {
         let times = ["room.json", "heatmap.json", "tags.json", "route.json", "equipment.json"].map { name -> String in
             let date = (try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(name).path))?[.modificationDate] as? Date
             return date.map { String(Int($0.timeIntervalSince1970 * 1000)) } ?? "-"
         }
-        return (folder.path + times.joined(separator: " ")) as NSString
+        return (folder.path + times.joined(separator: " ") + " \(Int(size.width))x\(Int(size.height))") as NSString
     }
 
-    static func ready(_ folder: URL) -> UIImage? { memory.object(forKey: key(folder)) }
+    static func ready(_ folder: URL, size: CGSize = RoomRow.pictureSize) -> UIImage? { memory.object(forKey: key(folder, size)) }
 
-    static func make(_ folder: URL) async -> UIImage? {
+    static func make(_ folder: URL, size: CGSize = RoomRow.pictureSize) async -> UIImage? {
         await withCheckedContinuation { done in
             queue.async {
-                let key = key(folder)
+                let key = key(folder, size)
                 if let image = memory.object(forKey: key) { done.resume(returning: image); return }
-                let size = CGSize(width: RoomRow.pictureSize.width * 3, height: RoomRow.pictureSize.height * 3)
-                let image = RoomPicture.draw(folder: folder, size: size).map { UIImage(cgImage: $0, scale: 3, orientation: .up) }
+                let pixels = CGSize(width: size.width * 3, height: size.height * 3)
+                let image = RoomPicture.draw(folder: folder, size: pixels).map { UIImage(cgImage: $0, scale: 3, orientation: .up) }
                 if let image { memory.setObject(image, forKey: key) }
                 done.resume(returning: image)
             }

@@ -2,283 +2,144 @@
 //  HomeViewController.swift
 //  RoomPlanSimple
 //
-//  Modern home screen with quick actions and recent scans
+//  Home screen: your rooms first (rewritten for Scan-to-Plan)
 //
 
 import UIKit
 import RoomPlan
 
+/// Scan-to-Plan: the look of the home screen. One accent color, the violet of the route, because red to green already mean radiation.
+enum HomeStyle {
+    static let accent = UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.68, green: 0.54, blue: 1.0, alpha: 1)
+        : UIColor(red: 0.42, green: 0.24, blue: 0.86, alpha: 1) }
+    static let button = UIColor(red: 0.42, green: 0.24, blue: 0.86, alpha: 1)       // under white text, light and dark mode
+    static let corner: CGFloat = 20
+}
+
+/// Home, from top to bottom: the room you worked on last (big), a few more, the robot survey.
+/// New scan is a button at the bottom, only on a phone that can scan.
 @MainActor
 class HomeViewController: UIViewController {
 
-    // MARK: - UI Components
-
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
-
-    private let headerLabel = UILabel()
+    private let roomsStack = UIStackView()
     private let newScanButton = UIButton(type: .system)
-    private let helpButton = UIButton(type: .system)
-    private let workspaceButton = UIButton(type: .system)   // Scan-to-Plan
-
-    private let recentScansLabel = UILabel()
-    private let recentScansStack = UIStackView()
-    private let emptyStateLabel = UILabel()
-
-    private let featuresLabel = UILabel()
-    private let featuresStack = UIStackView()
-
+    private let canScan = RoomCaptureSession.isSupported
+    private static let roomsShown = 4
     private var isStartingScan = false
-    private var activityIndicator: UIActivityIndicatorView?
 
     // MARK: - Lifecycle
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        setupUI()
-        checkDeviceCapability()
+        title = "Scan-to-Plan"
+        view.backgroundColor = .systemGroupedBackground
+        view.tintColor = HomeStyle.accent
+        setupNavigationBar()
+        setupScrollView()
+        if canScan { setupNewScanButton() }
+
+        contentStack.addArrangedSubview(header("Rooms", button: "See all") { [weak self] in self?.showWorkspace() })
+        roomsStack.axis = .vertical
+        roomsStack.spacing = 12
+        contentStack.addArrangedSubview(roomsStack)
+        contentStack.setCustomSpacing(32, after: roomsStack)
+        contentStack.addArrangedSubview(header("Real robot data"))
+        contentStack.addArrangedSubview(robotRow())
+        if !canScan { contentStack.addArrangedSubview(cannotScanNote()) }
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        updateRecentScans()
+        showRooms()
     }
 
     // MARK: - Setup
 
-    private func setupUI() {
-        view.backgroundColor = .systemBackground
-        title = L10n.Home.title.localized
-
-        setupNavigationBar()
-        setupScrollView()
-        setupHeader()
-        setupActionButtons()
-        setupRecentScans()
-        setupFeatures()
-    }
-
     private func setupNavigationBar() {
-        // Settings button
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            image: UIImage(systemName: "gear"),
-            style: .plain,
-            target: self,
-            action: #selector(showSettings)
-        )
+        let settings = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: self, action: #selector(showSettings))
+        settings.accessibilityLabel = L10n.Settings.title.localized
+        let help = UIBarButtonItem(image: UIImage(systemName: "questionmark"), style: .plain, target: self, action: #selector(showHelp))
+        help.accessibilityLabel = L10n.Help.title.localized
+        navigationItem.rightBarButtonItems = [settings, help]
     }
 
     private func setupScrollView() {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.alwaysBounceVertical = true
         view.addSubview(scrollView)
-
         contentStack.axis = .vertical
-        contentStack.spacing = 32
-        contentStack.alignment = .fill
+        contentStack.spacing = 12
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         scrollView.addSubview(contentStack)
-
+        let inside = scrollView.contentLayoutGuide
         NSLayoutConstraint.activate([
-            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-
-            contentStack.topAnchor.constraint(equalTo: scrollView.topAnchor, constant: 24),
-            contentStack.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor, constant: 20),
-            contentStack.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: -20),
-            contentStack.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -24),
-            contentStack.widthAnchor.constraint(equalTo: scrollView.widthAnchor, constant: -40)
+            contentStack.topAnchor.constraint(equalTo: inside.topAnchor, constant: 8),
+            contentStack.bottomAnchor.constraint(equalTo: inside.bottomAnchor, constant: -24),
+            contentStack.centerXAnchor.constraint(equalTo: scrollView.frameLayoutGuide.centerXAnchor),
+            contentStack.leadingAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20),
+            contentStack.widthAnchor.constraint(lessThanOrEqualToConstant: 640),       // iPad, Mac and landscape: not wall to wall
         ])
+        let fill = contentStack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20)
+        fill.priority = .defaultHigh
+        fill.isActive = true
     }
 
-    private func setupHeader() {
-        headerLabel.text = L10n.Home.header.localized
-        headerLabel.font = .systemFont(ofSize: 28, weight: .bold)
-        headerLabel.textAlignment = .center
-        contentStack.addArrangedSubview(headerLabel)
-    }
-
-    private func setupActionButtons() {
-        let buttonsStack = UIStackView()
-        buttonsStack.axis = .vertical
-        buttonsStack.spacing = 16
-        buttonsStack.distribution = .fillEqually
-
-        // New Scan Button
-        configureButton(
-            newScanButton,
-            title: L10n.Home.NewScan.title.localized,
-            subtitle: L10n.Home.NewScan.subtitle.localized,
-            icon: "cube.transparent.fill",
-            backgroundColor: .systemBlue
-        )
+    /// Always in reach of the thumb. The list scrolls behind it.
+    private func setupNewScanButton() {
+        var c = UIButton.Configuration.filled()
+        c.title = "New scan"
+        c.image = UIImage(systemName: "viewfinder")
+        c.imagePadding = 8
+        c.cornerStyle = .capsule
+        c.baseBackgroundColor = HomeStyle.button
+        c.baseForegroundColor = .white
+        c.contentInsets = .init(top: 16, leading: 28, bottom: 16, trailing: 28)
+        c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .preferredFont(forTextStyle: .headline); return a }
+        newScanButton.configuration = c
         newScanButton.addTarget(self, action: #selector(startScan), for: .touchUpInside)
-
-        // Scan-to-Plan: every room, to open, edit, copy or import (WorkspaceViewController)
-        configureButton(
-            workspaceButton,
-            title: "My rooms",
-            subtitle: "Open, edit or import a room",
-            icon: "map.fill",
-            backgroundColor: .systemPurple
-        )
-        workspaceButton.addTarget(self, action: #selector(showWorkspace), for: .touchUpInside)
-
-        // Help Button
-        configureButton(
-            helpButton,
-            title: L10n.Home.Help.title.localized,
-            subtitle: L10n.Home.Help.subtitle.localized,
-            icon: "questionmark.circle.fill",
-            backgroundColor: .systemOrange
-        )
-        helpButton.addTarget(self, action: #selector(showHelp), for: .touchUpInside)
-
-        buttonsStack.addArrangedSubview(newScanButton)
-        buttonsStack.addArrangedSubview(workspaceButton)
-        buttonsStack.addArrangedSubview(helpButton)
-
-        contentStack.addArrangedSubview(buttonsStack)
-    }
-
-    private func configureButton(_ button: UIButton, title: String, subtitle: String, icon: String, backgroundColor: UIColor) {
-        var config = UIButton.Configuration.filled()
-        config.baseBackgroundColor = backgroundColor
-        config.cornerStyle = .large
-        config.contentInsets = NSDirectionalEdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
-
-        var titleAttr = AttributedString(title)
-        titleAttr.font = .systemFont(ofSize: 20, weight: .semibold)
-        config.attributedTitle = titleAttr
-
-        var subtitleAttr = AttributedString(subtitle)
-        subtitleAttr.font = .systemFont(ofSize: 14)
-        config.attributedSubtitle = subtitleAttr
-
-        config.image = UIImage(systemName: icon)
-        config.imagePlacement = .leading
-        config.imagePadding = 12
-        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 28)
-
-        button.configuration = config
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.heightAnchor.constraint(equalToConstant: 80).isActive = true
-    }
-
-    private func setupRecentScans() {
-        recentScansLabel.text = "Latest rooms"
-        recentScansLabel.font = .systemFont(ofSize: 22, weight: .semibold)
-        contentStack.addArrangedSubview(recentScansLabel)
-
-        recentScansStack.axis = .vertical
-        recentScansStack.spacing = 12
-        contentStack.addArrangedSubview(recentScansStack)
-
-        emptyStateLabel.text = "No rooms yet. Scan one, or import a scan in My rooms."
-        emptyStateLabel.font = .systemFont(ofSize: 16)
-        emptyStateLabel.textColor = .secondaryLabel
-        emptyStateLabel.textAlignment = .center
-        emptyStateLabel.numberOfLines = 0
-        emptyStateLabel.isHidden = true
-        contentStack.addArrangedSubview(emptyStateLabel)
-    }
-
-    private func setupFeatures() {
-        featuresLabel.text = L10n.Home.features.localized
-        featuresLabel.font = .systemFont(ofSize: 22, weight: .semibold)
-        contentStack.addArrangedSubview(featuresLabel)
-
-        featuresStack.axis = .vertical
-        featuresStack.spacing = 12
-
-        let features = [
-            ("cube.transparent", L10n.Feature.capture3DTitle.localized, L10n.Feature.capture3DDescription.localized),
-            ("wifi", L10n.Feature.wifiHeatmapTitle.localized, L10n.Feature.wifiHeatmapDescription.localized),
-            ("camera.fill", L10n.Feature.photoCaptureTitle.localized, L10n.Feature.photoCaptureDescription.localized),
-            ("square.and.arrow.up", L10n.Feature.exportTitle.localized, L10n.Feature.exportDescription.localized),
-            ("icloud.fill", L10n.Feature.icloudTitle.localized, L10n.Feature.icloudDescription.localized)
-        ]
-
-        for (icon, title, description) in features {
-            let featureView = createFeatureView(icon: icon, title: title, description: description)
-            featuresStack.addArrangedSubview(featureView)
-        }
-
-        contentStack.addArrangedSubview(featuresStack)
-    }
-
-    private func createFeatureView(icon: String, title: String, description: String) -> UIView {
-        let container = UIView()
-        container.backgroundColor = .secondarySystemBackground
-        container.layer.cornerRadius = 12
-        container.translatesAutoresizingMaskIntoConstraints = false
-
-        let iconView = UIImageView(image: UIImage(systemName: icon))
-        iconView.tintColor = .systemBlue
-        iconView.contentMode = .scaleAspectFit
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-
-        let titleLabel = UILabel()
-        titleLabel.text = title
-        titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        let descLabel = UILabel()
-        descLabel.text = description
-        descLabel.font = .systemFont(ofSize: 14)
-        descLabel.textColor = .secondaryLabel
-        descLabel.numberOfLines = 0
-        descLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        container.addSubview(iconView)
-        container.addSubview(titleLabel)
-        container.addSubview(descLabel)
-
+        newScanButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(newScanButton)
         NSLayoutConstraint.activate([
-            container.heightAnchor.constraint(greaterThanOrEqualToConstant: 60),
-
-            iconView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
-            iconView.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 32),
-            iconView.heightAnchor.constraint(equalToConstant: 32),
-
-            titleLabel.topAnchor.constraint(equalTo: container.topAnchor, constant: 12),
-            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 12),
-            titleLabel.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
-
-            descLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
-            descLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            descLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
-            descLabel.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12)
+            newScanButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            newScanButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
         ])
-
-        return container
+        scrollView.contentInset.bottom = 80
     }
 
-    // MARK: - Recent Scans
+    // MARK: - Pieces
 
-    private func updateRecentScans() {
-        // Clear existing
-        recentScansStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-
-        let rooms = ScanLibrary.list()
-        recentScansLabel.isHidden = rooms.isEmpty
-        recentScansStack.isHidden = rooms.isEmpty
-        emptyStateLabel.isHidden = !rooms.isEmpty
-        for room in rooms.prefix(3) { recentScansStack.addArrangedSubview(createRoomCard(for: room)) }
+    private func header(_ text: String, button: String? = nil, action: (() -> Void)? = nil) -> UIView {
+        let label = UILabel()
+        label.text = text
+        label.font = .preferredFont(forTextStyle: .title2).bold
+        label.adjustsFontForContentSizeCategory = true
+        label.accessibilityTraits = .header
+        let row = UIStackView(arrangedSubviews: [label])
+        row.alignment = .firstBaseline
+        row.distribution = .equalSpacing
+        if let button, let action {
+            let more = UIButton(type: .system, primaryAction: UIAction(title: button) { _ in action() })
+            more.titleLabel?.font = .preferredFont(forTextStyle: .body)
+            more.titleLabel?.adjustsFontForContentSizeCategory = true
+            more.accessibilityLabel = "See all rooms, join or import"
+            more.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            row.addArrangedSubview(more)
+        }
+        return row
     }
 
-    private func createRoomCard(for room: ScanFolder) -> UIView {
-        let card = UIControl()
-        card.backgroundColor = .secondarySystemBackground
-        card.layer.cornerRadius = 12
-        card.isAccessibilityElement = true
-        card.accessibilityTraits = .button
-        card.accessibilityLabel = "\(room.title), \(room.status)"
-        card.addAction(UIAction { [weak self] _ in self?.present(WorkspaceViewController.opening(ScanLibrary.current(of: room.name)), animated: true) }, for: .touchUpInside)
-
-        let content = UIListContentView(configuration: RoomRow.content(room, picture: RoomPictures.ready(room.url)))
+    /// A rounded surface that dims while it's pressed
+    private func card(_ content: UIView, label: String, action: @escaping () -> Void) -> UIView {
+        let card = HomeCard()
+        card.accessibilityLabel = label
+        card.addAction(UIAction { _ in action() }, for: .touchUpInside)
         content.isUserInteractionEnabled = false
         content.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(content)
@@ -288,31 +149,126 @@ class HomeViewController: UIViewController {
             content.leadingAnchor.constraint(equalTo: card.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: card.trailingAnchor),
         ])
-        Task { [weak content] in
-            let picture = await RoomPictures.make(room.url)
-            content?.configuration = RoomRow.content(room, picture: picture)
-        }
         return card
     }
 
-    // MARK: - Device Check
-
-    private func checkDeviceCapability() {
-        if !RoomCaptureSession.isSupported {
-            newScanButton.isEnabled = false
-            newScanButton.alpha = 0.5
-            var config = newScanButton.configuration
-            config?.attributedSubtitle = AttributedString(L10n.Home.NewScan.noLidar.localized)
-            newScanButton.configuration = config
-
-            #if DEBUG
-            print("⚠️  LiDAR not available - Scanning disabled, but viewing saved rooms is still available")
-            #endif
-        } else {
-            #if DEBUG
-            print("✅ LiDAR available - Full scanning functionality enabled")
-            #endif
+    private func robotRow() -> UIView {
+        var c = UIListContentConfiguration.subtitleCell()
+        c.text = "Robot survey"
+        c.secondaryText = "Real readings from a real robot"
+        c.textProperties.font = .preferredFont(forTextStyle: .headline)
+        c.secondaryTextProperties.color = .secondaryLabel
+        c.image = UIImage(systemName: "dot.radiowaves.left.and.right")
+        c.imageProperties.tintColor = HomeStyle.accent
+        c.imageProperties.preferredSymbolConfiguration = .init(pointSize: 22, weight: .medium)
+        c.directionalLayoutMargins = .init(top: 16, leading: 16, bottom: 16, trailing: 16)
+        return card(UIListContentView(configuration: c), label: "Robot survey, real readings from a real robot") { [weak self] in
+            self?.present(RobotSurveyViewController.opening(), animated: true)
         }
+    }
+
+    private func cannotScanNote() -> UIView {
+        let label = UILabel()
+        label.text = "This device has no LiDAR, so it can't make a new scan. Everything else works here."
+        label.font = .preferredFont(forTextStyle: .footnote)
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = .secondaryLabel
+        label.numberOfLines = 0
+        return label
+    }
+
+    // MARK: - Rooms
+
+    private func showRooms() {
+        roomsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let rooms = ScanLibrary.list().prefix(Self.roomsShown)
+        if let first = rooms.first { roomsStack.addArrangedSubview(bigCard(first)) } else { roomsStack.addArrangedSubview(emptyCard()) }
+        for room in rooms.dropFirst() { roomsStack.addArrangedSubview(smallCard(room)) }
+    }
+
+    private func open(_ room: ScanFolder) {
+        present(WorkspaceViewController.opening(ScanLibrary.current(of: room.name)), animated: true)
+    }
+
+    /// The newest room: a wide picture of the model with its name under it
+    private func bigCard(_ room: ScanFolder) -> UIView {
+        let size = CGSize(width: 390, height: 230)
+        let picture = UIImageView(image: RoomPictures.ready(room.url, size: size))
+        picture.backgroundColor = UIColor(red: 0.11, green: 0.13, blue: 0.17, alpha: 1)       // the picture's own background
+        picture.contentMode = .scaleAspectFill
+        picture.clipsToBounds = true
+        picture.setContentHuggingPriority(.defaultLow, for: .vertical)
+        picture.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        picture.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        picture.heightAnchor.constraint(equalTo: picture.widthAnchor, multiplier: size.height / size.width).isActive = true
+
+        // The heat map is never shown without saying so (sources.json = we simulated it)
+        let isSimulated = ["heatmap.json", "sources.json"].allSatisfy { FileManager.default.fileExists(atPath: room.url.appendingPathComponent($0).path) }
+        if isSimulated { addSimulatedBadge(to: picture) }
+
+        var c = UIListContentConfiguration.subtitleCell()
+        c.text = room.title
+        c.secondaryText = room.status
+        c.textProperties.font = .preferredFont(forTextStyle: .headline)
+        c.secondaryTextProperties.font = .preferredFont(forTextStyle: .subheadline)
+        c.secondaryTextProperties.color = .secondaryLabel
+        c.textToSecondaryTextVerticalPadding = 2
+        c.directionalLayoutMargins = .init(top: 12, leading: 16, bottom: 14, trailing: 16)
+        let column = UIStackView(arrangedSubviews: [picture, UIListContentView(configuration: c)])
+        column.axis = .vertical
+        if picture.image == nil {
+            Task { [weak picture] in
+                let image = await RoomPictures.make(room.url, size: size)
+                guard let picture else { return }
+                UIView.transition(with: picture, duration: 0.2, options: .transitionCrossDissolve) { picture.image = image }
+            }
+        }
+        return card(column, label: "\(room.title), \(room.status)\(isSimulated ? ", simulated radiation" : "")") { [weak self] in self?.open(room) }
+    }
+
+    private func addSimulatedBadge(to picture: UIView) {
+        let label = UILabel()
+        label.text = "SIMULATED"
+        label.font = .systemFont(ofSize: 11, weight: .bold)
+        label.textColor = .white
+        let badge = UIView()
+        badge.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+        badge.layer.cornerRadius = 11
+        for v in [label, badge] { v.translatesAutoresizingMaskIntoConstraints = false }
+        badge.addSubview(label)
+        picture.addSubview(badge)
+        NSLayoutConstraint.activate([
+            badge.topAnchor.constraint(equalTo: picture.topAnchor, constant: 12),
+            badge.leadingAnchor.constraint(equalTo: picture.leadingAnchor, constant: 12),
+            badge.heightAnchor.constraint(equalToConstant: 22),
+            label.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: badge.leadingAnchor, constant: 9),
+            label.trailingAnchor.constraint(equalTo: badge.trailingAnchor, constant: -9),
+        ])
+    }
+
+    private func smallCard(_ room: ScanFolder) -> UIView {
+        let ready = RoomPictures.ready(room.url)
+        let content = UIListContentView(configuration: RoomRow.content(room, picture: ready))
+        if ready == nil {
+            Task { [weak content] in
+                let picture = await RoomPictures.make(room.url)
+                content?.configuration = RoomRow.content(room, picture: picture)
+            }
+        }
+        return card(content, label: "\(room.title), \(room.status)") { [weak self] in self?.open(room) }
+    }
+
+    private func emptyCard() -> UIView {
+        var c = UIListContentConfiguration.subtitleCell()
+        c.text = "No rooms yet"
+        c.secondaryText = canScan ? "Tap New scan, or tap here to import one or join someone's live room." : "Tap here to import a scan or join someone's live room."
+        c.textProperties.font = .preferredFont(forTextStyle: .headline)
+        c.secondaryTextProperties.color = .secondaryLabel
+        c.image = UIImage(systemName: "cube.transparent")
+        c.imageProperties.tintColor = HomeStyle.accent
+        c.directionalLayoutMargins = .init(top: 24, leading: 16, bottom: 24, trailing: 16)
+        return card(UIListContentView(configuration: c), label: "No rooms yet. Import or join one") { [weak self] in self?.showWorkspace() }
     }
 
     // MARK: - Actions
@@ -377,4 +333,24 @@ class HomeViewController: UIViewController {
         alert.addAction(UIAlertAction(title: L10n.Common.ok.localized, style: .default))
         present(alert, animated: true)
     }
+}
+
+private final class HomeCard: UIControl {
+    init() {
+        super.init(frame: .zero)
+        backgroundColor = .secondarySystemGroupedBackground
+        layer.cornerRadius = HomeStyle.corner
+        layer.cornerCurve = .continuous
+        clipsToBounds = true
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var isHighlighted: Bool { didSet { alpha = isHighlighted ? 0.6 : 1 } }
+}
+
+private extension UIFont {
+    var bold: UIFont { fontDescriptor.withSymbolicTraits(.traitBold).map { UIFont(descriptor: $0, size: 0) } ?? self }
 }

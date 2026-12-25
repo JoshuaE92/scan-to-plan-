@@ -58,5 +58,14 @@ check("next time it does only the rest", rest.groups.flatMap { $0 }.compactMap(\
 let gap = await label(objects, ShakyLabeler(groupsLeft: 9, silent: ["B"])).groups.flatMap { $0 }
 check("an object the AI skipped is asked about again", AutoLabel.unlabeled(objects, existing: gap).map(\.id) == ["B"])
 
+func pin(_ id: String, _ x: CGFloat, pending: Bool = false, depth: Float = 2) -> PinOnScreen {
+    PinOnScreen(id: id, parts: [CGRect(x: x, y: 0, width: 60, height: 20), CGRect(x: x + 20, y: 30, width: 20, height: 40)], isPending: pending, depth: depth)
+}
+let myTag = pin("mine", 100), chair = pin("chair", 165, pending: true, depth: 1)       // the chair is closer to the camera
+check("tap: the pin under your finger, not a closer one next to it", PinOnScreen.tapped(CGPoint(x: 155, y: 10), [chair, myTag]) == ["mine"])
+check("tap: the chair when you do tap the chair", PinOnScreen.tapped(CGPoint(x: 200, y: 10), [chair, myTag]) == ["chair"])
+check("tap: just next to a pin still counts, far away doesn't", PinOnScreen.tapped(CGPoint(x: 85, y: 10), [chair, myTag]) == ["mine"] && PinOnScreen.tapped(CGPoint(x: 60, y: 10), [chair, myTag]).isEmpty)
+check("tap: two on top of each other = both, yours first", PinOnScreen.tapped(CGPoint(x: 130, y: 10), [pin("chair", 110, pending: true, depth: 1), myTag]) == ["mine", "chair"])
+
 print(failed == 0 ? "ALL PASS" : "\(failed) FAILED")
 exit(failed == 0 ? 0 : 1)

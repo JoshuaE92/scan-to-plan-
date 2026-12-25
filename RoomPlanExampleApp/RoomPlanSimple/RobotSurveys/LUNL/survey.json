@@ -1,0 +1,8 @@
+{
+ "object_height_assumed_m": 1.0,
+ "source": "University of Manchester, LUNL Gamma Radiation Dataset and SLAM Map, CC BY 4.0",
+ "title": "LUNL (robot survey)",
+ "unit": "counts per second",
+ "url": "https://figshare.manchester.ac.uk/articles/dataset/LUNL_Gamma_Radiation_Dataset_and_SLAM_Map/14152268",
+ "wall_height_assumed_m": 2.5
+}
