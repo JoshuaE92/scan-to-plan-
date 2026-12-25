@@ -7,3 +7,6 @@ scan_*/
 
 # Downloaded test photos (listed with licenses in data/identify_test/photos.json)
 data/identify_test/photos/
+
+# macOS folder settings
+.DS_Store
