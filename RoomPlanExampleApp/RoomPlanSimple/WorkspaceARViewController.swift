@@ -78,6 +78,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var addTagMode = false
     private weak var tagCard: TagCardModel?                 // the open tag, so the others' changes show up in it
     private var openTagName: String?
+    private var wasReconnecting = false
     private var team = Team()                               // everyone's color (team.json)
     private var lastRoute: RouteFile?                       // what route.json says now
     private var routeSent = Date.distantPast
@@ -1373,6 +1374,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         UIApplication.shared.isIdleTimerDisabled = false
         roomContent?.findEntity(named: LivePeople.layerName)?.removeFromParent()
         people = nil
+        wasReconnecting = false
         TagStore.liveName = nil
         liveLabel.isHidden = true
         refreshStepButton()
@@ -1389,6 +1391,16 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             equipment?.team = team.colors
             rebuildTagLayer()
             NotificationCenter.default.post(name: .livePlanChanged, object: nil)
+        }
+        if live.isReconnecting != wasReconnecting {          // on top of every screen, so you see it in Walkthrough too
+            wasReconnecting = live.isReconnecting
+            LiveUI.toast(wasReconnecting ? "Connection lost." : "Connected again.", wasReconnecting ? "Reconnecting. Keep working, your changes are kept." : "Everything is up to date.",
+                         wasReconnecting ? .darkGray : .systemGreen)
+        }
+        if live.isReconnecting {
+            liveLabel.attributedText = NSAttributedString(string: "  Reconnecting… your changes are kept  ")
+            liveLabel.isHidden = false
+            return
         }
         let others = live.people.values.map(\.name).sorted()
         let text = NSMutableAttributedString(string: "  LIVE  ")

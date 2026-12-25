@@ -300,7 +300,7 @@ enum LiveUI {
 
     private static weak var lastToast: UIView?
 
-    private static func toast(_ who: String, _ what: String, _ color: UIColor) {
+    static func toast(_ who: String, _ what: String, _ color: UIColor) {
         guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
         lastToast?.removeFromSuperview()
         let text = NSMutableAttributedString(string: who, attributes: [.font: UIFont.preferredFont(forTextStyle: .subheadline).withWeight(.bold)])
