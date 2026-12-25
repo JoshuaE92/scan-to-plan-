@@ -68,7 +68,9 @@ func wait(_ seconds: Double, _ done: () -> Bool) -> Bool {
     while Date() < end { if done() { return true }; RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
     return done()
 }
-let josh = Device("Josh"), maria = Device("Maria"), sam = Device("Sam"), eve = Device("Eve")
+// Its own name, so the guests never knock on a real room that happens to be live on this Wi-Fi
+let hostName = "Test host \(ProcessInfo.processInfo.processIdentifier)"
+let josh = Device(hostName), maria = Device("Maria"), sam = Device("Sam"), eve = Device("Eve")
 josh.tags = [a, b]
 josh.live.start(folder: "scan_20261215_210354", home: scan, title: "House", name: josh.name)
 josh.open()
@@ -77,7 +79,7 @@ func join(_ d: Device) {
     d.live.look(name: d.name, rooms: folder(d.name))
     d.live.onRoom = { d.room = $0; d.open() }
     d.live.onEnd = { d.ended = $0 }
-    if wait(15, { d.live.nearby.contains { $0.name == "Josh" } }) { d.live.join(d.live.nearby.first { $0.name == "Josh" }!) }
+    if wait(15, { d.live.nearby.contains { $0.name == hostName } }) { d.live.join(d.live.nearby.first { $0.name == hostName }!) }
 }
 join(maria)
 let found = wait(1) { maria.live.role == .guest }
@@ -85,7 +87,7 @@ if !found {
     print("SKIP the live part: this Mac's Terminal may not be allowed on the local network (Settings, Privacy, Local Network)")
     failed += 1
 } else {
-    check("guest: sees the room's name before joining", maria.live.nearby.first?.title == "House")
+    check("guest: sees the room's name before joining", maria.live.nearby.first { $0.name == hostName }?.title == "House")
     let began = Date()
     check("guest: gets the room and the tags", wait(20) { maria.room != nil && maria.tags == [a, b] })
     print(String(format: "     (%.1f s after asking)", Date().timeIntervalSince(began)))
@@ -102,7 +104,7 @@ if !found {
     _ = wait(2) { false }
     let labels = [josh, maria, sam].map { $0.tags.first { $0.id == "a" }?.label ?? "\($0.name) doesn't have it" }
     check("everyone changing the same tag: all lists end up the same (\(labels[0]))", Set(labels).count == 1)
-    let pose = LivePose(eye: [1, 1.6, 2], looksAt: [3, 0, 4], isInside: true)
+    let pose = LivePose(eye: [1, 1.6, 2], look: [0, 0, -1], looksAt: [3, 0, 4], isInside: true)
     check("people see where the others are", wait(5) { maria.live.send(pose); return josh.live.people.values.contains { $0.name == "Maria" && $0.pose == pose } && sam.live.people.values.contains { $0.pose == pose } })
     let got = temp.appendingPathComponent("Maria/\(maria.room ?? "")/keyframes")
     check("all photos arrive, complete", wait(20) { (try? fm.contentsOfDirectory(atPath: got.path).count) == 12 } && (try? Data(contentsOf: got.appendingPathComponent("011.jpg"))) == photo)
@@ -113,6 +115,26 @@ if !found {
     if josh.live.people.count != 1 { print("     still there: \(josh.live.people.values.map(\.name))") }
     josh.live.stop()
     check("when the host stops, guests are told and keep their copy", wait(15) { maria.ended != nil } && fm.fileExists(atPath: temp.appendingPathComponent("Maria/\(maria.room ?? "")/room.json").path))
+}
+
+// Smooth movement: someone walks 1 m/s, their positions come 20 times a second but up to 80 ms late, on another clock
+do {
+    var track = LiveTrack(), arrivals: [(Double, LivePose)] = [], shown: [Float] = []
+    for i in 0..<100 {
+        let t = Double(i) * 0.05
+        var p = LivePose(eye: [Float(t), 1.6, 0], look: [0, 0, -1], looksAt: nil, isInside: true)
+        p.at = 5000 + t
+        arrivals.append((t + 0.01 + Double((i * 37) % 80) / 1000, p))
+    }
+    arrivals.sort { $0.0 < $1.0 }
+    for frame in 0..<300 {
+        let now = Double(frame) / 60
+        while let next = arrivals.first, next.0 <= now { track.add(next.1, now: next.0); arrivals.removeFirst() }
+        if now > 1, let p = track.pose(now: now) { shown.append(p.eye.x) }
+    }
+    let steps = zip(shown.dropFirst(), shown).map { ($0 - $1) * 60 }        // meters per second, should stay near 1
+    check(String(format: "movement is smooth: %.2f to %.2f m/s for a steady 1", steps.min()!, steps.max()!), steps.min()! > 0.8 && steps.max()! < 1.2)
+    check("shown a moment late, not more", abs(shown.last! - Float(299.0 / 60 - 0.17)) < 0.06)
 }
 try? fm.removeItem(at: temp)
 print(failed == 0 ? "ALL PASS" : "\(failed) FAILED")

@@ -42,6 +42,14 @@ let extra = box([3, 1, 2.5], [0.4, 2, 0.4], "Genie GS-1932")
 check("placed equipment counts as a surface", s.hit(origin: [3, 1, 1.5], direction: [0, 0, 1], extra: [extra], includeCeiling: true).map { $0.what == "Genie GS-1932" && near($0.point.z, 2.3) } ?? false)
 
 // The measurement itself
+// What a teammate looks at (live workspace)
+func gaze(_ from: SIMD3<Float>, _ to: SIMD3<Float>, inside: Bool) -> SIMD3<Float>? { s.lookedAt(from: from, direction: simd_normalize(to - from), inside: inside) }
+check("inside: looking at the wall gives the wall", gaze(eye, [4, 1.6, 1.5], inside: true).map { near($0.x, 4) } ?? false)
+check("from outside: the near wall doesn't count, the object behind it does", gaze([1, 3, -4], [1, 0.4, 2], inside: false).map { near($0.z, 1.7) } ?? false)
+check("from outside, down at the floor: the floor", gaze([3, 6, -4], [3, 0, 1], inside: false).map { near($0.y, 0) && near($0.z, 1) } ?? false)
+check("from outside, straight across: the far wall", gaze([3, 1, -4], [3, 1, 3], inside: false).map { near($0.z, 3, 0.03) } ?? false)
+check("from outside, past the room: nothing", gaze([9, 3, -4], [20, 0, -4], inside: false) == nil)
+
 let m = Measurement(a: [0, 0, 0], b: [3, 0, 4], whatA: "floor", whatB: "floor")
 check("3-4-5: 5.00 m, all along the floor", near(m.distance, 5) && near(m.horizontal, 5) && near(m.vertical, 0))
 let h = Measurement(a: [1, 0, 1], b: [1, 2.5, 1], whatA: "floor", whatB: "ceiling")

@@ -24,7 +24,7 @@ final class LiveSession {
     static let hostId = "host"
 
     enum Role { case none, host, guest }
-    struct Person { var name: String; var pose: LivePose?; var seen = Date() }
+    struct Person { var name: String; var pose: LivePose?; var seen = Date(); var track = LiveTrack() }
     struct Nearby: Equatable { let endpoint: NWEndpoint; let name: String; let title: String }
 
     private(set) var role = Role.none
@@ -241,9 +241,9 @@ final class LiveSession {
         if role == .host { sendAll(.tags(changes)) } else { hostLink?.send(.tags(changes)) }
     }
 
-    /// About 10 times a second is plenty
+    /// About 20 times a second is plenty, LiveTrack fills in the rest
     func send(_ pose: LivePose) {
-        guard isLive, !people.isEmpty, Date().timeIntervalSince(lastPose) > 0.1 else { return }
+        guard isLive, !people.isEmpty, Date().timeIntervalSince(lastPose) > 0.045 else { return }
         lastPose = Date()
         if role == .host { pass(pose, from: Self.hostId) } else { hostLink?.sendIfFree(.pose(from: "", pose)) }
     }
@@ -342,6 +342,7 @@ final class LiveSession {
     private func seen(_ id: String, _ pose: LivePose) {
         guard people[id] != nil else { return }
         people[id]?.pose = pose
+        people[id]?.track.add(pose, now: ProcessInfo.processInfo.systemUptime)
         people[id]?.seen = Date()
     }
 }

@@ -78,6 +78,25 @@ struct MeasureSurfaces {
         }
         return best.map { (o + d * $0.t, $0.what) }
     }
+
+    /// What someone is looking at. From outside, the near walls are see-through on screen, so they don't count:
+    /// it's the object or the floor inside, or else the wall at the far side.
+    func lookedAt(from o: SIMD3<Float>, direction d: SIMD3<Float>, inside: Bool, extra: [MeasureBox] = []) -> SIMD3<Float>? {
+        if inside { return hit(origin: o, direction: d, extra: extra, includeCeiling: true)?.point }
+        var open = self
+        open.walls = []
+        let first = open.hit(origin: o, direction: d, extra: extra, includeCeiling: false)
+        if let first, first.what != "floor" || isInRoom(first.point) { return first.point }
+        let far = walls.compactMap { w in RayMath.hitBox(origin: o, direction: d, boxToWorld: w.transform, size: w.size) }.filter { $0 > 0 }.max()
+        return far.map { o + d * $0 }
+    }
+
+    /// Within the rectangle around all walls
+    private func isInRoom(_ p: SIMD3<Float>) -> Bool {
+        let ends = walls.flatMap { w in [-0.5, 0.5].map { (w.transform * SIMD4(w.size.x * $0, 0, 0, 1)) } }
+        guard let x0 = ends.map(\.x).min(), let x1 = ends.map(\.x).max(), let z0 = ends.map(\.z).min(), let z1 = ends.map(\.z).max() else { return true }
+        return p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1
+    }
 }
 
 /// One measurement between two points

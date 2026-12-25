@@ -30,7 +30,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     private var layerEntities: [String: Entity] = [:]   // "Heat map" / "Route" / "Tags"
     private var layerOn: [String: Bool] = ["Heat map": true, "Route": true, "Tags": true]
     private var updateSubscription: Cancellable?
-    private lazy var people = LivePeople(floorY: floorY)       // the others, while the room is live (LiveUI.swift)
+    private lazy var people = LivePeople(floorY: floorY, room: scan.url.appendingPathComponent("room.json"))       // the others, while the room is live (LiveUI.swift)
     private var tagsObserver: NSObjectProtocol?
     private var keyframes: KeyframeLookup?      // saved scan photos + where the camera was (nil on older scans)
     private var layout: RoomLayout?
@@ -244,10 +244,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         guard LiveSession.shared.isLive(in: scan.name) else { sceneAnchor.findEntity(named: LivePeople.layerName)?.removeFromParent(); return }
         let eye = SIMD3<Float>(position.x, floorY + Self.eyeHeight, position.y)
         people.update(in: sceneAnchor, eye: eye, inside: true)
-        let ahead = camera.orientation.act([0, 0, -1])
-        var spot: SIMD3<Float>?
-        if ahead.y < -0.05 { spot = eye + ahead * (-Self.eyeHeight / ahead.y) }
-        LiveSession.shared.send(LivePose(eye: eye, looksAt: spot, isInside: true))
+        people.share(eye: eye, look: camera.orientation.act([0, 0, -1]), inside: true, equipment: equipment?.measureBoxes ?? [])
     }
 
     private func setupLayerButtons() {

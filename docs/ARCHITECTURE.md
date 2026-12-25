@@ -202,5 +202,7 @@ Scans from dad's phone → my phone via AirDrop/Files. Python is used to check t
 - Only LiveSession.swift knows how the connection works.
 - A guest gets the plan first (so it opens at once), then the photos one by one. It's saved as its own room, `<scan>_live`, never on top of theirs. `sources.json` (the simulation's answer key) is never sent.
 - Tag changes go to the host, which sends them to everyone, also back to the sender. So the host's order counts and all lists end up the same.
-- Positions go through the host too. They're in the room's own frame, 10 times a second, so they're right at any model size and in Walkthrough.
+- Positions go through the host too. They're in the room's own frame, 20 times a second, so they're right at any model size and in Walkthrough.
+- Teammates are shown 0.15 s late, gliding between two known positions (LiveTrack, in LiveShare.swift), so uneven Wi-Fi doesn't look choppy.
+- Each teammate is a small floating robot (LiveFigure, in LiveUI.swift): the head turns the way they look, a faint beam runs to a dot on the first object, wall or floor in the middle of their screen (`MeasureSurfaces.lookedAt`). From outside the model, near walls don't count.
 - Live now: people and tags. Not yet: route and equipment. The host finishes the plan; that ends the live room.
