@@ -68,6 +68,8 @@ import simd
     /// `poleTo` = the far end of the pole while they handle the source, `busy` = the time, for the small movements
     func pose(at p: SIMD3<Float>, heading: SIMD2<Float>, walked: Float, speed: Float, poleTo end: SIMD3<Float>?, busy: Float = 0) {
         root.position = p
+        float.scale = .one
+        openEyes(1)
         let turn = simd_quatf(angle: atan2(-heading.y, heading.x), axis: [0, 1, 0])
         root.orientation = turn
         // They glide: a light bob with the distance walked, leaning into it
@@ -92,6 +94,34 @@ import simd
         pole.scale = [length + 0.22, 1, 1]; pole.position = (butt + end) / 2
         pole.orientation = simd_quatf(from: [1, 0, 0], to: way)
     }
+
+    /// Standing by for a plan: breathes, blinks, looks at `look` (a point in the room's frame) and glances around now and then.
+    /// `facing` = turn the body this way instead. `cheer` 0...1 = one "ready!" (two small hops, hands up), `wave` 0...1 = one wave
+    func wait(at p: SIMD3<Float>, look: SIMD3<Float>, facing: SIMD2<Float>? = nil, time: Double, cheer: Float = 0, wave: Float = 0) {
+        root.position = p
+        pole.isEnabled = false
+        let to = look - (p + [0, Self.helmetY, 0]), way = facing ?? SIMD2(to.x, to.z)
+        if simd_length(way) > 0.01 {                                        // turns around smoothly, never snaps
+            root.orientation = simd_slerp(root.orientation, simd_quatf(angle: atan2(-way.y, way.x), axis: [0, 1, 0]), 0.12)
+        }
+        let local = root.orientation.inverse.act(to), t = Float(time.truncatingRemainder(dividingBy: 1000))
+        let glance = t.truncatingRemainder(dividingBy: 8), aside = glance > 6 && cheer == 0 && wave == 0 ? 0.55 * sin((glance - 6) * .pi) : 0
+        let turn = facing == nil ? -max(-1.1, min(1.1, atan2(local.z, local.x))) + aside : 0
+        let up = facing == nil ? max(-0.35, min(0.45, atan2(local.y, simd_length(SIMD2(local.x, local.z))))) : 0
+        head.orientation = simd_slerp(head.orientation, simd_quatf(angle: turn, axis: [0, 1, 0]) * simd_quatf(angle: up, axis: [0, 0, 1]), 0.2)
+        openEyes(t.truncatingRemainder(dividingBy: 3.7) < 0.13 ? 0.12 : 1)
+        let hop = cheer > 0 ? abs(sin(cheer * 2 * .pi)) : 0, hands = cheer > 0 ? min(1, 3 * sin(cheer * .pi)) : 0
+        float.position.y = 0.02 + 0.012 * sin(t * 1.8) + 0.17 * hop
+        float.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
+        float.scale = [1 - 0.04 * hop, 1 + 0.07 * hop, 1 - 0.04 * hop]
+        let raised = wave > 0 ? min(1, 4 * sin(wave * .pi)) : 0
+        for (i, side) in [Float(-1), 1].enumerated() {
+            let lift = max(hands, i == 1 ? raised : 0), sway = i == 1 ? raised * 0.09 * sin(wave * 6 * .pi) : 0
+            self.hands[i].position = [0.05 + 0.08 * lift, 0.78 + 0.012 * sin(t * 1.8 + 0.6) + 0.42 * lift, side * (0.30 + 0.10 * lift) + sway]
+        }
+    }
+
+    private func openEyes(_ open: Float) { for e in eyes { e.scale = [0.25, 1.35 * open, 0.85] } }
 
     /// Over the limit: the body and the eyes turn red
     func alarm(_ on: Bool) {

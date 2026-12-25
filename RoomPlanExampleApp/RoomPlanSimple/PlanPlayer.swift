@@ -52,10 +52,33 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
         box.root.isEnabled = false
     }
 
+    private func show(_ crew: [PersonFigure]) {
+        let facing = people.first?.root.orientation                         // new figures keep looking where the old one looked
+        clearPeople()
+        people = crew
+        for p in people { RoomModelBuilder.setDrawOrder(p.shadow, 2); if let facing { p.root.orientation = facing }; root.addChild(p.root); root.addChild(p.poleEntity) }
+    }
+
+    /// Before Play: the crew stands at the way in and waits for you. `eye` = your camera (world), `spot` = what you just tapped, they look at it.
+    /// `cheer` 0...1 = the moment after you press Play
+    func wait(eye: SIMD3<Float>, spot: SIMD2<Float>?, cheer: Float = 0) {
+        guard let plan else { return }
+        let look = spot.map { SIMD3($0.x, 0.1, $0.y) } ?? root.convert(position: eye, from: nil)
+        for (k, p) in people.enumerated() {
+            let side = (Float(k) - Float(people.count - 1) / 2) * 0.6, time = CACurrentMediaTime() + Double(k) * 1.3
+            var go: SIMD2<Float>?
+            if cheer > 0.6, let run {                                       // done cheering: turn to where the job starts
+                let start = run.people[k].now(0).at, ahead = run.people[k].now(1).at - start
+                go = simd_length(ahead) > 0.05 ? ahead : plan.source - start
+            }
+            p.wait(at: [plan.door.x, 0, plan.door.y + side], look: look, facing: go, time: time, cheer: max(0, min(1, cheer * 1.15 - Float(k) * 0.05)))
+        }
+    }
+
     /// Before there's a run: just where things are
     func place(_ plan: RetrievalPlan, hasContainer: Bool) {
         self.plan = plan; run = nil
-        clearPeople()
+        show([PersonFigure(stripe: Self.stripes[0])])
         source.isEnabled = true; source.position = [plan.source.x, 0.1, plan.source.y]
         doorMark.position = [plan.door.x, 0, plan.door.y]
         box.root.isEnabled = hasContainer; box.root.position = [plan.container.x, 0, plan.container.y]
@@ -66,8 +89,7 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
     func load(_ run: RetrievalRun, _ plan: RetrievalPlan, speed: Double) {
         place(plan, hasContainer: true)
         self.run = run; self.speed = speed; limit = run.limit
-        people = run.people.map { PersonFigure(stripe: Self.stripes[($0.number - 1) % 4]) }
-        for p in people { RoomModelBuilder.setDrawOrder(p.shadow, 2); root.addChild(p.root); root.addChild(p.poleEntity) }
+        show(run.people.map { PersonFigure(stripe: Self.stripes[($0.number - 1) % 4]) })
         walked = run.people.map { p in
             p.keyframes.indices.reduce(into: [Float]()) { $0.append($1 == 0 ? 0 : $0[$1 - 1] + simd_distance(p.keyframes[$1 - 1].position, p.keyframes[$1].position)) }
         }
@@ -164,6 +186,34 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
         let l = min(log10(v / 10), 4), i = min(Int(l), 3)
         return bands[i] + (bands[i + 1] - bands[i]) * (l - Double(i))
     }
+}
+
+/// The little one who waits at the way in whenever a room is open, and looks at you. Tap them to make a plan.
+@MainActor final class WaitingCrew {
+    static let name = "WaitingCrew"
+    let root = Entity()
+    private let figure = PersonFigure(stripe: PlanStage.stripes[0])
+    private var waveFrom: Double?, cheerFrom = -10.0
+
+    init(floorY: Float) {
+        root.name = Self.name
+        root.position.y = floorY
+        RoomModelBuilder.setDrawOrder(figure.shadow, 100_005)               // after the heat map
+        root.addChild(figure.root)
+    }
+
+    func cheer() { if !UIAccessibility.isReduceMotionEnabled { cheerFrom = CACurrentMediaTime() } }
+
+    func tick(at door: SIMD2<Float>, eye: SIMD3<Float>) {
+        let now = CACurrentMediaTime()
+        if waveFrom == nil { waveFrom = now + 1.2 }                         // says hi once, when the room has opened
+        let wave = Float((now - waveFrom!) / 1.8), cheer = Float((now - cheerFrom) / 1.0)
+        figure.wait(at: [door.x, 0, door.y], look: root.convert(position: eye, from: nil), time: now,
+                    cheer: cheer < 1 ? cheer : 0, wave: wave > 0 && wave < 1 ? wave : 0)
+    }
+
+    /// The middle of the body, in the world, to see if a tap was on them
+    var middle: SIMD3<Float> { figure.root.convert(position: [0, 1, 0], to: nil) }
 }
 
 extension RetrievalPerson {
@@ -291,6 +341,8 @@ extension RetrievalRun {
     private var hasContainer = false, target = Target.container
     private var run: RetrievalRun?, fixes: [RetrievalFix]?                  // nil = still being worked out
     private var time = 0.0, playing = false, rate = 4.0, lastTick = 0.0, passedStop = false, showsBreak = false
+    private var cheerLeft = 0.0, lookAt: (spot: SIMD2<Float>, until: Double)?
+    private static let cheerSeconds = 1.5
     private var job = 0                                                     // counts up, so an old answer that comes in late is ignored
     // What changes while it plays
     private let stepLabel = PlanCard.text("", .headline), clock = PlanCard.text("0:00"), slider = UISlider()
@@ -352,6 +404,7 @@ extension RetrievalRun {
     func tapped(_ spot: SIMD2<Float>?) {
         guard !playing, let spot, time == 0 || run == nil else { return }
         let before = plan
+        lookAt = (spot, CACurrentMediaTime() + 1.6)
         switch target {
         case .container: plan.container = spot; hasContainer = true
         case .source: plan.source = spot
@@ -450,6 +503,7 @@ extension RetrievalRun {
         time = t
         showsBreak = false
         if t == 0 { passedStop = false }
+        cheerLeft = t == 0 && !UIAccessibility.isReduceMotionEnabled ? Self.cheerSeconds : 0
         slider.maximumValue = Float(run.duration)
         doseLabels = run.people.map { _ in let l = PlanCard.text(""); l.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium); return l }
         doseBars = run.people.map { _ in let b = UIProgressView(progressViewStyle: .bar); b.trackTintColor = UIColor.white.withAlphaComponent(0.18)
@@ -484,6 +538,7 @@ extension RetrievalRun {
         card.fill(rows)
         setPlaying(true)
         show()
+        if cheerLeft > 0 { stepLabel.text = "Ready!" }
     }
 
     private func setPlaying(_ on: Bool) {
@@ -506,16 +561,25 @@ extension RetrievalRun {
         guard let run else { return }
         setPlaying(false)
         time = Double(slider.value)
+        cheerLeft = 0
         if let stop = run.problem?.time { passedStop = time >= stop }        // they looked past it themselves
         show()
     }
 
-    /// Every frame
-    func tick() {
-        guard playing, let run else { return }
-        let now = CACurrentMediaTime()
-        time += min(now - lastTick, 0.1) * rate
+    /// Every frame. `eye` = where the camera is, in the world
+    func tick(eye: SIMD3<Float>) {
+        let now = CACurrentMediaTime(), passed = min(now - lastTick, 0.1)
         lastTick = now
+        guard playing, let run else {
+            if time == 0 { stage.wait(eye: eye, spot: lookAt.flatMap { now < $0.until ? $0.spot : nil }) }
+            return
+        }
+        if cheerLeft > 0 {                                                  // "Ready!" first, then the clock starts
+            cheerLeft -= passed
+            stage.wait(eye: eye, spot: nil, cheer: Float(1 - max(cheerLeft, 0) / Self.cheerSeconds))
+            return
+        }
+        time += passed * rate
         if let problem = run.problem, !passedStop, time >= problem.time {
             time = problem.time; passedStop = true
             show(); setPlaying(false); broke(problem, run)

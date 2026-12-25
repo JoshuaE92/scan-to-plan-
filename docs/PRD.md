@@ -73,6 +73,9 @@ One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag 
   - Workers follow simple rules, not AI. Everything is SIMULATED; "no problems found" is never a clearance to enter.
   - **Ways to do the job** (Joshua, Dec 25): say what the job is, how long it takes and what you have (a lead sheet, a long tool); the app tries each way with math, plays them side by side, and shows the one with the lowest dose of the ways it tried. Every number is listed as a fact with a source, from the plan, or an estimate. The team decides.
   - **Get the source into the container** (Joshua, Dec 25), the first version to show: mark the source, the lead container and the door, press Play. One worker picks the source up with a pole, carries it to the container and leaves; the radiation moves with them. If the plan goes over the limit it pauses at the last moment to turn back and says why, then lists single changes that fit: distance and time first, more people last, because more people raise the crew's total dose. It uses the fewest people who fit and shows how much stronger the source could be before the plan breaks; move the container, change the step times or add people, and play again. With more people they take turns: one sets the source down, the next takes over; each gets less, the crew together gets more.
+- S9 **Tell the crew the plan** (Joshua, Dec 25): one of the crew waits at the way in; say what you want in your own words ("two people, container by the door, long pole") and they do it. **Typing first, then the microphone.**
+  - The words only fill in the plan. The app shows the steps it understood, you fix them, you press Play. The dose always comes from the app's own math, never from AI.
+  - Anything it didn't understand is said out loud on the card, never guessed. SIMULATED, never a clearance.
 
 ### Stretch
 - X1 Manchester real robot data replay (proof on real readings)

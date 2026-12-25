@@ -54,6 +54,8 @@ In order:
   - [x] 💻 "Will the equipment fit?" engine: the Genie and the Brokk drive from the entrance to a spot, or it says why not (door, thing in the way, turn). `tools/run_trip_selftest.sh`, 44 checks
   - [ ] 💻 A team that goes in together; people swap only when someone runs out of time
   - [ ] 🍏 In Workspace: Plan, then **Get the source out**. Tap where the container goes, press Play; one card at a time; pauses where the plan breaks, says why and offers up to 3 fixes (1 to 4 people). The crew looks like the live workspace's little robots but stands for people. Uses its own made-up strong source, labeled SIMULATED. Built and checked in the iPhone simulator Dec 25; **not on the phone or in AR yet, doesn't save the plan yet, ignores placed equipment**
+  - [ ] 🍏 One of the crew waits at the way in, looks at you, opens the plan when tapped, and gets "Ready!" before a plan plays. Built and checked in the iPhone simulator Dec 25; not on the phone yet
+  - [ ] 🍏 **Tell the crew the plan** (PRD S9): typing first, then the microphone
   - [ ] 🍏 Whole crew, waiting spot, red reasons
   - [ ] 🍏 The equipment check on a placed machine in Workspace (engine done, see above)
   - [ ] 🍏 The same playback in Walkthrough, then the surprise reading

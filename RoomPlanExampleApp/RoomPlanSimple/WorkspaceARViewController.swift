@@ -48,6 +48,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var rundownLayers: [String: Bool]?          // replaces the layer toggles meanwhile; the person's own choices aren't touched
     private var routeResultBeforeRundown: String?
     private var labelBeforePlayer: String?
+    private var crew: WaitingCrew?                       // waits at the way in until you make a plan
     private var player: PlanPlayer?                      // "Get the source out" (PlanPlayer.swift): puts everything else away too
     private var placedAnchor: AnchorEntity?
     private var survey: SurveyData?
@@ -227,7 +228,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             self?.faceLabels()
             self?.whilePlacing()
             self?.shareWhereIAm()
-            self?.player?.tick()
+            self?.moveCrew()
             if let glow = self?.roomContent?.findEntity(named: RundownHighlight.name) { RundownHighlight.pulse(glow, time: CACurrentMediaTime()) }
         }
     }
@@ -270,6 +271,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             if pickMode != .none { pickFloorPoint(at: point) }                            // ...unless picking a start/objective
             else if addTagMode { addTag(at: point) }                                      // ...or adding a tag
             else if let measure, measure.handleTap(ray: roomRay(at: point)) { }            // ...or measuring
+            else if equipment?.isWaitingForTap != true, tappedCrew(at: point) { }          // ...or the little one waiting for a plan
             else if equipment?.isWaitingForTap != true, openTag(at: point) { }             // ...or tapping a pin
             else if let equipment, equipment.handleTap(ray: roomRay(at: point), floor: floorSpot(at: point)) { showDoing() }   // ...or equipment
             else { showDoing() }
@@ -388,6 +390,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             } else {
                 editedAnchors = nil; editedFollowsDrawing = false
             }
+            let waiting = WaitingCrew(floorY: RoomModelBuilder.floorY(of: room))
+            roomContent.addChild(waiting.root)
+            crew = waiting
             rebuildTagLayer()
             simulatedLabel.text = "  SIMULATED radiation readings (\(survey.readings.count))  "
         } else {
@@ -707,7 +712,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         guard let content = roomContent else { return }
         let layerEntityNames = Set(Self.surveyLayerNames.values)
         for child in content.children {
-            if layerEntityNames.contains(child.name) || child.name == PlanStage.name { continue }
+            if layerEntityNames.contains(child.name) || [PlanStage.name, WaitingCrew.name].contains(child.name) { continue }
             child.isEnabled = isOn("Room")          // everything else in the room content is the scan's boxes
         }
         for (toggle, entityName) in Self.surveyLayerNames {
@@ -1064,12 +1069,33 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     // MARK: - Get the source out (the engine: SourceRetrieval.swift; what you see: PlanPlayer.swift)
 
+    /// The way in: the start you set, or the saved route's, or where the drone's readings start
+    private var wayIn: SIMD2<Float>? {
+        chosenEntry ?? lastRoute?.points.first.map { SIMD2($0[0], $0[2]) } ?? survey?.readings.first.map { SIMD2($0.position.x, $0.position.z) }
+    }
+
+    /// Every frame. The waiting one steps aside for a playing plan, the Rundown and a route on the floor (its start handle is on the same spot)
+    private func moveCrew() {
+        let eye = arView.cameraTransform.translation
+        player?.tick(eye: eye)
+        guard let crew else { return }
+        let route = Self.surveyLayerNames["Route"].flatMap { roomContent?.findEntity(named: $0) }
+        crew.root.isEnabled = player == nil && rundownLayers == nil && isOn("Room") && !(route?.isEnabled ?? false)
+        if crew.root.isEnabled, let wayIn { crew.tick(at: wayIn, eye: eye) }
+    }
+
+    private func tappedCrew(at point: CGPoint) -> Bool {
+        guard let crew, crew.root.isEnabled, let middle = arView.project(crew.middle), hypot(middle.x - point.x, middle.y - point.y) < 30 else { return false }
+        crew.cheer()
+        dock.show(.route)
+        return true
+    }
+
     private func startPlayer() {
-        guard player == nil, rundownCard == nil, placedAnchor != nil, let roomContent, let survey, let first = survey.readings.first,
+        guard player == nil, rundownCard == nil, placedAnchor != nil, let roomContent, let door = wayIn,
               let heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")),
               let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")) else { return }
         // The way in and the hot spot are the route's, so both plans talk about the same room
-        let door = chosenEntry ?? lastRoute?.points.first.map { SIMD2($0[0], $0[2]) } ?? SIMD2(first.position.x, first.position.z)
         let safe = layout.avoiding(tags)
         guard let hot = chosenObjective ?? RouteGrid(heat: heat, room: safe).planMission(entry: door, objective: nil)?.objective else {
             say("The hottest spot can't be reached from the way in. Move the start first.", fades: true); return
