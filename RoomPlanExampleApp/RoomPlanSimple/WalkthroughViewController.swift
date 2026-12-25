@@ -30,6 +30,8 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     private var layerEntities: [String: Entity] = [:]   // "Heat map" / "Route" / "Tags"
     private var layerOn: [String: Bool] = ["Heat map": true, "Route": true, "Tags": true]
     private var updateSubscription: Cancellable?
+    private lazy var people = LivePeople(floorY: floorY)       // the others, while the room is live (LiveUI.swift)
+    private var tagsObserver: NSObjectProtocol?
     private var keyframes: KeyframeLookup?      // saved scan photos + where the camera was (nil on older scans)
     private var layout: RoomLayout?
     private let tapMarker = ModelEntity(mesh: .generateSphere(radius: 0.04), materials: [UnlitMaterial(color: .systemRed)])
@@ -51,6 +53,8 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    deinit { if let tagsObserver { NotificationCenter.default.removeObserver(tagsObserver) } }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -159,6 +163,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     private func tick(_ dt: TimeInterval) {
         faceTagLabels()
         accrueDose(dt)
+        shareWhereIAm()
         let v = stick.value                      // x: right, y: forward, each -1...1
         guard v != .zero else { return }
         let forward = SIMD2<Float>(-sin(yaw), -cos(yaw))     // yaw 0 looks toward -z
@@ -209,16 +214,40 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
             solid.addChild(layer)
             layerEntities["Route"] = layer
         }
-        // Tags: the same pins and labels as Workspace
-        let tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
-        if !tags.isEmpty {
-            let layer = TagLayer.make(tags, floorY: floorY)
-            solid.addChild(layer)
-            layerEntities["Tags"] = layer
+        showTags(in: solid)
+        // In a live room, the Workspace under this screen receives the others' tags
+        tagsObserver = NotificationCenter.default.addObserver(forName: .liveTagsChanged, object: nil, queue: .main) { [weak self, weak solid] _ in
+            MainActor.assumeIsolated {
+                guard let self, let solid else { return }
+                self.showTags(in: solid)
+                self.applyLayers()
+            }
         }
         setupLayerButtons()
         applyLayers()
         setupDoseLabel(hasSurvey: survey != nil && heatGrid != nil)
+    }
+
+    /// The same pins and labels as Workspace. A live room gets the layer (and its button) even without tags: some may come in.
+    private func showTags(in solid: Entity) {
+        layerEntities["Tags"]?.removeFromParent()
+        let tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
+        guard !tags.isEmpty || LiveSession.shared.isLive(in: scan.name) else { return }
+        let layer = TagLayer.make(tags, floorY: floorY)
+        solid.addChild(layer)
+        layerEntities["Tags"] = layer
+    }
+
+    /// Draws the others in the room with you, and tells them where you stand and look
+    private func shareWhereIAm() {
+        guard let sceneAnchor else { return }
+        guard LiveSession.shared.isLive(in: scan.name) else { sceneAnchor.findEntity(named: LivePeople.layerName)?.removeFromParent(); return }
+        let eye = SIMD3<Float>(position.x, floorY + Self.eyeHeight, position.y)
+        people.update(in: sceneAnchor, eye: eye)
+        let ahead = camera.orientation.act([0, 0, -1])
+        var spot: SIMD3<Float>?
+        if ahead.y < -0.05 { spot = eye + ahead * (-Self.eyeHeight / ahead.y) }
+        LiveSession.shared.send(LivePose(eye: eye, looksAt: spot, isInside: true))
     }
 
     private func setupLayerButtons() {

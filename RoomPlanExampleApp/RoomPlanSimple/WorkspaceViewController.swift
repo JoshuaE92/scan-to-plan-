@@ -26,7 +26,10 @@ final class WorkspaceViewController: UITableViewController, UIDocumentPickerDele
         super.viewDidLoad()
         title = "My rooms"
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(closeTapped))
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Import scan", style: .plain, target: self, action: #selector(importTapped))
+        navigationItem.rightBarButtonItems = [
+            UIBarButtonItem(title: "Import scan", style: .plain, target: self, action: #selector(importTapped)),
+            UIBarButtonItem(title: "Join", primaryAction: UIAction { [weak self] _ in self?.joinTapped() }),
+        ]
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
     }
 
@@ -55,6 +58,17 @@ final class WorkspaceViewController: UITableViewController, UIDocumentPickerDele
 
     @objc private func closeTapped() {
         dismiss(animated: true)
+    }
+
+    /// Someone nearby has a room live: get it and open it
+    private func joinTapped() {
+        LiveUI.withName(on: self) { [weak self] name in
+            let join = JoinViewController(name: name) { [weak self] scan in
+                do { self?.navigationController?.pushViewController(WorkspaceARViewController(scan: scan, room: try ScanLibrary.loadRoom(from: scan)), animated: true) }
+                catch { LiveSession.shared.stop(); self?.showMessage(title: "Could not read the room", message: error.localizedDescription) }
+            }
+            self?.present(UINavigationController(rootViewController: join), animated: true)
+        }
     }
 
     @objc private func importTapped() {

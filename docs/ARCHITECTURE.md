@@ -194,3 +194,11 @@ In real use: point the same calls at a government-approved endpoint or an on-sit
 
 ## Moving files (development only)
 Scans from dad's phone → my phone via AirDrop/Files. Python is used to check the Swift math gives the same answers (same inputs → same heat map/route).
+
+## Live workspace
+`LiveShare.swift` = what's sent and how tag changes combine. `LiveSession.swift` = the connection. `LiveUI.swift` = teammates in the room, the Join screen, your name. Test: `tools/run_live_selftest.sh` (a real host and two real guests on the Mac).
+- One host, others join. Apple's Multipeer Connectivity: device to device, encrypted, no server. The host accepts each person. Apple marks it deprecated from iOS 27 ("use Network framework"); it still works, and only LiveSession.swift knows about it.
+- A guest gets the plan first (so it opens at once), then the photos one by one. It's saved as its own room, `<scan>_live`, never on top of theirs. `sources.json` (the simulation's answer key) is never sent.
+- Tag changes go to the host, which sends them to everyone, also back to the sender. So the host's order counts and all lists end up the same.
+- Positions are in the room's own frame, 10 times a second, so they're right at any model size and in Walkthrough.
+- Live now: people and tags. Not yet: route and equipment. The host finishes the plan; that ends the live room.

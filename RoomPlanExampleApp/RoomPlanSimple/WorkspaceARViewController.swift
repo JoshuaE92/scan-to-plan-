@@ -22,7 +22,13 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private let room: CapturedRoom
     // lazy: making this freezes the app for a moment, so it waits until the screen is showing (startAR).
     // automaticallyConfigureSession false: we set the session up ourselves, so RealityKit needn't do it as well.
-    private lazy var arView = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
+    private lazy var arView = ARView(frame: .zero, cameraMode: Self.hasAR ? .ar : .nonAR, automaticallyConfigureSession: false)
+    /// The Mac runs this same app but has no AR: there the model stands in an empty space and you turn it with the mouse
+    static let hasAR = ARWorldTrackingConfiguration.isSupported
+    private var orbit: OrbitCamera?                      // only without AR
+    private var people: LivePeople?                      // the others, while the room is live (LiveUI.swift)
+    private var sharedTags: [Tag] = []                   // the tags as the others know them: what's different gets sent
+    private let liveLabel = UILabel()                    // "LIVE with Maria"
     private var arStarted = false
     private var starting: UIStackView?                   // the spinner, until the camera's first picture
     private var openedAt = Date()
@@ -34,7 +40,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private let simulatedLabel = UILabel()
     private let finishedLabel = UILabel()                // "Version 1 · finished ...", only on a finished plan
     private let stepButton = UIButton(type: .system)     // top left: Finish, Edit or Restore (ScanFolder.nextStep)
-    private lazy var topLabels = UIStackView(arrangedSubviews: [finishedLabel, simulatedLabel])
+    private lazy var topLabels = UIStackView(arrangedSubviews: [finishedLabel, liveLabel, simulatedLabel])
     // The rundown (RundownView.swift): while it runs, everything else on the screen is put away
     private var rundownCard: RundownCard?
     private var rundownLoading = false
@@ -110,7 +116,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         loadPlanFile()
         setupDock()
         setupEquipment()
-        if scan.isClosed { showClosed() } else { autoLabel() }
+        if scan.isClosed { showClosed() } else if LiveSession.shared.isLive(in: scan.name) {
+            tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
+            goLive()                                         // joined someone's room. No labeling here: the host's device does that
+        } else { autoLabel() }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -124,7 +133,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         spinner.color = .white
         spinner.startAnimating()
         let label = UILabel()
-        label.text = "Starting the camera…"
+        label.text = Self.hasAR ? "Starting the camera…" : "Opening the room…"
         label.textColor = .white
         label.font = .preferredFont(forTextStyle: .body)
         let stack = UIStackView(arrangedSubviews: [spinner, label])
@@ -155,6 +164,17 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         Self.log.info("AR view made after \(Date().timeIntervalSince(self.openedAt), format: .fixed(precision: 2)) s")
         runSession()
 
+        guard Self.hasAR else {
+            arView.environment.background = .color(UIColor(white: 0.12, alpha: 1))
+            orbit = OrbitCamera(in: arView)
+            setupGestures()
+            starting?.removeFromSuperview()
+            starting = nil
+            place(at: matrix_identity_float4x4, hint: Self.orbitHint)
+            Narrator.shared.prepare()
+            return
+        }
+
         // Apple's "move your phone" picture. Only until the phone knows where it is (.tracking), not until it has
         // confirmed a whole surface, and it never catches taps: you can place the model while it's still showing.
         let coaching = ARCoachingOverlayView()
@@ -165,7 +185,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         coaching.frame = view.bounds
         coaching.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.insertSubview(coaching, aboveSubview: arView)
+        setupGestures()
+    }
 
+    private func setupGestures() {
         arView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap(_:))))
 
         // Press and hold a white handle on the route, then drag, to reshape the route
@@ -185,6 +208,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         updateSubscription = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] _ in
             self?.faceLabels()
             self?.whilePlacing()
+            self?.shareWhereIAm()
             if let glow = self?.roomContent?.findEntity(named: RundownHighlight.name) { RundownHighlight.pulse(glow, time: CACurrentMediaTime()) }
         }
     }
@@ -196,6 +220,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func runSession() {
+        guard Self.hasAR else { return }
         let configuration = ARWorldTrackingConfiguration()
         configuration.planeDetection = [.horizontal]
         arView.session.run(configuration)
@@ -204,7 +229,13 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         endRundown()
-        if arStarted { arView.session.pause() }
+        if arStarted, Self.hasAR { arView.session.pause() }
+    }
+
+    /// Did, not will: a swipe back that's let go halfway doesn't end the live room
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isMovingFromParent { leaveLive() }                // Back. Not when Walkthrough opens on top
     }
 
     // MARK: - Placing
@@ -225,11 +256,16 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         let point = gesture.location(in: arView)
         guard let spot = placeSpot(at: point) else { return }       // the hint above the bar already says why
 
+        place(at: spot.transform, hint: spot.isFloating ? "No surface there, so it's floating. Drag to move it, or use Tools, Re-place near the floor or a table." : Self.moveHint)
+    }
+
+    private func place(at transform: simd_float4x4, hint: String) {
         let root = makeRoot()
-        let anchor = AnchorEntity(world: spot.transform)
+        let anchor = AnchorEntity(world: transform)
         anchor.addChild(root)
         arView.scene.addAnchor(anchor)
-        rootGestures = arView.installGestures([.translation, .rotation, .scale], for: root)
+        if Self.hasAR { rootGestures = arView.installGestures([.translation, .rotation, .scale], for: root) }
+        orbit?.look(at: root.visualBounds(relativeTo: nil))
 
         placedAnchor = anchor
         simulatedLabel.isHidden = false
@@ -241,7 +277,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         styleLifeSizeButton()
         applyLayers()
         if scan.isClosed { showAgreedRoute(animate: false) }          // the agreed path is what a finished plan is about
-        say(spot.isFloating ? "No surface there, so it's floating. Drag to move it, or use Tools, Re-place near the floor or a table." : Self.moveHint, fades: true)
+        say(hint, fades: true)
     }
 
     /// Where a tap puts the model. Best answer first:
@@ -272,7 +308,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     /// Runs every frame, does something 4 times a second until the model is placed: the hint says what the phone sees now
     private func whilePlacing() {
-        guard placedAnchor == nil, let state = arView.session.currentFrame?.camera.trackingState else { return }
+        guard Self.hasAR, placedAnchor == nil, let state = arView.session.currentFrame?.camera.trackingState else { return }
         if let starting {
             starting.removeFromSuperview()
             self.starting = nil
@@ -377,7 +413,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         chosenObjective = nil
         dock.isPlaced = false
         surfaceSeen = false
-        say(Self.placeHint)
+        if Self.hasAR { say(Self.placeHint) } else { place(at: matrix_identity_float4x4, hint: Self.orbitHint) }
     }
 
     // MARK: - The bar and its panels (WorkspaceBar.swift draws them; here is what each button does)
@@ -458,6 +494,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private static let placeHint = "Getting ready… move the phone a little."
     private static let moveHint = "Pinch to scale, twist with two fingers to rotate, drag to move. Walk around it."
 
+    private static let orbitHint = "Drag to turn, scroll or pinch to zoom. Everything in the bar works like on the phone."
+
     /// The line of help above the bar. `fades`: it goes away by itself after 10 seconds.
     private func say(_ text: String?, fades: Bool = false) {
         hintFade?.cancel()
@@ -472,7 +510,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     // MARK: - The top: Finish on the left, then the labels (which version, SIMULATED)
 
     private func setupTopLabels() {
-        for (label, color) in [(finishedLabel, UIColor.systemBlue), (simulatedLabel, .systemRed)] {
+        for (label, color) in [(finishedLabel, UIColor.systemBlue), (liveLabel, .systemGreen), (simulatedLabel, .systemRed)] {
             label.textColor = .white
             label.backgroundColor = color.withAlphaComponent(0.85)
             label.font = .preferredFont(forTextStyle: .footnote).withWeight(.bold)
@@ -646,7 +684,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         stepButton.configuration?.image = UIImage(systemName: step == .finish ? "lock" : step == .edit ? "pencil" : "arrow.uturn.backward")
         stepButton.configuration?.baseBackgroundColor = step == .restore ? .systemGray : .systemBlue
         // Finish only once the model is placed: people should see what they agree to
-        stepButton.isHidden = rundownCard != nil || (step == .finish && placedAnchor == nil)
+        // In someone else's live room, the host finishes: one plan, not one per phone
+        stepButton.isHidden = rundownCard != nil || LiveSession.shared.role == .guest || (step == .finish && placedAnchor == nil)
     }
 
     private func stepTapped() {
@@ -675,6 +714,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             let next = try change(scan)
             let room = try ScanLibrary.loadRoom(from: next)
             guard let nav = navigationController else { return }
+            leaveLive()
             nav.setViewControllers(nav.viewControllers.filter { !($0 is WorkspaceARViewController) } + [WorkspaceARViewController(scan: next, room: room)], animated: false)
         } catch {
             isLeaving = false
@@ -690,7 +730,15 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func setupMenu() {
+        // Made anew each time it opens, because what it says depends on whether the room is live
+        let together = UIDeferredMenuElement.uncached { [weak self] done in
+            guard let self else { done([]); return }
+            let live = LiveSession.shared.isLive(in: self.scan.name)
+            done([UIAction(title: live ? (LiveSession.shared.role == .host ? "Stop working together" : "Leave the live room") : "Work together",
+                           image: UIImage(systemName: live ? "person.2.slash" : "person.2")) { [weak self] _ in live ? self?.leaveLive() : self?.startLive() }])
+        }
         let menu = UIMenu(children: [
+            together,
             UIAction(title: "Versions", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.showVersions() },
             UIAction(title: "Make a copy", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.copyTapped() },
             UIAction(title: "Rename", image: UIImage(systemName: "character.cursor.ibeam")) { [weak self] _ in
@@ -766,6 +814,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             present(alert, animated: true)
             return
         }
+        leaveLive()                                          // the others are told, and keep what they have
         showClosed()
         showAgreedRoute(animate: false)                      // from the finished files, so what you see is what was saved
         UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -849,6 +898,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     /// Same room, same equipment, scale 1:1 instead of 1:10. The selected machine (or the room's middle) lands on the
     /// spot where the model was placed. NOT lined up with the real room automatically (that needs alignment, stretch X2).
     private func lifeSizeTapped() {
+        guard Self.hasAR else { say("Life size needs a phone. Walk goes inside the room here.", fades: true); return }
         guard let anchor = placedAnchor, let root = anchor.children.first(where: { $0.name == "WorkspaceRoot" }) else { return }
         lifeSize.toggle()
         if lifeSize {
@@ -1144,15 +1194,19 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     /// A tag on a finished plan: read only
     private func show(_ tag: Tag) {
-        let facts = [tag.isPending ? "Suggested name, nobody confirmed it." : "", tag.blocksRoute ? "The route avoids this area." : "", tag.note]
+        let facts = [tag.isPending ? "Suggested name, nobody confirmed it." : "", Self.addedBy(tag) ?? "", tag.blocksRoute ? "The route avoids this area." : "", tag.note]
         let alert = UIAlertController(title: tag.label, message: facts.filter { !$0.isEmpty }.joined(separator: "\n\n"), preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         present(alert, animated: true)
     }
 
+    private static func addedBy(_ tag: Tag) -> String? { tag.source == "human" && tag.author != "me" ? "Added by \(tag.author)." : nil }
+
     private func edit(_ tag: Tag, isNew: Bool) {
+        let marked = tag.avoidSetBy == "app" ? "Marked red by the app because of its name. If you change that, your choice stays." : nil
+        let about = [isNew ? nil : Self.addedBy(tag), marked].compactMap { $0 }.joined(separator: "\n\n")
         let alert = UIAlertController(title: isNew ? "New tag" : "Edit tag",
-                                      message: tag.avoidSetBy == "app" ? "Marked red by the app because of its name. If you change that, your choice stays." : nil, preferredStyle: .alert)
+                                      message: about.isEmpty ? nil : about, preferredStyle: .alert)
         alert.addTextField { $0.text = tag.label; $0.placeholder = "Label (e.g. Drum, Door 2)"; $0.autocapitalizationType = .sentences }
         alert.addTextField { $0.text = tag.note; $0.placeholder = "Notes"; $0.autocapitalizationType = .sentences }
         // Saves the text fields (and optionally flips "route avoids this"), then redraws (saveTags re-plans if a route is showing)
@@ -1219,6 +1273,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
         do { try TagStore.save(tags, to: scan.url.appendingPathComponent("tags.json")) }
         catch { print("⚠️ Could not save tags.json: \(error)") }
+        shareTags()
         showLabelsProgress()
         rebuildTagLayer()
         replanIfAreasChanged()
@@ -1238,6 +1293,104 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             let steps = await Task.detached(priority: .userInitiated) { try? Rundown.steps(FactInputs.load(from: folder)) }.value
             self?.rundownCard?.replacePlan((steps ?? []).filter { $0.part == .plan })
         }
+    }
+
+    // MARK: - Working together (LiveSession.swift; what's drawn: LiveUI.swift)
+
+    private func startLive() {
+        guard !scan.isClosed else { say("This version is finished. Tap Edit first, then work on it together.", fades: true); return }
+        LiveUI.withName(on: self) { [weak self] name in
+            guard let self else { return }
+            LiveSession.shared.start(folder: self.scan.name, home: self.scan.url, title: self.scan.title, name: name)
+            self.goLive()
+            self.say("Live. On the other device: My rooms, then Join.", fades: true)
+        }
+    }
+
+    private func goLive() {
+        let live = LiveSession.shared
+        sharedTags = tags
+        people = LivePeople(floorY: RoomModelBuilder.floorY(of: room))
+        UIApplication.shared.isIdleTimerDisabled = true      // a phone that locks itself drops the connection
+        live.onPeople = { [weak self] in self?.showLive() }
+        live.currentTags = { [weak self] in self?.tags ?? [] }
+        live.onAsk = { [weak self] name, answer in
+            guard let self else { answer(false); return }
+            let alert = UIAlertController(title: "\(name) wants to join", message: "They get this room with its photos, and can add and change tags.", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "No", style: .cancel) { _ in answer(false) })
+            alert.addAction(UIAlertAction(title: "Let in", style: .default) { _ in answer(true) })
+            LiveUI.front(of: self).present(alert, animated: true)
+        }
+        live.onEnd = { [weak self] why in
+            guard let self else { return }
+            self.liveOver()
+            let alert = UIAlertController(title: "Not live any more", message: why + (self.scan.name.hasSuffix("_live") ? "\n\nYou keep this copy in My rooms." : ""), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            LiveUI.front(of: self).present(alert, animated: true)
+        }
+        live.onTags = { [weak self] change in self?.takeTags(change) }
+        live.opened()
+        showLive()
+        refreshStepButton()
+    }
+
+    private func leaveLive() {
+        guard LiveSession.shared.isLive(in: scan.name) else { return }
+        LiveSession.shared.stop()
+        liveOver()
+    }
+
+    private func liveOver() {
+        UIApplication.shared.isIdleTimerDisabled = false
+        roomContent?.findEntity(named: LivePeople.layerName)?.removeFromParent()
+        people = nil
+        liveLabel.isHidden = true
+        refreshStepButton()
+    }
+
+    private func showLive() {
+        let names = LiveSession.shared.people.values.map(\.name).sorted()
+        liveLabel.text = names.isEmpty ? "  LIVE · waiting for others to join  " : "  LIVE with \(names.joined(separator: ", "))  "
+        liveLabel.isHidden = false
+    }
+
+    /// Sends what changed here since the others last heard from us
+    private func shareTags() {
+        guard LiveSession.shared.isLive(in: scan.name) else { return }
+        LiveSession.shared.send(TagChanges.between(sharedTags, tags))
+        sharedTags = tags
+    }
+
+    /// Someone else's change. Saved and drawn like our own, but not sent on (the host's LiveSession does that).
+    private func takeTags(_ change: ([Tag]) -> [Tag]) {
+        guard !scan.isClosed, !isLeaving else { return }
+        let new = change(tags)
+        sharedTags = new
+        guard new != tags else { return }                    // our own change coming back
+        tags = new
+        do { try TagStore.save(tags, to: scan.url.appendingPathComponent("tags.json")) }
+        catch { print("⚠️ Could not save tags.json: \(error)") }
+        showLabelsProgress()
+        rebuildTagLayer()
+        replanIfAreasChanged()
+        NotificationCenter.default.post(name: .liveTagsChanged, object: nil)
+    }
+
+    /// Every frame: draw the others, and tell them where we are. In the room's frame, so it's right whatever size the model has.
+    private func shareWhereIAm() {
+        guard view.window != nil, let people, let roomContent, placedAnchor != nil else { return }
+        let eye = roomContent.convert(position: arView.cameraTransform.translation, from: nil)
+        people.update(in: roomContent, eye: eye)
+        let floorY = RoomModelBuilder.floorY(of: room)
+        // Pointing past the model, the floor there can be far away: then there's nothing in the room they're looking at
+        let spot = floorSpot(at: CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)).flatMap { simd_length($0) < 60 ? SIMD3($0.x, floorY, $0.y) : nil }
+        LiveSession.shared.send(LivePose(eye: eye, looksAt: spot, isInside: false))
+    }
+
+    /// Off while a finger draws or drags the route
+    private func moveModel(_ on: Bool) {
+        rootGestures.forEach { $0.isEnabled = on }
+        orbit?.isEnabled = on
     }
 
     private func rebuildTagLayer() {
@@ -1380,7 +1533,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     private func setDrawing(_ on: Bool) {
         drawMode = on
-        rootGestures.forEach { $0.isEnabled = !on }                        // no sliding or turning the model while drawing
+        moveModel(!on)                        // no sliding or turning the model while drawing
         roomContent?.findEntity(named: "DrawPreview")?.removeFromParent()
         drawStroke = []
     }
@@ -1481,7 +1634,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             editedAnchors = anchors
             editedObjectiveAnchor = objective
             lastDragCell = nil
-            rootGestures.forEach { $0.isEnabled = false }                                 // the model must not slide while dragging
+            moveModel(false)                                 // the model must not slide while dragging
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         case .changed:
             guard let k = dragAnchor, var anchors = editedAnchors, k < anchors.count, let grid = currentGrid, let spot = floorSpot(at: point) else { return }
@@ -1495,13 +1648,73 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                 // keep the label out of the way while dragging
             }
         case .ended, .cancelled, .failed:
-            rootGestures.forEach { $0.isEnabled = true }
+            moveModel(true)
             dragAnchor = nil
             replanIfAreasChanged()                               // a label may have come in during the drag
         default: break
         }
     }
 
+}
+
+/// A camera that circles the model, for devices without AR (the Mac): drag to turn, scroll or pinch to zoom
+@MainActor
+private final class OrbitCamera: NSObject {
+    private let camera = PerspectiveCamera()
+    private var center = SIMD3<Float>(0, 0, 0)
+    private var distance: Float = 1.5, yaw: Float = 0.5, pitch: Float = 0.8
+    private let drag = UIPanGestureRecognizer(), scroll = UIPanGestureRecognizer(), pinch = UIPinchGestureRecognizer()
+    var isEnabled = true { didSet { drag.isEnabled = isEnabled } }
+
+    init(in view: ARView) {
+        super.init()
+        let anchor = AnchorEntity(world: .zero)
+        anchor.addChild(camera)
+        view.scene.addAnchor(anchor)
+        camera.camera.near = 0.01
+        drag.addTarget(self, action: #selector(dragged(_:)))
+        drag.maximumNumberOfTouches = 1
+        scroll.addTarget(self, action: #selector(scrolled(_:)))
+        scroll.allowedScrollTypesMask = .all
+        scroll.allowedTouchTypes = []                        // the wheel and trackpad only, not a finger
+        pinch.addTarget(self, action: #selector(pinched(_:)))
+        [drag, scroll, pinch].forEach(view.addGestureRecognizer)
+        update()
+    }
+
+    func look(at bounds: BoundingBox) {
+        center = bounds.center
+        distance = max(bounds.boundingRadius * 1.8, 0.3)
+        update()
+    }
+
+    private func update() {
+        pitch = max(0.1, min(1.5, pitch))
+        distance = max(0.15, min(8, distance))
+        let turn = simd_quatf(angle: yaw, axis: [0, 1, 0]) * simd_quatf(angle: -pitch, axis: [1, 0, 0])
+        camera.orientation = turn
+        camera.position = center + turn.act([0, 0, distance])
+    }
+
+    @objc private func dragged(_ g: UIPanGestureRecognizer) {
+        let d = g.translation(in: g.view)
+        g.setTranslation(.zero, in: g.view)
+        yaw -= Float(d.x) * 0.006
+        pitch += Float(d.y) * 0.006
+        update()
+    }
+
+    @objc private func scrolled(_ g: UIPanGestureRecognizer) {
+        distance *= exp(-Float(g.translation(in: g.view).y) * 0.004)
+        g.setTranslation(.zero, in: g.view)
+        update()
+    }
+
+    @objc private func pinched(_ g: UIPinchGestureRecognizer) {
+        distance /= max(Float(g.scale), 0.01)
+        g.scale = 1
+        update()
+    }
 }
 
 private extension UIFont {

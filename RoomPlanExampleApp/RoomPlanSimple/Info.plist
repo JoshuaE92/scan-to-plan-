@@ -42,6 +42,13 @@
 	</dict>
 	<key>UISupportsDocumentBrowser</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Used to work on a room together with people nearby: it goes straight from device to device.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_scan2plan._tcp</string>
+		<string>_scan2plan._udp</string>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

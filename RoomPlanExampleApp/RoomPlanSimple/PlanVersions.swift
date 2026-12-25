@@ -157,9 +157,10 @@ enum PlanVersions {
     // MARK: - Restore
 
     /// Makes the working copy the same as an older version, ready to edit.
+    /// `keeping`: files that stay even though the version doesn't have them.
     /// What was there is kept as a draft first, unless a version already has exactly that. Returns that draft.
     @discardableResult
-    static func restore(_ version: URL, in room: URL, now: Date = Date()) throws -> Saved? {
+    static func restore(_ version: URL, in room: URL, keeping: Set<String> = [], now: Date = Date()) throws -> Saved? {
         let fm = FileManager.default
         let known = all(in: room) + drafts(in: room)
         let draft = known.contains { same(room, $0.url) } ? nil
@@ -174,7 +175,7 @@ enum PlanVersions {
             try fm.copyItem(at: from, to: fresh)
             if fm.fileExists(atPath: to.path) { _ = try fm.replaceItemAt(to, withItemAt: fresh) } else { try fm.moveItem(at: fresh, to: to) }
         }
-        for name in try files(in: room) where !wanted.contains(name) { try fm.removeItem(at: room.appendingPathComponent(name)) }
+        for name in try files(in: room) where !wanted.contains(name) && !keeping.contains(name) { try fm.removeItem(at: room.appendingPathComponent(name)) }
         return draft
     }
 

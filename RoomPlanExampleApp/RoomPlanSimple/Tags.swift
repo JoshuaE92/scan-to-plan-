@@ -78,9 +78,13 @@ enum TagStore {
         try encoder.encode(tags).write(to: url, options: .atomic)
     }
 
+    /// The name on the tags you make: asked for once, when you first work together
+    static let nameKey = "yourName"
+    static var author: String { UserDefaults.standard.string(forKey: nameKey) ?? "me" }
+
     static func newTag(at position: SIMD3<Float>, anchorObjectId: String?, now: Date = Date()) -> Tag {
         Tag(id: "t" + UUID().uuidString.prefix(8).lowercased(), label: "New tag", note: "", position: position,
-            anchorObjectId: anchorObjectId, source: "human", status: "kept", author: "me",
+            anchorObjectId: anchorObjectId, source: "human", status: "kept", author: author,
             updatedAt: ISO8601DateFormatter().string(from: now))
     }
 }
