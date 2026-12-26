@@ -48,6 +48,8 @@ In order:
   - [x] 🍏 Part 1, no AI: tap the robot, pick one of 8 questions, they act out the answer. (iPhone simulator only: **not on the phone yet**)
   - [ ] 🍏 Part 2: type or say it in your own words; the AI only picks the question from the list
 - [ ] 🍏 **Training mode** (PRD S7, Joshua Dec 24): a finished room talks you through itself, asks you questions, and you can ask back. Needs Ask first. **Place in the order not decided**: the milestone was already full. *Done when:* a finished room asks at least 3 questions from its own facts and says whether each answer is right
+  - [x] 🍏 Part 1, **Practice a job** (Dec 26): in Walk inside, the robot gives a job and a survey map, the map goes away and a clicking meter is all you have, then it asks where the radiation was highest and reviews your path and dose. (iPhone simulator only: **not on the phone yet**, so clicks, buzzing and smoothness are unchecked)
+  - [ ] 🍏 Part 2, ideas to pick from: a surprise alarm during the job, turning the phone to look around, the review on the table in Workspace
 - [ ] 🍏 **Plan file + report** (S6 step 2): share a finished plan as a file that opens in the app (model + all edits), and a report (path, SIMULATED dose, hazards, tags and who added them). *Done when:* a second phone opens the file and sees the same plan
 - [ ] 💻🍏 **Play the plan** (PRD S8, Joshua Dec 24), built in parallel on its own branch, piece by piece. **Place in the order not decided.** *Done when:* on the phone, a crew too small for the job turns red with a reason, and adding a person fixes it
   - [x] 💻 Engine: plan in → timeline out (who is where, dose, swaps, what failed). `tools/tests/run_crew_selftest.sh`, 25 checks

@@ -143,7 +143,7 @@ func walkingMeters(from: P, _ f: FactInputs) -> (P) -> Float? {
 }
 
 extension RundownStep.Target { var isNone: Bool { if case .none = self { return true }; return false } }
-struct Report { var stops = 0, stays = 0, robotSeen = 0, onMenu = 0, kind = "", bad: [String] = [], steps = 0, shown = 0, noSpot = 0, sourceOff: Float?, slowest = 0.0, whatIfs = 0, noPlan = false, atDoor = false, narrow = false, wayOut = false, tight = false }
+struct Report { var stops = 0, stays = 0, robotSeen = 0, onMenu = 0, kind = "", bad: [String] = [], steps = 0, shown = 0, noSpot = 0, sourceOff: Float?, slowest = 0.0, whatIfs = 0, noPlan = false, atDoor = false, narrow = false, wayOut = false, tight = false, trained = false }
 
 func test(_ seed: Int) -> Report {
     let m = make(seed); var rep = Report(kind: m.kind)
@@ -277,6 +277,42 @@ func test(_ seed: Int) -> Report {
             if let short = reach.min(), abs(got.meters - short) > max(0.9, short * 0.12) { bad("way out: \(got.meters) m, the shortest is \(short) m") }
             if reach.isEmpty { bad("way out: a way where there is none") }
         } else if !reach.isEmpty { rep.narrow = true }                       // it says there's no clear way: honest, but check how often
+        // Training: walking the app's own way must finish the job and cost what the app says; standing around must cost more
+        if let job = TrainingJob.make(f, room: layout, speed: 1.4) {
+            rep.trained = true
+            func rate(_ p: P) -> Double { grid.cell(of: p).map { Double(heat.values[$0.row * heat.width + $0.col]) * job.scale } ?? 0 }
+            func walk(pause: Double) -> TrainingRun {
+                var run = TrainingRun(), at = job.way[0], paused = false; let dt = 1.0 / 60
+                for next in job.way {
+                    while simd_distance(at, next) > 0.001 {
+                        let d = simd_distance(at, next), s = min(Float(1.4 * dt), d)
+                        at += (next - at) / d * s
+                        let turned = run.step(at: at, rate: rate(at), seconds: Double(s) / 1.4, job: job)
+                        if turned, run.phase == .out { return run }
+                        if turned, !paused { paused = true; for _ in 0..<Int(pause / dt) { _ = run.step(at: at, rate: rate(at), seconds: dt, job: job) } }
+                    }
+                }
+                return run
+            }
+            let good = walk(pause: 0), slow = walk(pause: 60)
+            if good.phase != .out { bad("training: the app's own way doesn't finish the job (\(good.phase))") }
+            // It ends an arm's length early at both ends, so a bit less is right, more isn't
+            if good.dose > job.wayDose * 1.1 + 0.01 { bad("training: the app's way costs \(good.dose), it says \(job.wayDose)") }
+            if slow.dose <= good.dose || !(slow.dose <= job.wayDose * 1.2 || slow.review(job, guess: nil, before: nil).contains("stood still")) { bad("training: a minute of standing isn't noticed") }
+            for text in [good.review(job, guess: job.hottest, before: nil), slow.review(job, guess: job.start, before: good.dose)] where !text.contains("SIMULATED") || text.range(of: #"\bsafe\b|pass|nan|inf\b|-\d"#, options: .regularExpression) != nil { bad("training: odd words: \(text)") }
+            let steps = zip(job.way, job.way.dropFirst())
+            if steps.contains(where: { a, b in walls.contains { RoomLayout.intersection(a, b, $0.a, $0.b) != nil } }) { bad("training: the way goes through a wall") }
+            var still = TrainingRun(); for _ in 0..<600 { _ = still.step(at: job.start, rate: 500, seconds: 0.1, job: job) }
+            if still.dose != 0 { bad("training: dose before the first step") }
+        }
+        else {                                                              // only right when nothing you can reach is more than a step or two away
+            let from = grid.nearestFreeCell(to: door ?? f.start!)!, far = grid.walkingMeters(from: from)
+            let farthest = f.objects.compactMap { o in far.indices.filter { i in
+                let p = heat.cellCenter(col: i % heat.width, row: i / heat.width)
+                return far[i].isFinite && o.distance(to: p) <= TrainingJob.arm && layout.wallsCrossed(from: p, to: P(o.center.x, o.center.z)) == 0
+            }.map { far[$0] }.min() }.max() ?? 0
+            if farthest > 1.6 { bad("training: no job, but an object is a \(farthest) m walk away") }
+        }
         // What if: the plan's door, hot spot and a container somewhere
         if seed % 3 == 0, let mission {
             let sim = RouteGrid(heat: heat, room: layout, settings: { var s = RouterSettings(); s.doseLimitMicroSv = 1000; return s }())
@@ -313,6 +349,7 @@ var reports = [Report?](repeating: nil, count: count); let lock = NSLock()
 DispatchQueue.concurrentPerform(iterations: count) { i in let r = test(first + i); lock.withLock { reports[i] = r } }
 let all = reports.compactMap { $0 }, problems = all.flatMap(\.bad)
 print("routes start at a door in \(all.filter(\.atDoor).count) of the \(all.filter(\.wayOut).count) rooms that have one going out; too tight for a person from every door: \(all.filter(\.narrow).count)")
+print("rooms with a job to practice: \(all.filter(\.trained).count) of \(all.count)")
 print("room type    rooms  answers  problems  robot has no spot  way out  hottest vs source (typical)")
 for (kind, list) in Dictionary(grouping: all, by: \.kind).sorted(by: { $0.key < $1.key }) {
     let off = list.compactMap(\.sourceOff).sorted(), shown = list.reduce(0) { $0 + $1.shown }

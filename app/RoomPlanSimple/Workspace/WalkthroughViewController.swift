@@ -20,6 +20,8 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     private let coordLabel = UILabel()
     private let stick = JoystickView()
     private var presenter: PresentationPlayer?, presentButton = UIButton(type: .system), solidRoom: Entity?
+    private var trainer: TrainingPlayer?, practiceButton = UIButton(type: .system)      // Rundown/TrainingPlayer.swift
+    private var autoStep = 0                    // only for filming, see tick
     private var player: PlanPlayer?, planButton = UIButton(type: .system), stickLow: NSLayoutConstraint?
     private var watchFrom: TourGuide?, hiddenFor = 0.0, stillFor = 0.0                        // see keepInSight
     private var follows = false                 // your head turns with whoever is busy in the plan, until you look around yourself
@@ -207,6 +209,16 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
             planButton.trailingAnchor.constraint(equalTo: presentButton.trailingAnchor),
             planButton.bottomAnchor.constraint(equalTo: presentButton.topAnchor, constant: -12),
         ])
+        c.title = "Practice a job"; c.image = UIImage(systemName: "graduationcap.fill")
+        practiceButton.configuration = c
+        practiceButton.accessibilityHint = "The robot gives you a job in this room and goes over how you did"
+        practiceButton.addAction(UIAction { [weak self] _ in self?.openTraining() }, for: .touchUpInside)
+        practiceButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(practiceButton)
+        NSLayoutConstraint.activate([
+            practiceButton.trailingAnchor.constraint(equalTo: presentButton.trailingAnchor),
+            practiceButton.bottomAnchor.constraint(equalTo: planButton.topAnchor, constant: -12),
+        ])
         // The alarm: a red edge around the whole screen, and a buzz
         alarmFrame.frame = view.bounds
         alarmFrame.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -218,7 +230,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func present() {
-        guard presenter == nil, let solidRoom, presentButton.isEnabled else { return }
+        guard presenter == nil, trainer == nil, let solidRoom, presentButton.isEnabled else { return }
         presentButton.isEnabled = false
         measure?.setOn(false); equipment?.deselect()
         let folder = scan.url
@@ -278,7 +290,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        if presentedViewController == nil { closePlan() }
+        if presentedViewController == nil { closePlan(); closeTraining() }
         if presentedViewController == nil, presenter != nil { endPresentation() }     // left the room: the voice stops too
     }
 
@@ -293,7 +305,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     // MARK: - Watch the plan from inside (Planning/PlanPlayer.swift, the same one as in Workspace)
 
     private func openPlan() {
-        guard player == nil, presenter == nil else { return }
+        guard player == nil, presenter == nil, trainer == nil else { return }
         let route = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json"))
         let door = route.flatMap { $0.points.first.map { SIMD2($0[0], $0[2]) } } ?? doorIn ?? firstReading ?? position
         guard let solidRoom, heatGrid != nil, let new = PlanPlayer.open(scan: scan.url, tags: TagStore.load(from: scan.url.appendingPathComponent("tags.json")), equipment: equipment?.items ?? [],
@@ -335,6 +347,75 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         old.card.removeFromSuperview()                                      // its constraints go with it
         old.stageRoot.removeFromParent()
         stickLow?.isActive = true
+        doseTaken = doseBefore; alarm = DoseAlarm()
+        showOnly("Heat map", "Route", "Tags", hidden: false)
+        for item in [measureItem, addItem] { item?.isHidden = false }
+        updateDoseLabel()
+    }
+
+    // MARK: - Practice a job (Rundown/Training.swift)
+
+    private func openTraining() {
+        guard trainer == nil, player == nil, presenter == nil, let solidRoom, practiceButton.isEnabled else { return }
+        practiceButton.isEnabled = false
+        measure?.setOn(false); equipment?.deselect()
+        let folder = scan.url, machines = equipment?.items ?? []
+        Task { [weak self] in
+            // Reading the scan and trying the ways takes a moment, so it's done off the main thread
+            let read = await Task.detached(priority: .userInitiated) { () -> (FactInputs, RoomLayout, TrainingJob)? in
+                guard let f = try? FactInputs.load(from: folder) else { return nil }
+                let room = f.layout.avoiding(f.tags).avoiding(machines)
+                return TrainingJob.make(f, room: room, speed: Self.walkSpeed).map { (f, room, $0) }
+            }.value
+            guard let self else { return }
+            self.practiceButton.isEnabled = true
+            guard self.view.window != nil, self.player == nil, self.presenter == nil else { return }
+            guard let (inputs, room, job) = read, let floor = inputs.heat else {
+                self.showNote("There's no job to practice here: it needs radiation readings, and an object a few steps from the way in."); return
+            }
+            let peak = SurveyLayer.loadOrCreate(scan: self.scan, room: self.room).map(SurveyLayer.peakDoseRate) ?? 0
+            let new = TrainingPlayer(job: job, inputs: inputs, floor: floor, room: room, peak: peak, solid: solidRoom, floorY: self.floorY, captured: self.room)
+            self.trainer = new
+            self.doseBefore = self.doseTaken
+            self.tapMarker.isEnabled = false
+            self.showOnly("Heat map", "Route", "Tags", hidden: true)
+            for item in [self.measureItem, self.addItem] { item?.isHidden = true }
+            new.onClose = { [weak self] in self?.closeTraining() }
+            new.onStage = { [weak self] in self?.trainingMoved(to: $0) }
+            new.card.translatesAutoresizingMaskIntoConstraints = false
+            self.view.addSubview(new.card)
+            let g = self.view.safeAreaLayoutGuide, width = new.card.widthAnchor.constraint(equalTo: g.widthAnchor, constant: -24)
+            width.priority = .init(999)
+            self.stickLow?.isActive = false
+            NSLayoutConstraint.activate([new.card.centerXAnchor.constraint(equalTo: g.centerXAnchor), width, new.card.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+                                         new.card.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -8), new.card.topAnchor.constraint(greaterThanOrEqualTo: g.topAnchor, constant: 60),
+                                         self.stick.bottomAnchor.constraint(equalTo: new.card.topAnchor, constant: -10)])
+            self.view.bringSubviewToFront(self.stick)
+            new.start()
+        }
+    }
+
+    private func trainingMoved(to stage: TrainingPlayer.Stage) {
+        guard let trainer else { return }
+        stick.isHidden = stage != .run
+        doseLabel.isHidden = stage != .run                                  // the review compares; a number still running would only distract
+        if stage == .brief || stage == .run {
+            position = trainer.job.start
+            (yaw, pitch) = stage == .brief ? trainer.briefingLook : (trainer.firstLook, -0.1)
+            autoStep = 0
+            doseTaken = 0; alarm = DoseAlarm()
+            updateEquipmentBlockers()
+            updateCamera()
+        }
+        updateDoseLabel()
+    }
+
+    private func closeTraining() {
+        guard let old = trainer else { return }
+        trainer = nil
+        old.end()                                                           // the card's constraints go with it
+        stickLow?.isActive = true
+        stick.isHidden = false; doseLabel.isHidden = false
         doseTaken = doseBefore; alarm = DoseAlarm()
         showOnly("Heat map", "Route", "Tags", hidden: false)
         for item in [measureItem, addItem] { item?.isHidden = false }
@@ -383,8 +464,8 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
 
     private func tick(_ dt: TimeInterval) {
         // One card at the bottom at a time, also with very large text
-        let busy = player != nil || presenter != nil || equipment?.isCardShown == true || measure?.isOn == true
-        if presentButton.isHidden != busy { presentButton.isHidden = busy; planButton.isHidden = busy }
+        let busy = player != nil || presenter != nil || trainer != nil || equipment?.isCardShown == true || measure?.isOn == true
+        if presentButton.isHidden != busy { presentButton.isHidden = busy; planButton.isHidden = busy; practiceButton.isHidden = busy }
         faceTagLabels()
         accrueDose(dt)
         shareWhereIAm()
@@ -394,6 +475,21 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
             updateCamera()
             return
         }
+        trainer?.tick(dt, at: position, eye: SIMD3(position.x, floorY + Self.eyeHeight, position.y), rate: rateHere, in: arView)
+        if let trainer, trainer.stage != .run { return }                    // the trainer has the word: you look, you don't walk
+        #if DEBUG
+        // To film a whole run in the simulator: AUTO_WALK=1 in the environment walks the app's way, through the same collision as your thumb
+        if let trainer, ProcessInfo.processInfo.environment["AUTO_WALK"] != nil {
+            let way = trainer.job.way, near: Float = 0.35
+            while autoStep < way.count - 1, simd_distance(way[autoStep], position) < near, trainer.run.phase != .goingIn || !trainer.job.canCheck(from: way[autoStep]) { autoStep += 1 }
+            let to = way[autoStep] - position, goal = atan2(-to.x, -to.y)
+            if simd_length(to) > 0.05 {
+                yaw += atan2(sin(goal - yaw), cos(goal - yaw)) * Float(min(dt * 5, 1)); pitch = -0.15
+                position = RoomLayout.walk(from: position, by: simd_normalize(to) * Self.walkSpeed * Float(min(dt, 0.1)), blockers: blockers)
+                updateCamera()
+            }
+        }
+        #endif
         player?.stage.you = position
         player?.tick(eye: arView.cameraTransform.translation)
         if let player, player.pace == 0 { follows = true }                   // every Play starts by following again
@@ -570,7 +666,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         updateDoseLabel()
     }
 
-    @objc private func resetDose() { doseTaken = 0; alarm = DoseAlarm(); updateDoseLabel() }
+    @objc private func resetDose() { guard trainer == nil else { return }; doseTaken = 0; alarm = DoseAlarm(); updateDoseLabel() }
 
     /// Estimated dose rate (µSv/h) at a floor spot, nil outside the heat map's room cells
     private func doseRate(at p: SIMD2<Float>) -> Double? {
@@ -581,10 +677,11 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private var limit: Double { player?.limit ?? RouterSettings().doseLimitMicroSv }
-    private var rateHere: Double { player?.stage.doseRate(at: position) ?? doseRate(at: position) ?? 0 }
+    private var rateHere: Double { player?.stage.doseRate(at: position) ?? (doseRate(at: position) ?? 0) * (trainer?.job.scale ?? 1) }
 
     private func accrueDose(_ dt: TimeInterval) {
         guard heatGrid != nil else { return }
+        if let trainer, trainer.stage != .run || trainer.run.path.isEmpty { alarm = DoseAlarm(); updateDoseLabel(); return }       // the clock starts with your first step
         // While a plan plays, time runs at its speed and the source is the one being carried
         doseTaken += rateHere * min(dt, 0.1) * (player?.pace ?? 1) / 3600
         updateDoseLabel()
@@ -612,7 +709,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         default: means = left.map { "Limit in \(DoseAlarm.words($0)) if you stay" } ?? "Nothing measurable here"
         }
         doseLabel.backgroundColor = alarm.level.rawValue >= DoseAlarm.Level.hot.rawValue ? UIColor.systemRed.withAlphaComponent(0.9) : UIColor.black.withAlphaComponent(0.6)
-        let plays = player.map { $0.pace > 1 ? "\nMade-up source, \(Int($0.pace))x time" : "\nMade-up source" } ?? ""
+        let plays = player.map { $0.pace > 1 ? "\nMade-up source, \(Int($0.pace))x time" : "\nMade-up source" } ?? (trainer != nil ? "\nPractice source" : "")
         doseLabel.text = "SIMULATED \(rateText)\n\(means)\nYou got \(taken)\(plays)"
     }
 
@@ -626,7 +723,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     }
 
     @objc private func handleTap(_ g: UITapGestureRecognizer) {
-        guard presenter == nil else { return }
+        guard presenter == nil, trainer == nil else { return }
         let point = g.location(in: arView)
         if let player {                                                     // the card may be asking where something goes
             let ray = arView.ray(through: point)
