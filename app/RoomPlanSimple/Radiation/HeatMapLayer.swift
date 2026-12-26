@@ -23,7 +23,7 @@ enum HeatMapProvider {
             guard let saved = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")) else { return nil }
             return HeatMapLayer.make(grid: saved, peak: peak, floorY: floorY)
         }
-        let footprint = room.floors.map { HeatMapBuilder.footprint(corners: $0.polygonCorners, transform: $0.transform) }
+        let footprint = room.floors.map { HeatMapBuilder.footprint(corners: $0.polygonCorners, transform: $0.transform, size: $0.dimensions) }
         guard let grid = HeatMapBuilder.build(readings: survey.readings, detector: survey.detector, footprint: footprint) else { return nil }
         do {
             try SurveyFiles.writeJSON(grid, to: scan.url.appendingPathComponent("heatmap.json"))

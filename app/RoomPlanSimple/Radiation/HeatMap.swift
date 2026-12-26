@@ -126,6 +126,25 @@ enum HeatMapBuilder {
                            unit: "uSv/h", values: values, uncertainty: uncertainty, inside: inside)
     }
 
+    /// The floor spot farthest from `start` that isn't right by a wall (anywhere on the floor if it's that small)
+    static func farSpot(in floors: [[SIMD2<Float>]], from start: SIMD2<Float>) -> SIMD2<Float>? {
+        let all = floors.flatMap { $0 }
+        guard var lo = all.first else { return nil }
+        var hi = lo
+        for p in all { lo = simd_min(lo, p); hi = simd_max(hi, p) }
+        for away in [Float(0.7), 0.3, 0] {
+            let around: [SIMD2<Float>] = [[0, 0], [away, 0], [-away, 0], [0, away], [0, -away]]
+            var best: SIMD2<Float>?
+            for x in stride(from: lo.x + 0.1, to: hi.x, by: 0.2) { for z in stride(from: lo.y + 0.1, to: hi.y, by: 0.2) {
+                let p = SIMD2(x, z)
+                guard floors.contains(where: { f in around.allSatisfy { pointInPolygon(p + $0, f) } }) else { continue }
+                if best.map({ simd_distance(p, start) > simd_distance($0, start) }) ?? true { best = p }
+            } }
+            if let best { return best }
+        }
+        return nil
+    }
+
     /// Ray casting: is the point inside the polygon? (works for concave outlines like a house)
     static func pointInPolygon(_ p: SIMD2<Float>, _ polygon: [SIMD2<Float>]) -> Bool {
         guard polygon.count >= 3 else { return false }
@@ -142,9 +161,10 @@ enum HeatMapBuilder {
     }
 
     /// A RoomPlan floor gives its outline corners in the floor's own 2D frame; the transform puts them into the scan frame.
-    /// Returns the outline as (x, z) points.
-    static func footprint(corners: [SIMD3<Float>], transform: simd_float4x4) -> [SIMD2<Float>] {
-        corners.map { c in
+    /// Returns the outline as (x, z) points. RoomPlan leaves the corners out for a plain rectangle (seen on walls), so then `size` makes them.
+    static func footprint(corners: [SIMD3<Float>], transform: simd_float4x4, size: SIMD3<Float> = .zero) -> [SIMD2<Float>] {
+        let w = size.x / 2, d = size.y / 2
+        return (corners.count >= 3 || w <= 0 || d <= 0 ? corners : [[-w, -d, 0], [w, -d, 0], [w, d, 0], [-w, d, 0]]).map { c in
             let world = transform * SIMD4<Float>(c.x, c.y, c.z, 1)
             return SIMD2(world.x, world.z)
         }

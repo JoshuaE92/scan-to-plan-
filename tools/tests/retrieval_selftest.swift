@@ -304,6 +304,25 @@ do {
     } else { check("a machine parked on their way: it says it can't be done", was) }
 }
 
+// What if
+do {
+    let mine = plan(nearSpot), now = try! RetrievalSimulator.run(mine, grid: grid, room: room)
+    func then(_ q: WhatIf, _ p: RetrievalPlan) -> RetrievalRun? { q.change(p, speed: 0.5).flatMap { c in try? RetrievalSimulator.run(c.plan, grid: makeGrid(room, speed: c.speed), room: room) } }
+    var only = mine; only.crew = 1
+    check("what if: only the thing you asked about changes", { var a = WhatIf.strongerSource.change(only, speed: 0.5)!; a.plan.sourceRateAt1m /= 2; return a.plan == only && a.speed == 0.5 }())
+    let strong = then(.strongerSource, only)!
+    check("what if the source is twice as strong: one person gets twice the dose", abs(strong.crewDose / now.crewDose - 2) < 0.01, "\(f(now.crewDose / 10)) -> \(f(strong.crewDose / 10)) mrem")
+    check("it breaks exactly when the margin says it should", (strong.problem != nil) == (now.margin < 1) || now.problem != nil, "margin \(f(now.margin * 100))%")
+    check("slower pick up and slower walking cost more, a longer pole less", then(.slowPickUp, only)!.crewDose > now.crewDose && then(.slowWalking, only)!.crewDose > now.crewDose && then(.longerPole, only)!.crewDose < now.crewDose)
+    check("asking twice gives the same answer", then(.slowPickUp, only)!.crewDose == then(.slowPickUp, only)!.crewDose)
+    var full = far.people.isEmpty ? mine : plan(farSpot); full.crew = 4
+    check("never fewer than 1 person or more than 4, and no pole over 4 m", WhatIf.fewerPeople.change(only, speed: 0.5) == nil && WhatIf.morePeople.change(full, speed: 0.5) == nil && { var p = only; p.poleLength = 3.5; return WhatIf.longerPole.change(p, speed: 0.5) == nil }())
+    let one = plan(farSpot), broken = try! RetrievalSimulator.run(one, grid: grid, room: room), helped = then(.morePeople, one)!
+    check("one more person fixes the plan that breaks, and it says so", broken.problem != nil && helped.problem == nil && WhatIf.verdict(broken, helped).hasPrefix("Then everyone stays under"))
+    check("the other way around: it says the plan breaks", WhatIf.verdict(helped, broken).contains("breaks"))
+    check("a person who isn't needed changes nothing, and it says so", now.problem != nil || WhatIf.verdict(now, then(.morePeople, only)!).hasPrefix("It makes no clear difference"))
+}
+
 print("\nSIMULATED example: made-up hospital, 120 Ci Cs-137, limit 100 mrem, container by the front door")
 print("  \(far.problem!.message)")
 for x in [far, two, near] { print("  \(x.people.count) people, highest \(f(x.highestDose / 10)) mrem, crew \(f(x.crewDose / 10)), \(f(x.duration)) s, placing the container \(f(x.placingDose / 10))") }

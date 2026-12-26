@@ -198,6 +198,12 @@ extension RoomLayout {
         return out
     }
 
+    /// Is this door or opening in this wall (not in another one that ends next to it)?
+    func isIn(_ wall: Segment2D, _ passage: Segment2D) -> Bool {
+        let along = wall.b - wall.a, axis = along / max(simd_length(along), 1e-6)
+        return [passage.a, passage.b].allSatisfy { let p = $0 - wall.a; return abs(p.x * axis.y - p.y * axis.x) <= gapHalfDepth }
+    }
+
     /// The walls with door and opening gaps cut out (windows stay solid)
     func wallSegmentsWithDoorways() -> [Segment2D] {
         var out: [Segment2D] = []

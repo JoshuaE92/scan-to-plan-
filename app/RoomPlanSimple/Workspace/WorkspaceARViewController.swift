@@ -45,6 +45,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     // The rundown (RundownView.swift): while it runs, everything else on the screen is put away
     private var rundownCard: RundownCard?
     private var rundownLoading = false
+    private var askCard: PlanCard?                       // the questions you can ask (RoomQuestions.swift)
+    private var askHintIsOver = false
+    private var answerWay: RouteLayer.Animation?
+    private var askHint: UIButton?                       // "Ask me", over the robot for a moment
     private var rundownLayers: [String: Bool]?          // replaces the layer toggles meanwhile; the person's own choices aren't touched
     private var routeResultBeforeRundown: RouteResult?
     private var labelBeforePlayer: String?
@@ -268,6 +272,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
         guard rundownCard == nil else { return }    // the rundown has its own buttons
+        if askCard != nil { endAsk(); return }      // a tap outside the questions closes them
         if let player { player.tapped(floorSpot(at: gesture.location(in: arView))); return }
         if dock.openPanel != nil { dock.show(nil); return }     // a tap outside the open panel closes it
         guard placedAnchor == nil else {            // after placing, touches are scale/rotate/move gestures...
@@ -275,7 +280,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             if pickMode != .none { pickFloorPoint(at: point) }                            // ...unless picking a start/objective
             else if addTagMode { addTag(at: point) }                                      // ...or adding a tag
             else if let measure, measure.handleTap(ray: roomRay(at: point)) { }            // ...or measuring
-            else if equipment?.isWaitingForTap != true, tappedCrew(at: point) { }          // ...or the little one waiting for a plan
+            else if equipment?.isWaitingForTap != true, tappedCrew(at: point) { }          // ...or the robot: ask it something
             else if equipment?.isWaitingForTap != true, openTag(at: point) { }             // ...or tapping a pin
             else if let equipment, equipment.handleTap(ray: roomRay(at: point), floor: floorSpot(at: point)) { showDoing() }   // ...or equipment
             else { showDoing() }
@@ -383,7 +388,6 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             self.survey = survey
             self.roomContent = roomContent
             self.routeAnimation = nil
-            self.tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
             // The last route comes back (the button then shows it instead of planning a new one):
             // its start and objective always, and the dragged/drawn shape if it was edited
             lastRoute = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json"))
@@ -394,16 +398,22 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             } else {
                 editedAnchors = nil; editedFollowsDrawing = false
             }
-            let robot = RoomGuide(floorY: RoomModelBuilder.floorY(of: room), room: try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")),
-                                  floor: try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")),
-                                  peak: SurveyLayer.peakDoseRate(survey))
+            simulatedLabel.text = "  SIMULATED radiation  "
+        } else {
+            simulatedLabel.text = "  No radiation readings in this scan  "
+            dock.hasLegend = false
+        }
+        // The robot and the tags are there with or without readings: many questions aren't about radiation
+        if let roomContent {
+            tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
+            let robot = RoomGuide(floorY: RoomModelBuilder.floorY(of: room), spots: GuideSpots(
+                room: try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")),
+                floor: (survey == nil ? nil : try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")))
+                    ?? RoomAnswers.plainFloor(room.floors.map { HeatMapBuilder.footprint(corners: $0.polygonCorners, transform: $0.transform, size: $0.dimensions) }),
+                peak: survey.map(SurveyLayer.peakDoseRate) ?? 0))
             roomContent.addChild(robot.root)
             guide = robot
             rebuildTagLayer()
-            simulatedLabel.text = "  SIMULATED radiation  "
-        } else {
-            simulatedLabel.text = "  No scan_path.csv in this scan: no simulated survey  "
-            dock.hasLegend = false
         }
 
         let root = ModelEntity()
@@ -739,7 +749,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         stepButton.configuration?.baseBackgroundColor = step == .restore ? .systemGray : .systemBlue
         // Finish only once the model is placed: people should see what they agree to
         // In someone else's live room, the host finishes: one plan, not one per phone
-        stepButton.isHidden = rundownCard != nil || player != nil || LiveSession.shared.role == .guest || (step == .finish && placedAnchor == nil)
+        stepButton.isHidden = rundownCard != nil || askCard != nil || player != nil || LiveSession.shared.role == .guest || (step == .finish && placedAnchor == nil)
     }
 
     private func stepTapped() {
@@ -1081,12 +1091,13 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     /// The way in: the start you set, or the saved route's, or where the drone's readings start
     private var wayIn: SIMD2<Float>? {
         chosenEntry ?? lastRoute?.points.first.map { SIMD2($0[0], $0[2]) } ?? survey?.readings.first.map { SIMD2($0.position.x, $0.position.z) }
+            ?? (room.doors + room.openings + room.floors).first.map { SIMD2($0.transform.columns.3.x, $0.transform.columns.3.z) }
     }
 
     /// The robot's place on the screen (on top of the menu, on the right) as a place in the room: very close to the camera, and very small
     private func menuSpot() -> Transform? {
         guard let guide, guide.root.scene != nil else { return nil }
-        if !dock.isHidden { menuTop = menuTop.map { $0 + (dock.frame.minY - $0) * 0.2 } ?? dock.frame.minY }        // a panel opened: they ride up on it
+        if let under = askCard ?? (dock.isHidden ? nil : dock), under.frame.height > 0 { menuTop = menuTop.map { $0 + (under.frame.minY - $0) * 0.2 } ?? under.frame.minY }     // a panel opened: they ride up on it
         guard let menuTop else { return nil }
         let camera = arView.cameraTransform, turn = simd_float3x3(camera.rotation), ahead = -turn.columns.2, depth: Float = 0.2, tall: CGFloat = 64
         func spot(_ y: CGFloat) -> SIMD3<Float>? {
@@ -1100,12 +1111,17 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     /// Every frame. While a plan plays, its first person is the robot, so this one is away
     private func moveCrew() {
+        if let orbit, view.bounds.height > 0 {
+            let card = [rundownCard, askCard, dock.isHidden ? nil : dock].compactMap { $0 as UIView? }.filter { $0.frame.height > 0 }.map(\.frame.minY).min()
+            orbit.keepClear(of: card.map { 1 - Float($0 / view.bounds.height) } ?? 0)
+        }
         let eye = arView.cameraTransform.translation
         player?.tick(eye: eye)
         guard let guide else { return }
-        guard player == nil, let wayIn, let menu = menuSpot() else { guide.root.isEnabled = false; return }
+        guard player == nil, let wayIn, let menu = menuSpot() else { guide.root.isEnabled = false; askHint?.isHidden = true; return }
         guide.root.isEnabled = true
-        guide.tick(menu: menu, door: wayIn, eye: eye, busy: dock.openPanel != nil || dock.mode != nil || equipment?.isWaitingForTap == true)
+        guide.tick(menu: menu, door: wayIn, eye: eye, busy: askCard != nil || dock.openPanel != nil || dock.mode != nil || equipment?.isWaitingForTap == true)
+        moveAskHint()
     }
 
     private func tappedCrew(at point: CGPoint) -> Bool {
@@ -1117,8 +1133,92 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
         guard near else { return false }
         guide.cheer()
-        dock.show(.route)
+        askTapped()
         return true
+    }
+
+    // MARK: - Ask (the questions and answers: RoomQuestions.swift)
+
+    /// "Ask me" over the robot, until you've asked once or a few seconds have passed. With VoiceOver it stays: a robot in the model can't be read out
+    private func moveAskHint() {
+        guard let menuTop else { return }
+        if askHint == nil {
+            var c = UIButton.Configuration.filled()
+            c.title = "Ask me"
+            c.baseBackgroundColor = .white
+            c.baseForegroundColor = .black
+            c.cornerStyle = .capsule
+            c.contentInsets = .init(top: 5, leading: 12, bottom: 5, trailing: 12)
+            c.titleTextAttributesTransformer = .init { var a = $0; a.font = .systemFont(ofSize: 14, weight: .semibold); return a }
+            let b = UIButton(configuration: c, primaryAction: UIAction { [weak self] _ in self?.askTapped() })
+            b.accessibilityLabel = "Ask about this room"
+            view.addSubview(b)
+            askHint = b
+            DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak self] in self?.askHintIsOver = true }
+        }
+        guard let askHint else { return }
+        askHint.isHidden = (askHintIsOver && !UIAccessibility.isVoiceOverRunning) || dock.isHidden || dock.openPanel != nil || dock.mode != nil
+        askHint.sizeToFit()
+        askHint.center = CGPoint(x: view.bounds.maxX - 52, y: menuTop - 84)
+    }
+
+    private func askTapped() {
+        guard askCard == nil, rundownCard == nil, !rundownLoading, player == nil, placedAnchor != nil else { return }
+        askHintIsOver = true
+        leaveModes()
+        dock.show(nil)
+        dock.isHidden = true
+        let card = PlanCard()
+        func ask(_ q: RoomQuestion) -> UIView {
+            let b = PlanCard.button(q.words) { [weak self] in self?.ask(q) }
+            b.contentHorizontalAlignment = .leading
+            return b
+        }
+        /// One list at a time, so there's never a wall of buttons
+        func list(_ first: Bool) {
+            let shown = first ? RoomQuestion.allCases.prefix(4) : RoomQuestion.allCases.dropFirst(4)
+            let other = PlanCard.button(first ? "More questions" : "Back") { [weak card] in if card != nil { list(!first) } }
+            other.configuration?.background.backgroundColor = .clear
+            card.fill([PlanCard.header("Ask about this room") { [weak self] in self?.endAsk() }] + shown.map(ask) + [other])
+        }
+        list(true)
+        card.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(card)
+        let g = view.safeAreaLayoutGuide, width = card.widthAnchor.constraint(equalTo: g.widthAnchor, constant: -24)
+        width.priority = .init(999)
+        NSLayoutConstraint.activate([
+            card.centerXAnchor.constraint(equalTo: g.centerXAnchor), width, card.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+            card.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -8), card.topAnchor.constraint(greaterThanOrEqualTo: g.topAnchor, constant: 8),
+        ])
+        askCard = card
+        refreshStepButton()
+    }
+
+    private func endAsk() {
+        askCard?.removeFromSuperview()
+        askCard = nil
+        dock.isHidden = false
+        refreshStepButton()
+    }
+
+    private func ask(_ q: RoomQuestion) {
+        guard !rundownLoading else { return }
+        loadFacts { inputs in RoomAnswers.answer(q, inputs) } then: { [weak self] steps in
+            guard let self, self.askCard != nil else { return }                       // closed meanwhile
+            self.endAsk()
+            if let steps { self.startRundown(steps, question: q.words) } else { self.say("Couldn't read this scan's files.", fades: true) }
+        }
+    }
+
+    /// Reads the saved scan off the main thread (checking every photo against the floor takes a moment)
+    private func loadFacts(_ make: @escaping @Sendable (FactInputs) -> [RundownStep], then: @escaping ([RundownStep]?) -> Void) {
+        rundownLoading = true
+        let folder = scan.url
+        Task { [weak self] in
+            let steps = await Task.detached(priority: .userInitiated) { (try? FactInputs.load(from: folder)).map(make) }.value
+            self?.rundownLoading = false
+            then(steps)
+        }
     }
 
     private func startPlayer() {
@@ -1215,7 +1315,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
     }
 
-    private func startRundown(_ steps: [RundownStep]) {
+    /// `question` = these steps are the answer to it
+    private func startRundown(_ steps: [RundownStep], question: String? = nil) {
         // Leave whatever mode is on and close any panel, then put the whole bottom of the screen away
         leaveModes()
         dock.show(nil)
@@ -1225,7 +1326,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
         let keyframes = KeyframeLookup.load(scanFolder: scan.url)
         let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json"))
-        let card = RundownCard(steps: steps)
+        let card = RundownCard(steps: steps, question: question)
+        card.onAskMore = { [weak self] in self?.endRundown(); self?.askTapped() }
         card.canAnswer = !scan.isClosed
         card.onShow = { [weak self] in self?.light($0) }
         card.onAnswer = { [weak self] in self?.answerRundown($0, objectId: $1) }
@@ -1253,6 +1355,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private func endRundown() {
         guard let card = rundownCard else { return }
         rundownCard = nil
+        showAnswerWay([])
         guide?.finish()
         card.stop()
         card.removeFromSuperview()
@@ -1282,8 +1385,23 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             about = room.objects.first { $0.identifier.uuidString == ids[0] }.map { let c = $0.transform.columns.3; return [c.x, c.y - floorY, c.z] }
         default: break
         }
-        let way = routeAnimation == nil ? nil : lastRoute.map { r in (points: r.points.map { SIMD2($0[0], $0[2]) }, objective: SIMD2(r.objective[0], r.objective[1])) }
+        showAnswerWay(step.way)
+        let way = step.way.last.map { (points: step.way, objective: $0) } ?? (routeAnimation == nil ? nil : lastRoute.map { r in (points: r.points.map { SIMD2($0[0], $0[2]) }, objective: SIMD2(r.objective[0], r.objective[1])) })
         guide?.explain(step, about: about, route: way, eye: arView.cameraTransform.translation)
+    }
+
+    /// A way that belongs to an answer (to the nearest door, or one nobody planned yet). It's only drawn: your saved route doesn't change
+    private func showAnswerWay(_ way: [SIMD2<Float>]) {
+        answerWay?.stop()
+        answerWay?.root.removeFromParent()
+        answerWay = nil
+        guard way.count > 1, let roomContent else { return }
+        let none = HeatMapGrid(originX: 0, originZ: 0, resolution: 1, width: 0, height: 0, unit: "uSv/h", values: [], uncertainty: [], inside: [])
+        let line = RouteLayer.Animation(path: way, objectiveIndex: way.count - 1, grid: RouteLayer.grid(scan: scan, tags: tags)?.heat ?? none, floorY: RoomModelBuilder.floorY(of: room))
+        line.root.name = "AnswerWay"                                        // not the Route layer: that one has its own switch
+        roomContent.addChild(line.root)
+        answerWay = line
+        if UIAccessibility.isReduceMotionEnabled { line.showAll() } else { line.play() }
     }
 
     /// A suggested name on this object that nobody has answered yet ("Unknown object" isn't a name to keep)
@@ -2001,7 +2119,7 @@ private final class TagCardScreen: UIHostingController<TagCard> {
 private final class OrbitCamera: NSObject {
     private let camera = PerspectiveCamera()
     private var center = SIMD3<Float>(0, 0, 0)
-    private var distance: Float = 1.5, yaw: Float = 0.5, pitch: Float = 0.8
+    private var lift: Float = 0, distance: Float = 1.5, yaw: Float = 0.5, pitch: Float = 0.8
     private let drag = UIPanGestureRecognizer(), scroll = UIPanGestureRecognizer(), pinch = UIPinchGestureRecognizer()
     var isEnabled = true { didSet { drag.isEnabled = isEnabled } }
 
@@ -2023,7 +2141,15 @@ private final class OrbitCamera: NSObject {
 
     func look(at bounds: BoundingBox) {
         center = bounds.center
-        distance = max(bounds.boundingRadius * 1.8, 0.3)
+        distance = max(bounds.boundingRadius * 2.6, 0.3)     // all of it fits across an upright phone
+        update()
+    }
+
+    /// The part of the screen (0...1) that a card or the menu covers at the bottom: the room moves up, out from behind it
+    func keepClear(of covered: Float) {
+        let goal = max(covered - 0.15, 0) * 0.58                             // 0.15 = the title at the top; 0.58 = tan(half the view's height)
+        guard abs(goal - lift) > 0.002 else { return }
+        lift += (goal - lift) * (UIAccessibility.isReduceMotionEnabled ? 1 : 0.12)
         update()
     }
 
@@ -2032,7 +2158,7 @@ private final class OrbitCamera: NSObject {
         distance = max(0.15, min(8, distance))
         let turn = simd_quatf(angle: yaw, axis: [0, 1, 0]) * simd_quatf(angle: -pitch, axis: [1, 0, 0])
         camera.orientation = turn
-        camera.position = center + turn.act([0, 0, distance])
+        camera.position = center + turn.act([0, -lift * distance, distance])
     }
 
     @objc private func dragged(_ g: UIPanGestureRecognizer) {

@@ -180,10 +180,12 @@ final class RundownCard: UIView {
     var onAnswer: ((Answer, String) -> Void)?            // the object id it's about
     var onDetails: (() -> Void)?
     var onClose: (() -> Void)?
+    var onAskMore: (() -> Void)?                         // an answer: back to the questions
     var photo: ((String) -> UIImage?)?
     var canAnswer = true                                 // false = a finished plan: it tells you, but doesn't ask
     var suggestion: ((String) -> Bool)?                  // is there a suggested name to keep or reject?
 
+    private let question: String?                        // set = this is the answer to it, not the Rundown
     private var steps: [RundownStep]
     private var index = 0
     private var spoken = 0                               // counts every start and stop, so a late "finished" can tell it's out of date
@@ -191,6 +193,7 @@ final class RundownCard: UIView {
     private var muted = UserDefaults.standard.bool(forKey: RundownCard.mutedKey)
 
     private let counter = UILabel()
+    private let asked = UILabel()                        // the question, over its answer
     private let sentence = UILabel()
     private let picture = UIImageView()
     private lazy var soundButton = icon("speaker.wave.2.fill", "Sound") { [weak self] in self?.toggleSound() }
@@ -199,12 +202,15 @@ final class RundownCard: UIView {
     private lazy var rejectButton = pill("Reject", .systemRed) { [weak self] in self?.answer(.reject) }
     private lazy var backButton = pill("Back", .darkGray) { [weak self] in self?.go(-1) }
     private lazy var planButton = pill("Your plan", .darkGray) { [weak self] in self?.skipToPlan() }
+    private lazy var askButton = pill("Ask more", .darkGray) { [weak self] in self?.onAskMore?() }
     private lazy var nextButton = pill("Next", .darkGray) { [weak self] in self?.go(1) }
     private lazy var answers = UIStackView(arrangedSubviews: [rejectButton, renameButton, keepButton])
 
-    init(steps: [RundownStep]) {
+    init(steps: [RundownStep], question: String? = nil) {
         self.steps = steps
+        self.question = question
         super.init(frame: .zero)
+        maximumContentSizeCategory = .accessibilityMedium       // as PlanCard: bigger, and a long answer runs into the title
         backgroundColor = UIColor.black.withAlphaComponent(0.8)
         layer.cornerRadius = 18
 
@@ -224,16 +230,28 @@ final class RundownCard: UIView {
         plain.baseForegroundColor = .white
         plain.contentInsets = .zero
         let details = UIButton(configuration: plain, primaryAction: UIAction { [weak self] _ in self?.stopTalking(); self?.onDetails?() })
-        let top = UIStackView(arrangedSubviews: [counter, UIView(), details, soundButton, icon("xmark", "Close") { [weak self] in self?.onClose?() }])
+        // The gap gives way first, then the counter wraps. Without this order a long counter sends Auto Layout round in circles, and the app freezes
+        let gap = UIView()
+        gap.setContentHuggingPriority(.init(1), for: .horizontal)
+        counter.setContentHuggingPriority(.required, for: .horizontal)
+        counter.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        details.setContentCompressionResistancePriority(.required, for: .horizontal)
+        asked.text = question
+        asked.isHidden = question == nil
+        asked.font = .preferredFont(forTextStyle: .headline)
+        asked.adjustsFontForContentSizeCategory = true
+        asked.textColor = .white
+        asked.numberOfLines = 0
+        let top = UIStackView(arrangedSubviews: [counter, gap, details, soundButton, icon("xmark", "Close") { [weak self] in self?.onClose?() }])
         top.spacing = 14
         top.alignment = .center
         let middle = UIStackView(arrangedSubviews: [picture, sentence])
         middle.spacing = 12
         middle.alignment = .center
-        let bottom = UIStackView(arrangedSubviews: [backButton, planButton, nextButton])
+        let bottom = UIStackView(arrangedSubviews: [backButton, planButton, askButton, nextButton])
         for row in [answers, bottom] { row.spacing = 8; row.distribution = .fillEqually }
 
-        let stack = UIStackView(arrangedSubviews: [top, middle, answers, bottom])
+        let stack = UIStackView(arrangedSubviews: [top, asked, middle, answers, bottom])
         stack.axis = .vertical
         stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -276,6 +294,7 @@ final class RundownCard: UIView {
 
     /// "The room · 2 of 4": counted within its own part, so you can tell which one you're hearing
     private var place: String {
+        if question != nil { return steps.count > 1 ? "\(index + 1) of \(steps.count)" : "Your question" }
         let part = steps[index].part
         return "\(part.rawValue) · \(steps[...index].filter { $0.part == part }.count) of \(steps.filter { $0.part == part }.count)"
     }
@@ -283,7 +302,7 @@ final class RundownCard: UIView {
     /// The route was planned again while this was open: what's left about the plan is about the new one.
     /// What you're hearing right now stays.
     func replacePlan(_ new: [RundownStep]) {
-        guard !new.isEmpty else { return }
+        guard question == nil, !new.isEmpty else { return }
         let keep = steps[index].part == .plan ? Array(steps[...index]) : steps.filter { $0.part == .room }
         var fresh = new
         fresh[0].text = fresh[0].text.replacingOccurrences(of: "This is the route.", with: "This is the new route, planned around the marked areas.")
@@ -317,7 +336,8 @@ final class RundownCard: UIView {
     private func show() {
         let step = steps[index]
         counter.text = place
-        planButton.isHidden = step.part == .plan || !steps.contains { $0.part == .plan }
+        askButton.isHidden = question == nil || index < steps.count - 1
+        planButton.isHidden = question != nil || step.part == .plan || !steps.contains { $0.part == .plan }
         sentence.text = step.text
         picture.image = step.asksAbout.flatMap { photo?($0) }
         picture.isHidden = picture.image == nil

@@ -67,6 +67,7 @@ struct FactInputs {
     var heat: HeatMapGrid?
     var route: RouteFile?
     var keyframes: KeyframeLookup?
+    var start: SIMD2<Float>?            // where the survey started
     var isFinished = false              // a closed plan: don't suggest changing it
 
     static func load(from folder: URL) throws -> FactInputs {
@@ -81,7 +82,7 @@ struct FactInputs {
             return simd_float4x4(columns: (SIMD4(t[0], t[1], t[2], t[3]), SIMD4(t[4], t[5], t[6], t[7]),
                                            SIMD4(t[8], t[9], t[10], t[11]), SIMD4(t[12], t[13], t[14], t[15])))
         }
-        func name(_ v: Any?) -> String { (v as? [String: Any])?.keys.first ?? "object" }
+        func name(_ v: Any?) -> String { let n = (v as? [String: Any])?.keys.first ?? "object"; return n == "washerDryer" ? "washer or dryer" : n }
 
         var f = FactInputs()
         f.layout = try RoomLayout.load(from: roomURL)
@@ -94,13 +95,15 @@ struct FactInputs {
         for item in json["floors"] as? [[String: Any]] ?? [] {
             guard let m = matrix(item) else { continue }
             let corners = (item["polygonCorners"] as? [Any] ?? []).map(floats).filter { $0.count == 3 }.map { SIMD3($0[0], $0[1], $0[2]) }
-            if corners.count >= 3 { f.floorOutlines.append(HeatMapBuilder.footprint(corners: corners, transform: m)) }
+            let size = floats(item["dimensions"])
+            if corners.count >= 3 || size.count == 3 { f.floorOutlines.append(HeatMapBuilder.footprint(corners: corners, transform: m, size: size.count == 3 ? SIMD3(size[0], size[1], size[2]) : .zero)) }
             f.floorY = m.columns.3.y
         }
         f.tags = TagStore.load(from: folder.appendingPathComponent("tags.json"))
         f.heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: folder.appendingPathComponent("heatmap.json"))
         f.route = try? SurveyFiles.readJSON(RouteFile.self, from: folder.appendingPathComponent("route.json"))
         f.keyframes = KeyframeLookup.load(scanFolder: folder)
+        f.start = (try? SurveyFiles.loadReadings(from: folder.appendingPathComponent("readings.csv")))?.first.map { SIMD2($0.position.x, $0.position.z) }
         f.isFinished = PlanVersions.isClosed(folder)
         return f
     }
@@ -488,7 +491,8 @@ struct RundownStep: Equatable {
     var asksAbout: String? = nil          // object id: show its photo and the Keep / Rename / Reject buttons
     var part = Part.room
     var act = Act.tell                    // what the guide does while it's said (RoomGuide.swift)
-    enum Act { case tell, keepAway, hazard, unidentified, dontKnow, walk }
+    enum Act { case tell, keepAway, hazard, unidentified, dontKnow, walk, show, leave }
+    var way: [SIMD2<Float>] = []          // walk this instead of the saved route (.walk stops before the hot spot at its end, .leave goes out)
 
     /// The same sentence written for a voice
     var spoken: String {

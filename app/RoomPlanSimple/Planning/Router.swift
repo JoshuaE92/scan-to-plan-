@@ -66,16 +66,15 @@ struct RouteGrid {
         self.peak = zip(heat.values, heat.inside).filter { $0.1 }.map { $0.0 }.max() ?? 0
 
         var blocked = heat.inside.map { !$0 }
-        let res = heat.resolution
+        let res = heat.resolution, walls = room.walls.map { w in (wall: w, doors: room.passages.filter { room.isIn(w, $0) }) }
         for row in 0..<heat.height {
             for col in 0..<heat.width {
                 let i = row * heat.width + col
                 if blocked[i] { continue }
                 let c = heat.cellCenter(col: col, row: row)
                 // Wall: the cell center is within 0.75 cells of a wall line (0.75 so a diagonal step can't squeeze through).
-                // Doors and openings cut the wall open there.
-                let onWall = room.walls.contains { RouteGrid.distance(from: c, to: $0) < res * 0.75 }
-                if onWall && !RoomLayout.near(c, in: room.passages, within: 0.3) { blocked[i] = true; continue }
+                // Doors and openings cut open the wall they're in, not another wall that ends next to them.
+                if walls.contains(where: { RouteGrid.distance(from: c, to: $0.wall) < res * 0.75 && !RoomLayout.near(c, in: $0.doors, within: 0.3) }) { blocked[i] = true; continue }
                 if room.objects.contains(where: { $0.contains(c, margin: settings.robotMargin) }) { blocked[i] = true }
             }
         }

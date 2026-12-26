@@ -158,4 +158,43 @@ let all = [r1, r2, r3, r4, r5, r6, r7]
 check("short: at most 5 about the room, 3 about the plan", all.allSatisfy { rooms($0).count <= 5 && plans($0).count <= 3 })
 check("written for a voice", r1[0].spoken.contains("8.0 microsieverts per hour, simulated") && r1[1].spoken.contains("0.5 meters") && !r1.contains { $0.spoken.contains("µ") })
 check("rundown never says safe", !all.joined().contains { $0.text.range(of: #"\bsafe\b"#, options: .regularExpression) != nil })
+
+// Questions about the room
+func ask(_ q: RoomQuestion, _ f: FactInputs) -> [RundownStep] { RoomAnswers.answer(q, f) }
+let rooms7 = [fresh, f, maybe, marked, many, calm, FactInputs()]
+check("every question gets an answer in every room, also an empty one", rooms7.allSatisfy { r in RoomQuestion.allCases.allSatisfy { !ask($0, r).isEmpty && ask($0, r).allSatisfy { !$0.text.isEmpty } } })
+check("answers only point at objects that exist, and only ask about ones nobody confirmed", rooms7.allSatisfy { r in
+    RoomQuestion.allCases.flatMap { ask($0, r) }.allSatisfy { s in
+        if case .objects(let ids) = s.target, !ids.allSatisfy({ id in r.objects.contains { $0.id == id } }) { return false }
+        return s.asksAbout.map { id in !RoomFacts.identity(of: r.objects.first { $0.id == id }!, tags: r.tags).confirmed } ?? true } })
+let said = rooms7.flatMap { r in RoomQuestion.allCases.flatMap { ask($0, r) } }.map(\.text)
+check("a radiation number is always called SIMULATED, nothing is called safe", said.allSatisfy { (!$0.contains("µSv") || $0.contains("SIMULATED")) && $0.range(of: #"\bsafe\b"#, options: .regularExpression) == nil })
+check("highest: the spot, then the closest object, which isn't called the source", ask(.highest, fresh)[0].target == .spot(RoomFacts.highestEstimate(fresh)!.spot) && ask(.highest, fresh)[1].text.contains("doesn't make it the source"))
+check("no readings: it says so, no number", ask(.highest, FactInputs())[0].text.hasPrefix("The scan doesn't tell us"))
+let u0 = ask(.unidentified, fresh)
+check("unidentified: counts all 4, tells the closest 3 in order", u0[0].text.hasPrefix("4 of 4") && u0.dropFirst().map(\.asksAbout) == ["near", "wall", "route"])
+check("naming one takes it off the list", !ask(.unidentified, f).contains { $0.asksAbout == "near" } && ask(.unidentified, f)[0].text.hasPrefix("3 of 4"))
+check("check first: the unidentified one by the highest estimate", ask(.checkFirst, fresh)[0].asksAbout == "near")
+check("a possible hazard comes before it", ask(.checkFirst, maybe)[0].text.contains("may be Drum"))
+check("once it's confirmed, the next one comes up", ask(.checkFirst, f)[0].asksAbout == "route")
+check("all named: nothing left to name", ask(.checkFirst, calm)[0].asksAbout == nil && ask(.checkFirst, calm)[0].text.contains("Every scanned object"))
+check("nothing named as a hazard isn't the same as no hazard", ask(.watchOut, fresh)[0].text.contains("doesn't mean there isn't one"))
+check("doors: the narrowest, then the widest", ask(.waysIn, fresh).count == 2 && ask(.waysIn, fresh)[0].text.contains("0.80 m") && ask(.waysIn, fresh)[1].text.contains("1.20 m"))
+var routed = fresh; let entry = SIMD2<Float>(6, 9), best = RouteGrid(heat: routed.heat!, room: routed.layout).planMission(entry: entry)!
+func mine(_ dose: Double, stay: Double?) throws -> RouteFile {
+    var j: [String: Any] = ["points": best.points.map { [$0.x, 0, $0.y] }, "total_dose_uSv": dose, "walk_time_min": 2.0, "dose_limit_uSv": 100.0, "entry": [entry.x, entry.y],
+                            "objective": [best.objective.x, best.objective.y], "avoided_tags": [String](), "anchors": [[6, 9]], "objective_anchor": 0, "edited": false, "simulated": true]
+    j["stay_limit_min"] = stay
+    return try JSONDecoder().decode(RouteFile.self, from: JSONSerialization.data(withJSONObject: j))
+}
+routed.route = try mine(best.totalDose, stay: 30)
+check("best way: the app's own route has nothing better", ask(.bestRoute, routed)[0].text.contains("found none with clearly less") && ask(.bestRoute, routed)[0].act == .walk)
+check("how long: from the plan's own stay limit, and only about dose", ask(.howLong, routed)[0].text.contains("about 30 min") && ask(.howLong, routed)[0].text.contains("only about dose"))
+routed.route = try mine(best.totalDose * 2, stay: 0)
+check("best way: a worse route is told what the better one costs", ask(.bestRoute, routed)[0].text.contains("finds one with less: \(RoomFacts.number(Float(best.totalDose))) µSv"))
+check("how long: no time left is said plainly", ask(.howLong, routed)[0].text.hasPrefix("No time at all"))
+var unplanned = fresh; unplanned.start = entry; unplanned.route = nil
+check("no route yet: it suggests one, says so, and shows it", ask(.bestRoute, unplanned)[0].text.contains("Suggest route") && ask(.bestRoute, unplanned)[0].way.count > 5)
+check("no route yet: how long is told for the closest you can stand", ask(.howLong, unplanned)[0].text.hasPrefix("As close to the highest estimate"))
+check("no readings at all: it says so", [.bestRoute, .howLong].allSatisfy { ask($0, FactInputs())[0].text.hasPrefix("The scan doesn't tell us") })
 print(failed == 0 ? "ALL PASS" : "\(failed) FAILED"); exit(failed == 0 ? 0 : 1)

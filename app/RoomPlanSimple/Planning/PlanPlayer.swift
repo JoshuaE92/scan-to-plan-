@@ -17,6 +17,7 @@ import RealityKit
 import UIKit
 import simd
 
+private extension String { var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() } }
 private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv / 10) }
 
 // MARK: - In the room
@@ -413,6 +414,7 @@ extension RetrievalRun {
     private var plan: RetrievalPlan
     private var curies = PlanPlayer.curies { didSet { plan.sourceRateAt1m = curies * Self.ratePerCurie } }
     private var hasContainer = false, target = Target.container
+    private var mine: (plan: RetrievalPlan, speed: Double, asked: WhatIf)?   // set = what plays is a "what if", and this is your own plan
     private var played: RetrievalPlan?                                      // the plan `run` belongs to
     private var takesTaps = false                                           // floor taps count only on the two cards that ask for one
     private var run: RetrievalRun?, fixes: [RetrievalFix]?                  // nil = still being worked out
@@ -486,6 +488,14 @@ extension RetrievalRun {
             let changed = saved.differs(from: run)
             rows.append(PlanCard.text(changed ? "Your saved plan. The room changed since then, so play it again." : "Your saved plan", .footnote, color: changed ? .systemOrange : .lightGray))
         }
+        if let mine {                                                       // never mistaken for your own plan
+            rows.append(PlanCard.text("What if: \(mine.asked.words(mine.plan).lowercasedFirst)?", bold: true, color: .systemOrange))
+            rows += [PlanCard.button("Play it", "play.fill", main: true) { [weak self] in self?.play(from: 0) },
+                     PlanCard.button("Back to your plan") { [weak self] in self?.backToMine() }]
+            takesTaps = false
+            card.fill(rows)
+            return
+        }
         rows += [  targets(),
                    PlanCard.text(target == .waiting ? "Tap the floor to choose where they wait for their turn." : "Tap the floor to move the \(["container", "source", "way in"][target.rawValue]).", .footnote, color: .lightGray)]
         if target == .waiting {
@@ -497,14 +507,85 @@ extension RetrievalRun {
             if plan.waitingSpot != nil { spots.append(PlanCard.button("At the way in") { [weak self] in self?.plan.waitingSpot = nil; self?.work() }) }
             if run.map({ $0.people.count > 1 || $0.problem != nil }) == true { rows.append(PlanCard.side(spots)) }
         }
-        rows += [  PlanCard.button("Play the plan", "play.fill", main: true) { [weak self] in self?.play(from: 0) },
-                   PlanCard.more("\(people), limit \(mrem(settings.doseLimitMicroSv)) mrem", [
+        rows += [  PlanCard.button("Play the plan", "play.fill", main: true) { [weak self] in self?.play(from: 0) }]
+        if run != nil { rows.append(PlanCard.button("What if…", "questionmark.circle") { [weak self] in self?.whatIfs() }) }
+        rows += [  PlanCard.more("\(people), limit \(mrem(settings.doseLimitMicroSv)) mrem", [
                        PlanCard.pair(PlanCard.text("Made-up source", .footnote, color: .lightGray), PlanCard.text("\(String(format: "%.0f", plan.sourceRateAt1m / Self.ratePerCurie)) Ci Cs-137", .footnote)),
                        PlanCard.pair(PlanCard.text("Pole", .footnote, color: .lightGray), PlanCard.text("\(String(format: "%g", plan.poleLength)) m", .footnote)),
                        PlanCard.pair(PlanCard.text("Limit, an example", .footnote, color: .lightGray), PlanCard.text("\(mrem(settings.doseLimitMicroSv)) mrem", .footnote)),
                        PlanCard.key(),
                        PlanCard.button("Change numbers") { [weak self] in self?.numbers() }])]
         card.fill(rows)
+    }
+
+    // MARK: What if
+
+    private func whatIfs() {
+        takesTaps = false
+        var rows: [UIView] = [PlanCard.header("What if…") { [weak self] in self?.ready() }]
+        for q in WhatIf.allCases where q.change(plan, speed: settings.walkingSpeed) != nil {
+            let b = PlanCard.button(q.words(plan)) { [weak self] in self?.ask(q) }
+            b.contentHorizontalAlignment = .leading
+            rows.append(b)
+        }
+        card.fill(rows)
+    }
+
+    /// Works it out next to your own plan. Yours doesn't change
+    private func ask(_ q: WhatIf) {
+        guard let now = run, let (p, speed) = q.change(plan, speed: settings.walkingSpeed) else { return }
+        job += 1
+        card.fill([PlanCard.header("What if…") { [weak self] in self?.job += 1; self?.whatIfs() }, PlanCard.text("Working it out…", color: .lightGray)])
+        let id = job, heat = heat, room = room
+        var changed = settings; changed.walkingSpeed = speed
+        let settings = changed
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let result = Result { try RetrievalSimulator.run(p, grid: RouteGrid(heat: heat, room: room, settings: settings), room: room) }
+            await MainActor.run { if let self, id == self.job { self.compare(q, now, result, p, speed) } }
+        }
+    }
+
+    private func compare(_ q: WhatIf, _ now: RetrievalRun, _ result: Result<RetrievalRun, Error>, _ p: RetrievalPlan, _ speed: Double) {
+        var rows: [UIView] = [PlanCard.header("What if: \(q.words(plan).lowercasedFirst)?") { [weak self] in self?.ready() }]
+        guard case .success(let then) = result else {
+            var why = "The app can't work this out."
+            if case .failure(let e) = result, let e = e as? RetrievalError { why = e.rawValue }
+            card.fill(rows + [PlanCard.text(why, color: .systemOrange), PlanCard.button("Ask more") { [weak self] in self?.whatIfs() }])
+            return
+        }
+        func line(_ name: String, _ value: (RetrievalRun) -> String, alarm: Bool = false) -> UIView {
+            func cell(_ s: String, _ color: UIColor = .white, _ style: UIFont.TextStyle = .headline) -> UILabel { let l = PlanCard.text(s, style, color: color); l.textAlignment = .right; return l }
+            let row = UIStackView(arrangedSubviews: [PlanCard.text(name, .footnote, color: .lightGray), cell(value(now), alarm && now.problem != nil ? .systemRed : .white), cell(value(then), alarm && then.problem != nil ? .systemRed : .white)])
+            row.distribution = .fillEqually
+            row.isAccessibilityElement = true
+            row.accessibilityLabel = "\(name): now \(value(now)), then \(value(then))"
+            return row
+        }
+        let top = UIStackView(arrangedSubviews: ["Dose in mrem", "Your plan", "What if"].enumerated().map { let l = PlanCard.text($1, .footnote, color: .lightGray); l.textAlignment = $0 == 0 ? .left : .right; return l })
+        top.distribution = .fillEqually
+        rows += [PlanCard.text(WhatIf.verdict(now, then), bold: true, color: then.problem != nil ? .systemOrange : .white), top,
+                 line("Highest (limit \(mrem(now.limit)))", { mrem($0.highestDose) }, alarm: true), line("Crew total", { mrem($0.crewDose) }), line("People", { "\($0.people.count)" }),
+                 PlanCard.button("Watch it", "play.fill", main: true) { [weak self] in
+                     guard let self else { return }
+                     self.mine = (self.plan, self.settings.walkingSpeed, q)
+                     self.take(p, speed); self.work(thenPlay: true)
+                 }]
+        var last = [PlanCard.button("Ask more") { [weak self] in self?.whatIfs() }]
+        if q.isChoice { last.append(PlanCard.button("Change my plan") { [weak self] in self?.take(p, speed); self?.work() }) }
+        rows.append(PlanCard.side(last))
+        card.fill(rows)
+    }
+
+    private func take(_ p: RetrievalPlan, _ speed: Double) {
+        curies = p.sourceRateAt1m / Self.ratePerCurie                       // so Change numbers shows the same source
+        plan = p; settings.walkingSpeed = speed
+    }
+
+    private func backToMine() {
+        guard let mine else { return }
+        self.mine = nil
+        take(mine.plan, mine.speed)
+        work()
     }
 
     /// A tap on the floor of the model
@@ -742,7 +823,8 @@ extension RetrievalRun {
         var rows = [PlanCard.header("This plan breaks", color: .systemRed) { [weak self] in self?.stopPlaying() },
                     PlanCard.text(why + ". " + (problem.time > 0 && problem.shareOfLimit > 0 ? "This is the last moment to turn back." : "Don't go in."))]
         let fixes = fixes ?? []
-        if self.fixes == nil { rows.append(PlanCard.text("Looking for a fix…", color: .lightGray)) }
+        if mine != nil { rows.append(PlanCard.button("Back to your plan") { [weak self] in self?.backToMine() }) }     // fixes are for your own plan
+        else if self.fixes == nil { rows.append(PlanCard.text("Looking for a fix…", color: .lightGray)) }
         else if fixes.isEmpty { rows.append(PlanCard.text("No single change tried here is enough.", color: .lightGray)) }
         else {
             rows.append(PlanCard.pair(PlanCard.text("Try a fix", .footnote, color: .lightGray), PlanCard.text("Highest dose, mrem", .footnote, color: .lightGray)))
@@ -788,7 +870,7 @@ extension RetrievalRun {
         }
         if let w = waitingPart(run), w.dose >= 0.15 * w.total {             // a real part of someone's dose: worth moving
             rows.append(PlanCard.text("Person \(w.who) gets \(mrem(w.dose)) of their \(mrem(w.total)) mrem from waiting."))
-            rows.append(PlanCard.button("Choose where they wait", "figure.stand") { [weak self] in self?.target = .waiting; self?.stopPlaying() })
+            if mine == nil { rows.append(PlanCard.button("Choose where they wait", "figure.stand") { [weak self] in self?.target = .waiting; self?.stopPlaying() }) }
         }
         if run.placingDose >= 10 {
             let lowest = run.people.map(\.totalDose).min() ?? 0
@@ -800,11 +882,11 @@ extension RetrievalRun {
             if !over && run.needsSomeoneElseToPlace { rows.append(placing) } else { details.append(placing) }       // it changes the plan: never behind a tap
         }
         let isKept = saved.map { $0.plan == plan && $0.limit == settings.doseLimitMicroSv && $0.walkingSpeed == settings.walkingSpeed && !$0.differs(from: run) } ?? false
-        let canKeep = !over && !isKept && onSave != nil
+        let canKeep = !over && !isKept && onSave != nil && mine == nil      // a "what if" isn't your plan
         if isKept { rows.append(PlanCard.text("✓ Saved with this room", .subheadline)) }
         if canKeep { rows.append(PlanCard.button("Use this plan", "checkmark", main: true) { [weak self] in self?.keep(run) }) }
         rows.append(PlanCard.side([PlanCard.button("Play again", main: !canKeep) { [weak self] in self?.play(from: 0) },
-                                   PlanCard.button("Change") { [weak self] in self?.stopPlaying() }]))
+                                   mine == nil ? PlanCard.button("Change") { [weak self] in self?.stopPlaying() } : PlanCard.button("Back to your plan") { [weak self] in self?.backToMine() }]))
         details.append(PlanCard.text("Dose is counted from the green ring. Your team decides if anyone goes in.", .footnote, color: .lightGray))
         rows.append(PlanCard.more("Not a clearance to go in", details))
         if let problem { rows.insert(PlanCard.text(problem, color: .systemOrange), at: 1) }

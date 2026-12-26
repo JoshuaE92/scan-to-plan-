@@ -57,6 +57,8 @@ One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag 
   - The AI gets `facts.json`, the object list and the question. It returns an answer + the ids to point at. The app checks that each id exists and lights it up with the Rundown's glow.
   - The app does the math; numbers in an answer must appear in the facts. Not in the facts = "The scan doesn't tell us." Never "safe", never names the source, radiation stays SIMULATED.
   - The Rundown never depends on it: same facts for the same saved scan, no internet needed.
+  - **Built without AI first (Joshua, Dec 25):** a fixed list of 8 questions (`RoomQuestions.swift`), answered by plain code, acted out by the robot (S10). Tap the robot to ask. Later the AI's job here is only to match typed or spoken words to a question on the list; it never writes the answer or works out a number.
+  - The list follows DOE's planning checklist (DOE-STD-1098, Appendix 3A: expected radiation levels, the way in and out, working where levels are lowest) and the pre-entry points already in METRICS.md. Real crews haven't reviewed it yet.
 - S3 Flags on **unmeasured suspicious objects**
 - S4 **Equipment fit** (expanded Dec 18): pick real equipment from a catalog (first: Genie GS-1932 scissor lift, Brokk 200+ demolition robot), place / move / turn it in Workspace, see it at life size and in Walkthrough; footprint turns red on overlaps with scanned walls, objects or other equipment; doorway width × height check per pose. Sizes from manufacturer sheets, verified vs estimated listed (`docs/equipment/`). Visual aid only, never a safety claim.
 - S5 Show **map uncertainty** (where the map is guessing)
@@ -68,7 +70,8 @@ One iPhone app: scan a hazardous room, paint the radiation onto it, let AI flag 
   - Voice: the iPhone's own voice works today, offline. ElevenLabs is an idea for a better one; check its cost, key handling and internet need first.
   - Open: made-up scenarios on top of a real room, or only what was marked? One trainee, or a group?
 - S8 **Play the plan** (Joshua, Dec 24): choose the crew size, press Play, and watch simulated workers carry out the plan. It pauses where the plan breaks and says why in plain words; fix it and play again.
-  - Shows: each person's dose, leaving in time to walk out, swapping with the next person, whether the waiting spot is a bad one, whether the equipment can drive in from the entrance to its spot and back out. Next: a reading that comes back hotter than planned.
+  - Shows: each person's dose, leaving in time to walk out, swapping with the next person, whether the waiting spot is a bad one, whether the equipment can drive in from the entrance to its spot and back out.
+  - **What if...? (Joshua, Dec 25; replaces the random "surprise reading"):** pick one change (source twice as strong, picking it up takes twice as long, walking half as fast, one person more or fewer, a longer pole) and see it next to your own plan, then watch it. Never random: the same question gives the same answer (`WhatIf.swift`).
   - Planning (watch the plan) is separate from Training (S7: do it yourself), but both can use the same engine. Seen in Workspace and in Walkthrough.
   - Workers follow simple rules, not AI. Everything is SIMULATED; "no problems found" is never a clearance to enter.
   - **Ways to do the job** (Joshua, Dec 25): say what the job is, how long it takes and what you have (a lead sheet, a long tool); the app tries each way with math, plays them side by side, and shows the one with the lowest dose of the ways it tried. Every number is listed as a fact with a source, from the plan, or an estimate. The team decides.

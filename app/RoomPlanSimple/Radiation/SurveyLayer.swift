@@ -47,7 +47,7 @@ enum SurveyLayer {
         }
 
         guard !scan.isClosed, let path = try? SurveyFiles.loadPath(from: scan.url.appendingPathComponent("scan_path.csv")),
-              let source = defaultSource(for: room) else { return nil }
+              let source = defaultSource(for: room) ?? floorSource(for: room, path: path) else { return nil }
 
         let detector = DetectorModel()
         // Walls shield the source (assumed concrete; labeled in the Key). No room.json = open air.
@@ -79,6 +79,14 @@ enum SurveyLayer {
         guard let object = room.objects.min(by: { rank($0) < rank($1) }) else { return nil }
         let t = object.transform.columns.3
         return RadiationSource(id: "s1", isotope: .cs137, activityCi: defaultActivityCi, position: SIMD3(t.x, t.y, t.z))
+    }
+
+    /// An empty room still gets a made-up source: on the floor, away from the walls, as far as possible from where the scan started
+    static func floorSource(for room: CapturedRoom, path: [PathPoint]) -> RadiationSource? {
+        guard let start = path.first?.position else { return nil }
+        let floors = room.floors.map { HeatMapBuilder.footprint(corners: $0.polygonCorners, transform: $0.transform, size: $0.dimensions) }
+        guard let p = HeatMapBuilder.farSpot(in: floors, from: SIMD2(start.x, start.z)) else { return nil }
+        return RadiationSource(id: "s1", isotope: .cs137, activityCi: defaultActivityCi, position: SIMD3(p.x, RoomModelBuilder.floorY(of: room) + 0.3, p.y))
     }
 
     // MARK: - Dots
