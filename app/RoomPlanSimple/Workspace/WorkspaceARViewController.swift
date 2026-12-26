@@ -395,7 +395,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                 editedAnchors = nil; editedFollowsDrawing = false
             }
             let robot = RoomGuide(floorY: RoomModelBuilder.floorY(of: room), room: try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")),
-                                  floor: try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")))
+                                  floor: try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")),
+                                  peak: SurveyLayer.peakDoseRate(survey))
             roomContent.addChild(robot.root)
             guide = robot
             rebuildTagLayer()
@@ -1272,8 +1273,17 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         rundownLayers = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Tags": false, "Route": step.part == .plan]
         applyLayers()
         if let glow = RundownHighlight.make(step.target, room: room, floorY: RoomModelBuilder.floorY(of: room)) { roomContent.addChild(glow) }
-        guide?.explain(step, eye: arView.cameraTransform.translation)
         if step.target == .route { suggestRouteTapped() }      // it draws itself while you listen
+        var about: SIMD3<Float>?
+        let floorY = RoomModelBuilder.floorY(of: room)
+        switch step.target {
+        case .spot(let p): about = [p.x, 0.1, p.y]
+        case .objects(let ids) where ids.count == 1:
+            about = room.objects.first { $0.identifier.uuidString == ids[0] }.map { let c = $0.transform.columns.3; return [c.x, c.y - floorY, c.z] }
+        default: break
+        }
+        let way = routeAnimation == nil ? nil : lastRoute.map { r in (points: r.points.map { SIMD2($0[0], $0[2]) }, objective: SIMD2(r.objective[0], r.objective[1])) }
+        guide?.explain(step, about: about, route: way, eye: arView.cameraTransform.translation)
     }
 
     /// A suggested name on this object that nobody has answered yet ("Unknown object" isn't a name to keep)

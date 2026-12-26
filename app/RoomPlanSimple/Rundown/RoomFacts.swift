@@ -488,7 +488,7 @@ struct RundownStep: Equatable {
     var asksAbout: String? = nil          // object id: show its photo and the Keep / Rename / Reject buttons
     var part = Part.room
     var act = Act.tell                    // what the guide does while it's said (RoomGuide.swift)
-    enum Act { case tell, keepAway, dontKnow }
+    enum Act { case tell, keepAway, hazard, unidentified, dontKnow, walk }
 
     /// The same sentence written for a voice
     var spoken: String {
@@ -532,7 +532,7 @@ enum Rundown {
             let more = i == told.count - 1 && left > 0 ? " There \(left == 1 ? "is" : "are") \(left) more to watch out for, under All details." : ""
             steps.append(RundownStep(text: (h.confirmed ? "Watch out: \(h.title). " : "Watch out: this may be \(h.title), but nobody has confirmed it. ") + h.advice + more,
                                      target: h.objectId.map { .objects([$0]) } ?? .spot(SIMD2(h.position.x, h.position.z)),
-                                     asksAbout: h.confirmed ? nil : h.objectId))
+                                     asksAbout: h.confirmed ? nil : h.objectId, act: .hazard))
         }
 
         // 3. Things nobody has identified, near the highest estimate
@@ -540,7 +540,7 @@ enum Rundown {
         let asked = RoomFacts.urgentObjects(f).filter { $0.nearEstimate && !hazardIds.contains($0.object.id) }.prefix(3 - max(told.count, 1))
         for u in asked {
             steps.append(RundownStep(text: "\(question(u.object, f)) It's \(RoomFacts.meters(u.distance)) from the highest estimate, so check it first.",
-                                     target: .objects([u.object.id]), asksAbout: u.object.id))
+                                     target: .objects([u.object.id]), asksAbout: u.object.id, act: .unidentified))
         }
         if told.isEmpty, asked.isEmpty, let near = RoomFacts.nearHighest(f).first, let name = RoomFacts.identity(of: near.object, tags: f.tags).name {
             steps.append(RundownStep(text: "The closest object is \(name), \(RoomFacts.meters(near.distance)) away. That doesn't make it the source.", target: .objects([near.object.id])))
@@ -563,7 +563,7 @@ enum Rundown {
         let over = r.totalDose > r.doseLimit ? " That's over the budget." : ""
         let old = RoomFacts.routeIsStale(f) ? " The areas to avoid changed since it was planned, so these numbers may be out of date." : ""
         var steps = [RundownStep(text: "Now your plan. This is the route. Walking takes \(RoomFacts.duration(r.walkTimeMin)). The dose is \(RoomFacts.number(Float(r.totalDose))) out of a budget of \(RoomFacts.number(Float(r.doseLimit))) µSv, SIMULATED.\(over)\(old)",
-                                 target: .route, part: .plan)]
+                                 target: .route, part: .plan, act: .walk)]
 
         // The hazard it passes closest to
         let path = RoomFacts.routePoints(f), hazards = Hazards.find(f)
@@ -575,13 +575,13 @@ enum Rundown {
         if let (h, d) = passed.first {
             let more = passed.count > 1 ? " It passes \(passed.count - 1) more." : ""
             steps.append(RundownStep(text: "Watch out on the way: the route passes \(RoomFacts.meters(d)) from \(h.title)\(h.confirmed ? "" : ", which nobody has confirmed").\(more)",
-                                     target: h.objectId.map { .objects([$0]) } ?? .spot(SIMD2(h.position.x, h.position.z)), part: .plan))
+                                     target: h.objectId.map { .objects([$0]) } ?? .spot(SIMD2(h.position.x, h.position.z)), part: .plan, act: .hazard))
         }
 
         // Something unidentified within reach of the route
         if let u = RoomFacts.urgentObjects(f).first(where: { u in !u.nearEstimate && !hazards.contains { $0.objectId == u.object.id } }) {
             steps.append(RundownStep(text: "\(question(u.object, f)) The route passes \(RoomFacts.meters(u.distance)) from it.",
-                                     target: .objects([u.object.id]), asksAbout: u.object.id, part: .plan))
+                                     target: .objects([u.object.id]), asksAbout: u.object.id, part: .plan, act: .unidentified))
         }
         return steps
     }

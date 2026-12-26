@@ -57,7 +57,7 @@ In order:
   - [ ] 🍏 One of the crew waits at the way in, looks at you, opens the plan when tapped, and gets "Ready!" before a plan plays. Built and checked in the iPhone simulator Dec 25; not on the phone yet
   - [ ] 🍏 **Tell the crew the plan** (PRD S9): typing first, then the microphone
   - [x] 🍏 Choose where the crew waits (with 2 or more people): tap the floor or **Suggest a spot**. Shows how much of their dose comes from waiting; the walk to the spot counts too; "Wait in a better spot" is offered as a fix. (iPhone simulator only: **not on the phone yet**)
-  - [ ] 🍏 **The robot gives the briefing** (PRD S10). Done in the simulator: the fly-in, the hot spot, the shrug, the crew flying in. Next: hazard, unidentified object, walking the route
+  - [ ] 🍏 **The robot gives the briefing** (PRD S10). Done in the simulator: all six briefing moves, flying in and out, the idles on the menu. Next: check it in AR on the phone
   - [x] 🍏 "Can it get in?" on a placed machine in Workspace: it drives from a door to its spot and back out, or waits outside and the card says why and offers a door that works. Tap a ring to pick another door. (iPhone simulator only: **not on the phone yet**)
   - [x] 🍏 Less on screen: unconfirmed names are gray dots, a machine shows its name and one line (sizes under More), the route is three numbers, small print is one tap away. SIMULATED and "not a clearance" always stay. (iPhone simulator only: **not on the phone yet**)
   - [ ] 🍏 The same playback in Walkthrough, then the surprise reading

@@ -159,23 +159,39 @@ import simd
         place(hands: [[-0.10, 0.74, -0.34], [-0.10, 0.74, 0.34]], breath: 0.02 * sin(t * 6))
     }
 
-    /// Next to something nobody should get close to: first they point at it, then they turn to you, lean away from it and hold up a hand
-    func warn(at p: SIMD3<Float>, about spot: SIMD3<Float>, look: SIMD3<Float>, t: Double, time: Double) {
+    enum Sign { case stop, no, here }
+
+    /// Next to something: first they point at it, then they turn to you and say it with their hands:
+    /// `.stop` = lean away and hold up a hand, `.no` = shake their head and wag a finger, `.here` = keep pointing
+    func point(at p: SIMD3<Float>, to spot: SIMD3<Float>, look: SIMD3<Float>, saying sign: Sign, t: Double, time: Double) {
         let there = simd_normalize(SIMD2(spot.x - p.x, spot.z - p.z) + SIMD2(1e-4, 0)), you = simd_normalize(SIMD2(look.x - p.x, look.z - p.z) + SIMD2(1e-4, 0))
         let cycle = t.truncatingRemainder(dividingBy: 6), pointing = cycle < 2.4
         // While pointing they stand side-on to you, or their own back would hide the hand
         let left = SIMD2(-you.y, you.x), across = simd_dot(left, there) >= 0 ? left : -left
         moves(to: p, heading: pointing ? across + you * 0.7 : you + there * 0.35, quick: 0.12)
-        turnHead(to: pointing ? spot : look)
-        // The hand on the side of the hot spot keeps pointing at it. The other one says stop
+        turnHead(to: pointing ? spot : look, shake: sign == .no && !pointing && cycle < 4.8 ? 0.38 * sin(Float(cycle - 2.4) * 7) : 0)
+        // The hand on the side of the hot spot keeps pointing at it. The other one talks to you
         let local = root.orientation.inverse.act(spot - p), side: Float = local.z >= 0 ? 1 : -1, shoulder = SIMD3<Float>(0.05, 1.0, side * 0.26)
         let out = shoulder + simd_normalize(local - shoulder) * (0.44 + 0.04 * sin(Float(cycle) * 5))
-        let stop = SIMD3<Float>(0.40, 1.22 + 0.02 * sin(Float(cycle) * 7), -side * 0.34), rest = SIMD3<Float>(0.05, 0.78, -side * 0.30)
+        let rest = SIMD3<Float>(0.05, 0.78, -side * 0.30), wag: Float = sign == .no ? 0.13 * sin(Float(cycle) * 9) : 0
+        let stop = sign == .here ? rest : SIMD3<Float>(0.40, 1.22 + (sign == .stop ? 0.02 * sin(Float(cycle) * 7) : 0), -side * 0.34 + wag)
         let a = side < 0 ? out : pointing ? rest : stop, b = side < 0 ? (pointing ? rest : stop) : out
         place(hands: [a, b], breath: 0)
         let away = pointing ? SIMD3<Float>.zero : root.orientation.inverse.act([-there.x, 0, -there.y])     // which way to lean, seen from them
-        let lean = simd_quatf(angle: pointing ? 0 : 0.20, axis: simd_normalize(simd_cross([0, 1, 0], away) + [0, 0, 1e-4]))
+        let lean = simd_quatf(angle: pointing || sign == .here ? 0 : 0.20, axis: simd_normalize(simd_cross([0, 1, 0], away) + [0, 0, 1e-4]))
         float.orientation = simd_slerp(float.orientation, lean, 0.12)
+        blink(time)
+    }
+
+    /// Next to something nobody has identified: looks it over with a hand on the chin, then looks at you: "do you know?"
+    func wonder(at p: SIMD3<Float>, about spot: SIMD3<Float>, look: SIMD3<Float>, t: Double, time: Double) {
+        let there = simd_normalize(SIMD2(spot.x - p.x, spot.z - p.z) + SIMD2(1e-4, 0)), you = simd_normalize(SIMD2(look.x - p.x, look.z - p.z) + SIMD2(1e-4, 0))
+        let left = SIMD2(-you.y, you.x), across = simd_dot(left, there) >= 0 ? left : -left, cycle = Float(t.truncatingRemainder(dividingBy: 6)), asks = cycle > 3.2
+        moves(to: p, heading: asks ? you : across + you * 0.7, quick: 0.12)
+        turnHead(to: asks ? look : spot + [0, 0.25 * sin(cycle * 2.2), 0], tilt: asks ? 0.34 : 0.22 * sin(cycle * 1.9))
+        // Hand on the chin while looking. While asking, that hand turns up
+        place(hands: [[0.05, 0.78, -0.30], asks ? [0.28, 0.98, 0.42] : [0.34, 1.10, 0.10]], breath: 0.012 * sin(cycle * 2))
+        float.orientation = simd_slerp(float.orientation, simd_quatf(angle: asks ? 0 : -0.10, axis: [0, 0, 1]), 0.12)
         blink(time)
     }
 
@@ -201,10 +217,10 @@ import simd
         if simd_length(heading) > 0.01 { root.orientation = simd_slerp(root.orientation, simd_quatf(angle: atan2(-heading.y, heading.x), axis: [0, 1, 0]), quick) }
     }
 
-    private func turnHead(to look: SIMD3<Float>, tilt: Float = 0) {
+    private func turnHead(to look: SIMD3<Float>, tilt: Float = 0, shake: Float = 0) {
         let local = root.orientation.inverse.act(look - (root.position + [0, Self.helmetY, 0]))
         let turn = -max(-1.1, min(1.1, atan2(local.z, local.x))), up = max(-0.45, min(0.45, atan2(local.y, simd_length(SIMD2(local.x, local.z)))))
-        let wanted = simd_quatf(angle: turn, axis: [0, 1, 0]) * simd_quatf(angle: up, axis: [0, 0, 1]) * simd_quatf(angle: tilt, axis: [1, 0, 0])
+        let wanted = simd_quatf(angle: turn + shake, axis: [0, 1, 0]) * simd_quatf(angle: up, axis: [0, 0, 1]) * simd_quatf(angle: tilt, axis: [1, 0, 0])
         head.orientation = simd_slerp(head.orientation, wanted, 0.18)
     }
 

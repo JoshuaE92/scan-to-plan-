@@ -135,7 +135,9 @@ check("room first, then the plan", r1.map(\.part) == [.room, .room, .room, .plan
 check("starts by saying what it's for", r1[0].text.hasPrefix("Here's what to watch out for before anyone goes in."))
 check("rundown points at the highest cell", { if case .spot(let p) = r1[0].target { return simd_distance(p, [2.05, 2.05]) < 0.01 }; return false }())
 check("unknowns light up what wasn't asked about in the room", r1[2].target == .objects(["wall", "route", "far"]) && r1[2].text.hasPrefix("3 other objects aren't confirmed") && !r1[2].text.contains("plan a route"))
+check("the robot has a move for each kind of point", r1.map(\.act) == [.keepAway, .unidentified, .dontKnow, .walk, .unidentified])
 let r2 = Rundown.steps(f)
+check("a hazard has its own move", r2[1].act == .hazard)
 check("a confirmed hazard: watch out, no question", r2[1].text.hasPrefix("Watch out: Steel drum.") && r2[1].asksAbout == nil && r2[1].target == .objects(["near"]))
 var maybe = f; maybe.tags = [tag("near", "Drum", "pending")]
 let r5 = Rundown.steps(maybe)
