@@ -2,8 +2,9 @@
 Scan-to-Plan addition: what "Play the plan" looks like in 3D: the crew, the pole, the source and the lead container.
 Built from simple shapes in code like the equipment (EquipmentModels.swift), so the phone and the Mac preview share them.
 
-The crew looks like the teammates in the live workspace (LiveFigure in LiveUI.swift) and the app icon: a round white helmet with a dark
-visor over a smooth body in that person's color. They still stand for PEOPLE: they take dose. Two things tell them apart from a live
+The crew looks like the teammates in the live workspace (LiveFigure in LiveUI.swift): a white helmet, flat underneath, with a dark visor,
+over a cup-shaped body with a lit rim, in that person's color (PebbleShape). Poppy, the robot who works with you (RoomGuide.swift), is the
+same figure plus a speaker on the chest. Named after the Poppy, an early radiation detector named for the pops from its speaker. They still stand for PEOPLE: they take dose. Two things tell them apart from a live
 teammate: they stay just above the floor (with a shadow under them) and they have eyes and hands.
 As tall as a person (about 1.65 m) and 0.6 m wide at the helmet; the simulation keeps 0.25 m to each side free. Sizes are ESTIMATES.
 
@@ -15,6 +16,50 @@ import Foundation
 import RealityKit
 import simd
 
+/// The outlines of the robot, shared with the live teammates. Meters; the helmet's heights are from the middle of the head
+enum PebbleShape {
+    typealias Outline = [(r: Float, y: Float)]                              // radius and height, top to bottom
+    static let helmet = smooth([(0, 0.268), (0.13, 0.25), (0.25, 0.17), (0.318, 0.02), (0.326, -0.13), (0.285, -0.225), (0.17, -0.245), (0, -0.235)])
+    static let cup = smooth([(0, 1.04), (0.16, 1.05), (0.27, 1.065), (0.296, 1.0), (0.298, 0.86), (0.265, 0.64), (0.19, 0.46), (0.09, 0.372), (0, 0.36)])
+    static let rim: Outline = (0...12).map { let a = Float($0) / 12 * 2 * .pi; return (r: 0.292 + 0.013 * cos(a), y: 1.035 - 0.013 * sin(a)) }
+
+    /// A smooth line through the points (Catmull-Rom)
+    private static func smooth(_ p: Outline, steps: Int = 7) -> Outline {
+        var out: Outline = []
+        for i in 0..<(p.count - 1) {
+            let a = p[max(i - 1, 0)], b = p[i], c = p[i + 1], d = p[min(i + 2, p.count - 1)]
+            func at(_ t: Float, _ a: Float, _ b: Float, _ c: Float, _ d: Float) -> Float {
+                let v0 = (c - a) / 2, v1 = (d - b) / 2, t2 = t * t, t3 = t2 * t
+                return (2 * b - 2 * c + v0 + v1) * t3 + (3 * c - 3 * b - 2 * v0 - v1) * t2 + v0 * t + b
+            }
+            for k in 0..<steps { let t = Float(k) / Float(steps); out.append((r: max(at(t, a.r, b.r, c.r, d.r), 0), y: at(t, a.y, b.y, c.y, d.y))) }
+        }
+        out.append(p[p.count - 1])
+        return out
+    }
+
+    /// How wide the side is at height `y`: the widest crossing, so the flat top or bottom doesn't count
+    static func radius(_ outline: Outline, at y: Float) -> Float {
+        var widest: Float = 0
+        for (a, b) in zip(outline, outline.dropFirst()) where min(a.y, b.y) <= y && y <= max(a.y, b.y) {
+            widest = max(widest, a.r + (b.r - a.r) * (abs(b.y - a.y) < 1e-6 ? 0 : (y - a.y) / (b.y - a.y)))
+        }
+        return widest
+    }
+
+    /// A rounded patch lying on the side: (n + 1) x (n + 1) points, +x = forward, +z = their right. `around` = where, in radians from the front.
+    /// `wide` = half its width in radians, `tall` = half its height, `corners` 2 = an oval, higher = squarer, `out` = how far off the surface
+    static func patch(on outline: Outline, around: Float = 0, y: Float, wide: Float, tall: Float, corners: Float, out: Float, n: Int) -> [SIMD3<Float>] {
+        var points: [SIMD3<Float>] = []
+        for j in 0...n {
+            let v = cos(Float(j) / Float(n) * .pi), half = wide * pow(max(0, 1 - pow(abs(v), corners)), 1 / corners)
+            let h = y + v * tall, r = radius(outline, at: h) * out
+            for i in 0...n { let a = around + (Float(i) / Float(n) * 2 - 1) * half; points.append([cos(a) * r, h, sin(a) * r]) }
+        }
+        return points
+    }
+}
+
 @MainActor final class PersonFigure {
     static let height: Float = 1.65
     let root = Entity()
@@ -22,41 +67,46 @@ import simd
     let shadow: ModelEntity
     let float = Entity(), head = Entity(), hands: [ModelEntity]              // also moved by GuideIdles.swift
     let body: ModelEntity
-    private let eyes: [ModelEntity], pole: ModelEntity
+    private let eyes: [ModelEntity], rim: ModelEntity, speaker: ModelEntity?, pole: ModelEntity
     private let color: EquipmentColor
     private var alarmed = false
     static let helmetY: Float = 1.37
-    private static let helmet = SIMD3<Float>(0.29, 0.275, 0.29), glow = EquipmentModels.color(0.55, 0.93, 1)
+    private static let glow = EquipmentModels.color(0.55, 0.93, 1)
 
-    /// `stripe` = the color that tells people apart
-    init(stripe: EquipmentColor) {
+    /// `stripe` = the color that tells people apart, `poppy` = the robot who works with you: the only one with a speaker
+    init(stripe: EquipmentColor, poppy: Bool = false) {
         color = stripe
         var dark = EquipmentModels.material(EquipmentModels.color(0, 0, 0))
         dark.blending = .transparent(opacity: 0.35)
         shadow = ModelEntity(mesh: Self.turned([(r: 0, y: 0), (r: 0.24, y: 0)]), materials: [dark])
-        // A drop: wide at the shoulders, narrow at the bottom
-        let outline: [(r: Float, y: Float)] = (0...24).map { i in
-            let f = Float(i) / 24, wide = 0.245 * pow(sin(.pi * pow(f, 0.62)), 0.72)
-            return (r: i == 0 || i == 24 ? 0 : wide, y: 1.13 - f * 0.93)
-        }
-        body = ModelEntity(mesh: Self.turned(outline), materials: [Self.paint(stripe)])
-        let egg: [(r: Float, y: Float)] = (0...20).map { let a = Float($0) / 20 * .pi; return (r: Self.helmet.x * sin(a), y: Self.helmet.y * cos(a)) }
-        let white = ModelEntity(mesh: Self.turned(egg), materials: [Self.paint(EquipmentModels.color(1, 1, 1))])
+        let whitePaint = Self.paint(EquipmentModels.color(1, 1, 1))
+        body = ModelEntity(mesh: Self.turned(PebbleShape.cup), materials: [Self.paint(stripe)])
+        rim = ModelEntity(mesh: Self.turned(PebbleShape.rim), materials: [EquipmentModels.material(Self.glow)])
+        speaker = poppy ? ModelEntity(mesh: Self.speakerDots(), materials: [EquipmentModels.material(Self.pale(stripe))]) : nil
+        let white = ModelEntity(mesh: Self.turned(PebbleShape.helmet), materials: [whitePaint])
         let visor = ModelEntity(mesh: Self.visor(), materials: [EquipmentModels.material(EquipmentModels.color(0.05, 0.06, 0.10))])
         eyes = [Float(-1), 1].map { side in
-            let e = ModelEntity(mesh: .generateSphere(radius: 0.045), materials: [EquipmentModels.material(Self.glow)])
-            let a = side * 0.36                                              // around the helmet, on the visor
-            e.position = SIMD3(cos(a) * Self.helmet.x, 0, sin(a) * Self.helmet.z) * 1.035
+            let e = ModelEntity(mesh: .generateSphere(radius: 0.06), materials: [EquipmentModels.material(Self.glow)])
+            let a = side * 0.40, r = PebbleShape.radius(PebbleShape.helmet, at: Self.eyeY) * 1.032                                              // around the helmet, on the visor
+            e.position = [cos(a) * r, Self.eyeY, sin(a) * r]
             e.orientation = simd_quatf(angle: -a, axis: [0, 1, 0])
-            e.scale = [0.25, 1.35, 0.85]
+            e.scale = Self.eyeSize
             return e
         }
-        hands = (0..<2).map { _ in ModelEntity(mesh: .generateSphere(radius: 0.068), materials: [Self.paint(EquipmentModels.color(1, 1, 1))]) }
+        // Mittens: the thumb is a child, so it goes along with whatever the hand does
+        hands = [Float(-1), 1].map { side in
+            let hand = ModelEntity(mesh: Self.egg(0.078, 0.088), materials: [whitePaint]), thumb = ModelEntity(mesh: Self.egg(0.030, 0.044), materials: [whitePaint])
+            thumb.position = [0.045, 0.055, -side * 0.045]
+            hand.addChild(thumb)
+            return hand
+        }
         pole = EquipmentModels.box([1, 0.034, 0.034], at: .zero, EquipmentModels.color(0.80, 0.83, 0.88))
         pole.isEnabled = false
 
         for part in [white, visor] + eyes { head.addChild(part) }
         head.position.y = Self.helmetY
+        body.addChild(rim)
+        if let speaker { body.addChild(speaker) }
         for part in [body, head] + hands { float.addChild(part) }
         root.addChild(float)
         shadow.position.y = 0.045
@@ -90,7 +140,7 @@ import simd
         // Both hands on the pole, on the side the source is. The helmet looks at the source, as far as a neck turns
         let local = turn.inverse.act(end - p), side: Float = local.z >= 0 ? 1 : -1, behind = local.x < 0
         head.orientation = simd_quatf(angle: -max(-1.1, min(1.1, atan2(local.z, local.x))), axis: [0, 1, 0])
-        let grip = p + turn.act([behind ? 0 : 0.30, 0.98, (behind ? 0.33 : 0.12) * side]), d = end - grip, length = max(simd_length(d), 0.01), way = d / length
+        let grip = p + turn.act([behind ? 0 : 0.40, 0.98, (behind ? 0.41 : 0.12) * side]), d = end - grip, length = max(simd_length(d), 0.01), way = d / length
         let butt = grip - way * 0.22
         for (i, along) in [Float(-0.10), 0.12].enumerated() { hands[i].setPosition(grip + way * along, relativeTo: root.parent) }
         pole.isEnabled = true
@@ -248,52 +298,67 @@ import simd
         for part in [body, head] + hands where !part.isEnabled { part.isEnabled = true }
     }
 
-    func openEyes(_ open: Float) { for e in eyes { e.scale = [0.25, 1.35 * open, 0.85] } }
+    func openEyes(_ open: Float) { for e in eyes { e.scale = Self.eyeSize * [1, open, 1] } }
 
-    /// Over the limit: the body and the eyes turn red
+    /// Over the limit: the body, the rim and the eyes turn red
     func alarm(_ on: Bool) {
         guard on != alarmed else { return }
         alarmed = on
         let red = EquipmentModels.color(0.93, 0.13, 0.12)
         body.model?.materials = [Self.paint(on ? red : color)]
-        for e in eyes { e.model?.materials = [EquipmentModels.material(on ? EquipmentModels.color(1, 0.35, 0.3) : Self.glow)] }
+        speaker?.model?.materials = [EquipmentModels.material(Self.pale(on ? red : color))]
+        for e in eyes + [rim] { e.model?.materials = [EquipmentModels.material(on ? EquipmentModels.color(1, 0.35, 0.3) : Self.glow)] }
     }
+
+    private static let eyeY: Float = -0.03, eyeSize = SIMD3<Float>(0.20, 1.2, 0.88)
 
     // MARK: Shapes and paint (lit materials crashed on the big scan, see RoomModelBuilder, so the round shading is painted on)
 
     /// Turns an outline (radius, height; top to bottom) around the y axis, like clay on a wheel
     private static func turned(_ outline: [(r: Float, y: Float)]) -> MeshResource {
         let sides = 32
+        let top = outline.map(\.y).max() ?? 0, tall = max(top - (outline.map(\.y).min() ?? 0), 1e-6)       // painted by height
         var points: [SIMD3<Float>] = [], uv: [SIMD2<Float>] = []
-        for (i, p) in outline.enumerated() {
+        for p in outline {
             for s in 0...sides {
                 let a = Float(s) / Float(sides) * 2 * .pi                    // starts at the back, so the front is the middle of the picture
                 points.append([-cos(a) * p.r, p.y, sin(a) * p.r])
-                uv.append([Float(s) / Float(sides), 1 - Float(i) / Float(outline.count - 1)])
+                uv.append([Float(s) / Float(sides), 1 - (top - p.y) / tall])
             }
         }
         return mesh(points, uv, across: sides, down: outline.count - 1)
     }
 
+    private static func egg(_ r: Float, _ h: Float) -> MeshResource { turned((0...16).map { let a = Float($0) / 16 * .pi; return (r: r * sin(a), y: h * cos(a)) }) }
+
     /// A rounded patch on the front of the helmet
     private static func visor() -> MeshResource {
-        let n = 20
-        var points: [SIMD3<Float>] = [], uv: [SIMD2<Float>] = []
-        for j in 0...n {
-            let v = Float(j) / Float(n) * 2 - 1, half = 0.92 * pow(max(0, 1 - pow(abs(v), 3)), 1 / 3)      // a box with very round corners
-            for i in 0...n {
-                let a = (Float(i) / Float(n) * 2 - 1) * half, up = -v * 0.48
-                points.append(SIMD3(cos(a) * cos(up), sin(up), sin(a) * cos(up)) * helmet * 1.025)
-                uv.append([0, 0])
-            }
-        }
-        return mesh(points, uv, across: n, down: n)
+        let n = 24, points = PebbleShape.patch(on: PebbleShape.helmet, y: eyeY, wide: 1.12, tall: 0.126, corners: 3.6, out: 1.025, n: n)
+        return mesh(points, points.map { _ in [0, 0] }, across: n, down: n)
     }
 
-    /// Both sides of every triangle, so it shows whichever way it is wound
-    private static func mesh(_ points: [SIMD3<Float>], _ uv: [SIMD2<Float>], across: Int, down: Int) -> MeshResource {
+    /// Poppy's speaker: 12 dots in rows of 5, 4 and 3, narrowing with the body
+    private static func speakerDots() -> MeshResource {
+        let n = 10, r: Float = 0.0225
+        var dots: [[SIMD3<Float>]] = []
+        for (count, y) in [(5, Float(0.765)), (4, 0.692), (3, 0.622)] {
+            let wide = PebbleShape.radius(PebbleShape.cup, at: y)
+            for i in 0..<count { dots.append(PebbleShape.patch(on: PebbleShape.cup, around: (Float(i) - Float(count - 1) / 2) * 0.080 / wide, y: y, wide: r / wide, tall: r, corners: 2, out: 1.015, n: n)) }
+        }
+        return mesh(dots.flatMap { $0 }, dots.flatMap { $0.map { _ in [0, 0] } }, across: n, down: n, pieces: dots.count)
+    }
+
+    /// The color of the speaker: theirs, mixed with white
+    private static func pale(_ c: EquipmentColor) -> EquipmentColor {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return EquipmentModels.color(r + (1 - r) * 0.62, g + (1 - g) * 0.62, b + (1 - b) * 0.62)
+    }
+
+    /// Both sides of every triangle, so it shows whichever way it is wound. `pieces` = grids of the same size, one after the other
+    private static func mesh(_ points: [SIMD3<Float>], _ uv: [SIMD2<Float>], across: Int, down: Int, pieces: Int = 1) -> MeshResource {
         var corners: [UInt32] = []
-        for j in 0..<down {
+        for j in 0..<(down + 1) * pieces where j % (down + 1) < down {
             for i in 0..<across {
                 let a = UInt32(j * (across + 1) + i), b = a + 1, c = a + UInt32(across + 1), d = c + 1
                 corners += [a, c, b, b, c, d, a, b, c, b, d, c]

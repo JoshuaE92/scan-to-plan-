@@ -95,7 +95,7 @@ private func sv(_ microSv: Double) -> String { DoseWords.whole(microSv) }       
     /// Before there's a run: just where things are
     func place(_ plan: RetrievalPlan, hasContainer: Bool) {
         self.plan = plan; run = nil
-        show([PersonFigure(stripe: Self.stripes[0])])
+        show([PersonFigure(stripe: Self.stripes[0], poppy: true)])
         source.isEnabled = true; source.position = [plan.source.x, 0.1, plan.source.y]
         doorMark.position = [plan.door.x, 0, plan.door.y]
         waitMark.isEnabled = plan.crew > 1 && plan.waitingSpot != nil
@@ -109,7 +109,8 @@ private func sv(_ microSv: Double) -> String { DoseWords.whole(microSv) }       
         place(plan, hasContainer: true)
         self.run = run; self.speed = speed; limit = run.limit
         came = Array(came.prefix(run.people.count))
-        show(run.people.map { PersonFigure(stripe: Self.stripes[($0.number - 1) % 4]) })
+        // The first one is Poppy, who flew in from the menu and flies back when the plan closes
+        show(run.people.map { PersonFigure(stripe: Self.stripes[($0.number - 1) % 4], poppy: $0.number == 1) })
         walked = run.people.map { p in
             p.keyframes.indices.reduce(into: [Float]()) { $0.append($1 == 0 ? 0 : $0[$1 - 1] + simd_distance(p.keyframes[$1 - 1].position, p.keyframes[$1].position)) }
         }

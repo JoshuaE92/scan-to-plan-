@@ -1,5 +1,5 @@
 /*
-Scan-to-Plan addition: the little robot who works with you.
+Scan-to-Plan addition: Poppy, the little robot who works with you.
 
  - They live on the SCREEN, standing on the menu, out of the room's way. Tap them to make a plan. Left alone, they pass the time
    (GuideIdles.swift) and in the end nod off.
@@ -40,7 +40,7 @@ enum Flight {
 @MainActor final class RoomGuide {
     static let name = "RoomGuide"
     let root = Entity()
-    private let figure = PersonFigure(stripe: PlanStage.stripes[0]), spots: GuideSpots
+    private let figure = PersonFigure(stripe: PlanStage.stripes[0], poppy: true), spots: GuideSpots
     private var at: SIMD2<Float>?                                           // where in the room; nil = on the menu
     private var flight: (since: Double, from: Transform, to: SIMD2<Float>?)?
     private var trip: (since: Double, seconds: Double, from: SIMD2<Float>, to: SIMD2<Float>, over: Float)?

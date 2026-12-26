@@ -81,14 +81,15 @@ final class LiveFigure {
         self.name = name
         self.color = color
         let glow = Self.mix(color, .white, 0.45)
-        let egg: [(r: Float, y: Float)] = (0...16).map { i in
-            let a = Float(i) / 16 * Float.pi
-            return (r: 0.155 * sin(a), y: 0.01 + 0.125 * cos(a))
-        }
-        head.addChild(Self.round(egg, .white))
-        head.addChild(ModelEntity(mesh: Self.visor(width: 0.95, height: 0.52, lift: 1.04), materials: [UnlitMaterial(color: UIColor(white: 0.06, alpha: 1))]))
-        head.addChild(ModelEntity(mesh: Self.visor(width: 0.6, height: 0.13, lift: 1.08), materials: [UnlitMaterial(color: glow)]))
-        body.addChild(Self.round([(0, -0.15), (0.09, -0.155), (0.145, -0.175), (0.165, -0.21), (0.16, -0.27), (0.135, -0.36), (0.1, -0.45), (0.055, -0.54), (0.02, -0.59), (0, -0.6)], color))
+        // The same shape as the crew (PebbleShape), about half as big. The visor is where they look from
+        head.addChild(Self.round(Self.small(PebbleShape.helmet, up: -Self.visorY), .white))
+        head.addChild(ModelEntity(mesh: Self.visor(width: 1.12, height: 0.126, corners: 3.6, lift: 1.03), materials: [UnlitMaterial(color: UIColor(white: 0.06, alpha: 1))]))
+        head.addChild(ModelEntity(mesh: Self.visor(width: 0.62, height: 0.034, corners: 3, lift: 1.06), materials: [UnlitMaterial(color: glow)]))
+        let neck = -PersonFigure.helmetY - Self.visorY
+        body.addChild(Self.round(Self.small(PebbleShape.cup, up: neck), color))
+        let rim = Self.round(Self.small(PebbleShape.rim, up: neck), glow)
+        rim.model?.materials = [UnlitMaterial(color: glow)]
+        body.addChild(rim)
 
         beam = ModelEntity(mesh: Self.cone(), materials: [Self.beamMaterial(glow)])
         var haze = UnlitMaterial(color: glow)
@@ -165,15 +166,18 @@ final class LiveFigure {
 
     // MARK: Shapes (the front is -z, like a camera)
 
+    private static let size: Float = 0.475, visorY: Float = -0.03
+    private static func small(_ outline: PebbleShape.Outline, up: Float) -> PebbleShape.Outline { outline.map { (r: $0.r * size, y: ($0.y + up) * size) } }
+
     /// Turns an outline (radius, height; top to bottom) around the y axis, like clay on a wheel
     private static func round(_ outline: [(r: Float, y: Float)], _ color: UIColor) -> ModelEntity {
-        let sides = 32
+        let sides = 32, top = outline.map(\.y).max() ?? 0, tall = max(top - (outline.map(\.y).min() ?? 0), 1e-6)     // painted by height
         var points: [SIMD3<Float>] = [], uv: [SIMD2<Float>] = []
-        for (i, p) in outline.enumerated() {
+        for p in outline {
             for s in 0...sides {
                 let a = Float(s) / Float(sides) * 2 * .pi
                 points.append([sin(a) * p.r, p.y, cos(a) * p.r])
-                uv.append([Float(s) / Float(sides), 1 - Float(i) / Float(outline.count - 1)])
+                uv.append([Float(s) / Float(sides), 1 - (top - p.y) / tall])
             }
         }
         var material = UnlitMaterial(color: color)
@@ -181,20 +185,11 @@ final class LiveFigure {
         return ModelEntity(mesh: mesh(points, uv, across: sides, down: outline.count - 1), materials: [material])
     }
 
-    /// A rounded patch lying on the front of the head
-    private static func visor(width: Float, height: Float, lift: Float) -> MeshResource {
-        let n = 20
-        var points: [SIMD3<Float>] = [], uv: [SIMD2<Float>] = []
-        for j in 0...n {
-            let v = Float(j) / Float(n) * 2 - 1
-            let half = width * pow(max(0, 1 - pow(abs(v), 3)), 1 / 3)       // a box with very round corners
-            for i in 0...n {
-                let a = (Float(i) / Float(n) * 2 - 1) * half, up = -v * height
-                points.append([sin(a) * cos(up) * 0.155, 0.01 + sin(up) * 0.125, -cos(a) * cos(up) * 0.155] * lift)
-                uv.append([0, 0])
-            }
-        }
-        return mesh(points, uv, across: n, down: n, flipped: true)
+    /// A rounded patch lying on the front of the helmet
+    private static func visor(width: Float, height: Float, corners: Float, lift: Float) -> MeshResource {
+        let n = 24
+        let points = PebbleShape.patch(on: PebbleShape.helmet, y: visorY, wide: width, tall: height, corners: corners, out: lift, n: n).map { SIMD3($0.z, $0.y - visorY, -$0.x) * size }
+        return mesh(points, points.map { _ in [0, 0] }, across: n, down: n, flipped: true)
     }
 
     /// Point at the origin, 1 m long, opening to 1 m radius at the far end. Scaled to the real length every frame.
