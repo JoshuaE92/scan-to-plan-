@@ -341,6 +341,31 @@ do {
     check("one more person is really used, and the app says what it does", one2.people.count == now.people.count + 1 && !WhatIf.verdict(now, one2).isEmpty, "\(now.people.count) -> \(one2.people.count): \(WhatIf.verdict(now, one2))")
 }
 
+// ---- 10. Plan it yourself: a new person plans against a saved plan (Lesson.swift)
+do {
+    var expert = plan(nearSpot); expert.crew = 3; expert.poleLength = 3; expert.waitingSpot = SIMD2(2, 2)
+    let file = RetrievalFile(plan: expert, limit: 1000, walkingSpeed: 0.5, people: 1, highestDose: 1, saved: "")
+    let start = Lesson(saved: file).start(door: door)
+    check("a lesson keeps the facts of the job", start.source == expert.source && start.sourceRateAt1m == expert.sourceRateAt1m && start.pickUpSeconds == expert.pickUpSeconds && start.putAwaySeconds == expert.putAwaySeconds)
+    check("a lesson gives none of the saved choices away", start.container != expert.container && start.crew == 1 && start.waitingSpot == nil && start.poleLength == 2)
+
+    func go(_ p: RetrievalPlan) throws -> RetrievalRun { try RetrievalSimulator.run(p, grid: grid, room: room) }
+    let good = plan(nearSpot), poor = plan(farSpot), goodRun = try! go(good), poorRun = try! go(poor)
+    let d = Lesson.biggestDifference(mine: (poor, poorRun), theirs: (good, goodRun), play: go)
+    check("only the container differs, so that's what mattered", d?.choice == .container && d?.mineIsBetter == false && abs(d!.after - goodRun.mostAnyone) < 0.01, "\(f(d?.before ?? 0, 0)) -> \(f(d?.after ?? 0, 0))")
+    let e = Lesson.biggestDifference(mine: (good, goodRun), theirs: (poor, poorRun), play: go)
+    check("the other way around it's my choice that was better", e?.choice == .container && e?.mineIsBetter == true)
+    check("the same plan has no difference", Lesson.biggestDifference(mine: (good, goodRun), theirs: (good, goodRun), play: go) == nil && Lesson.verdict(mine: goodRun, theirs: goodRun).contains("about as well"))
+    check("a plan over the limit is told so", poorRun.problem != nil && Lesson.verdict(mine: poorRun, theirs: goodRun).contains("over the limit"))
+    var long = good; long.poleLength = 3
+    if let longRun = try? go(long) {
+        let l = Lesson.biggestDifference(mine: (long, longRun), theirs: (good, goodRun), play: go)
+        check("a better plan than the saved one is called better", longRun.mostAnyone >= goodRun.mostAnyone * 0.95 || (Lesson.verdict(mine: longRun, theirs: goodRun).contains("less dose") && l?.choice == .pole), "\(f(goodRun.mostAnyone, 0)) -> \(f(longRun.mostAnyone, 0))")
+    }
+    let words = [(good, poor), (poor, good), (good, good), (long, good)].compactMap { a, b in (try? go(a)).flatMap { x in (try? go(b)).map { Lesson.verdict(mine: x, theirs: $0).lowercased() } } }
+    check("it never says safe, pass or cleared", words.allSatisfy { w in !["safe", "pass", "cleared"].contains { w.contains($0) } })
+}
+
 print("\nSIMULATED example: made-up hospital, 120 Ci Cs-137, limit 100 mrem, container by the front door")
 print("  \(far.problem!.message)")
 for x in [far, two, near] { print("  \(x.people.count) people, highest \(f(x.highestDose / 10)) mrem, crew \(f(x.crewDose / 10)), \(f(x.duration)) s, placing the container \(f(x.placingDose / 10))") }

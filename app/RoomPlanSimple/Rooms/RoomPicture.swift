@@ -20,8 +20,9 @@ enum RoomPicture {
     private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
 
     /// Slow (a moment per room): call it off the main thread. nil if the folder has no readable room.
-    static func draw(folder: URL, size: CGSize) -> CGImage? {
-        guard let f = try? FactInputs.load(from: folder), let bounds = bounds(f), let device = MTLCreateSystemDefaultDevice() else { return nil }
+    static func draw(folder: URL, size: CGSize, withRoute: Bool = true) -> CGImage? {
+        guard var f = try? FactInputs.load(from: folder), let bounds = bounds(f), let device = MTLCreateSystemDefaultDevice() else { return nil }
+        if !withRoute { f.route = nil }
         let scene = SCNScene()
         let center = (bounds.min + bounds.max) / 2, extent = bounds.max - bounds.min
         let root = SCNNode()

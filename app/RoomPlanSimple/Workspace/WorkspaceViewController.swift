@@ -193,23 +193,24 @@ enum RoomPictures {
     private static let queue = DispatchQueue(label: "room-pictures", qos: .userInitiated)       // one at a time
 
     /// Changes when anything in the picture does
-    private static func key(_ folder: URL, _ size: CGSize) -> NSString {
+    private static func key(_ folder: URL, _ size: CGSize, _ withRoute: Bool) -> NSString {
         let times = ["room.json", "heatmap.json", "tags.json", "route.json", "equipment.json"].map { name -> String in
             let date = (try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(name).path))?[.modificationDate] as? Date
             return date.map { String(Int($0.timeIntervalSince1970 * 1000)) } ?? "-"
         }
-        return (folder.path + times.joined(separator: " ") + " \(Int(size.width))x\(Int(size.height))") as NSString
+        return (folder.path + times.joined(separator: " ") + " \(Int(size.width))x\(Int(size.height))\(withRoute ? "" : " no route")") as NSString
     }
 
-    static func ready(_ folder: URL, size: CGSize = RoomRow.pictureSize) -> UIImage? { memory.object(forKey: key(folder, size)) }
+    /// `withRoute` false = a training: its page doesn't show the saved plan's path
+    static func ready(_ folder: URL, size: CGSize = RoomRow.pictureSize, withRoute: Bool = true) -> UIImage? { memory.object(forKey: key(folder, size, withRoute)) }
 
-    static func make(_ folder: URL, size: CGSize = RoomRow.pictureSize) async -> UIImage? {
+    static func make(_ folder: URL, size: CGSize = RoomRow.pictureSize, withRoute: Bool = true) async -> UIImage? {
         await withCheckedContinuation { done in
             queue.async {
-                let key = key(folder, size)
+                let key = key(folder, size, withRoute)
                 if let image = memory.object(forKey: key) { done.resume(returning: image); return }
                 let pixels = CGSize(width: size.width * 3, height: size.height * 3)
-                let image = RoomPicture.draw(folder: folder, size: pixels).map { UIImage(cgImage: $0, scale: 3, orientation: .up) }
+                let image = RoomPicture.draw(folder: folder, size: pixels, withRoute: withRoute).map { UIImage(cgImage: $0, scale: 3, orientation: .up) }
                 if let image { memory.setObject(image, forKey: key) }
                 done.resume(returning: image)
             }

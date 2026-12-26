@@ -125,6 +125,7 @@ final class WorkspaceDock: UIStackView {
     let startButton = IconButton("Set start", "flag")
     let objectiveButton = IconButton("Set work spot", "scope")
     let sourceButton = IconButton("Get the source out", "shippingbox", .wide)                 // PlanPlayer.swift
+    let lessonButton = IconButton("Turn into a training", "graduationcap", .wide)              // TrainingLibrary.swift
     // Tools panel
     let tagButton = IconButton("Add tag", "mappin.and.ellipse")
     let equipmentButton = IconButton("Equipment", "shippingbox")
@@ -148,6 +149,10 @@ final class WorkspaceDock: UIStackView {
     var canSuggest = true { didSet { for b in [suggestButton, newRouteButton] { b.isEnabled = canSuggest } } }
     /// A finished plan: every button that would change it is gone
     var isClosed = false { didSet { toolsButton.setBadge(nil); refresh() } }
+    /// A finished room with a saved job can be turned into a training
+    var hasLesson = false { didSet { refresh() } }
+    /// In a training there's only the training: no menus, just the words that say what to do
+    var isTraining = false { didSet { refresh() } }
     var hasLegend = false { didSet { refresh() } }
     var hint: String? { didSet { hintLabel.text = hint; refresh() } }
     var routeResult: RouteResult? { didSet { showRoute(); refresh() } }
@@ -173,7 +178,7 @@ final class WorkspaceDock: UIStackView {
     private let layerRows = UIStackView()
     private lazy var layersPanel = PanelBox(content: layerRows)
     private lazy var routePanel = PanelBox(content: WorkspaceDock.column([
-        suggestButton, shapeRow, sourceButton]))
+        suggestButton, shapeRow, sourceButton, lessonButton]))
     private lazy var shapeRow = WorkspaceDock.row([newRouteButton, drawButton, startButton, objectiveButton])
     private lazy var toolsPanel = PanelBox(content: WorkspaceDock.column([
         WorkspaceDock.row([tagButton, equipmentButton, measureButton, lifeSizeButton]),
@@ -262,8 +267,8 @@ final class WorkspaceDock: UIStackView {
         layersButton.isOn = panel == .layers
         routeButton.isOn = panel == .route
         toolsButton.isOn = panel == .tools
-        bar.isHidden = !isPlaced
-        earlyBar.isHidden = isPlaced
+        bar.isHidden = !isPlaced || isTraining
+        earlyBar.isHidden = isPlaced || isTraining
         modeBox.isHidden = mode == nil                      // stays up even with a panel open: you can always see it and cancel it
         status.isHidden = panel != nil
         hintBox.isHidden = hint == nil || mode != nil
@@ -272,7 +277,9 @@ final class WorkspaceDock: UIStackView {
         keyStrip.isHidden = !hasLegend
         legendBox.isHidden = !(hasLegend && keyOpen)
         newRouteButton.isHidden = !hasRoute || isClosed
-        routeButton.isHidden = isClosed && !hasRoute         // finished without one: nothing to show
+        lessonButton.isHidden = !hasLesson
+        suggestButton.isHidden = isClosed && !hasRoute
+        routeButton.isHidden = isClosed && !hasRoute && !hasLesson         // finished without one: nothing to show
         for view in [shapeRow, tagButton, equipmentButton, labelsButton, earlyLabelsButton] { view.isHidden = isClosed }
     }
 

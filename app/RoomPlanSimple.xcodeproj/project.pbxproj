@@ -70,6 +70,7 @@
 		CC000001DEADBEEF00000065 /* FactSheetViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000065 /* FactSheetViewController.swift */; };
 		CC000001DEADBEEFC0000001 /* PlanPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000001 /* PlanPlayer.swift */; };
 		CC000001DEADBEEFC000000B /* WhatIf.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC000000B /* WhatIf.swift */; };
+		CC000001DEADBEEFC0000023 /* Lesson.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000023 /* Lesson.swift */; };
 		CC000001DEADBEEFC0000007 /* EquipmentTripPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000007 /* EquipmentTripPlayer.swift */; };
 		CC000001DEADBEEFC0000006 /* EquipmentTrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000006 /* EquipmentTrip.swift */; };
 		CC000001DEADBEEFC0000002 /* PlanFigures.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000002 /* PlanFigures.swift */; };
@@ -88,6 +89,8 @@
 		CC000001DEADBEEFC0000009 /* GuideIdles.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000009 /* GuideIdles.swift */; };
 		CC000001DEADBEEF00000067 /* WorkspaceBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000067 /* WorkspaceBar.swift */; };
 		CC000001DEADBEEF00000068 /* PlanVersions.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000068 /* PlanVersions.swift */; };
+		CC000001DEADBEEFC0000025 /* TrainingViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000025 /* TrainingViewController.swift */; };
+		CC000001DEADBEEFC0000024 /* TrainingLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000024 /* TrainingLibrary.swift */; };
 		CC000001DEADBEEF00000069 /* RoomPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000069 /* RoomPicture.swift */; };
 		CC000001DEADBEEF0000006A /* LiveShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000006A /* LiveShare.swift */; };
 		CC000001DEADBEEF0000006B /* LiveSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF0000006B /* LiveSession.swift */; };
@@ -201,6 +204,7 @@
 		CC000002DEADBEEF00000065 /* FactSheetViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactSheetViewController.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000001 /* PlanPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanPlayer.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC000000B /* WhatIf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatIf.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEFC0000023 /* Lesson.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lesson.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000007 /* EquipmentTripPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EquipmentTripPlayer.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000006 /* EquipmentTrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EquipmentTrip.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000002 /* PlanFigures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanFigures.swift; sourceTree = "<group>"; };
@@ -219,6 +223,8 @@
 		CC000002DEADBEEFC0000009 /* GuideIdles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideIdles.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000067 /* WorkspaceBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceBar.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000068 /* PlanVersions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanVersions.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEFC0000025 /* TrainingViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingViewController.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEFC0000024 /* TrainingLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingLibrary.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000069 /* RoomPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomPicture.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF0000006A /* LiveShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveShare.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF0000006B /* LiveSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSession.swift; sourceTree = "<group>"; };
@@ -363,6 +369,8 @@
 			isa = PBXGroup;
 			children = (
 				CC000002DEADBEEF00000068 /* PlanVersions.swift */,
+				CC000002DEADBEEFC0000025 /* TrainingViewController.swift */,
+				CC000002DEADBEEFC0000024 /* TrainingLibrary.swift */,
 				CC000002DEADBEEF00000050 /* RoomLayout.swift */,
 				CC000002DEADBEEF00000043 /* RoomModelBuilder.swift */,
 				CC000002DEADBEEF00000069 /* RoomPicture.swift */,
@@ -449,6 +457,7 @@
 				CC000002DEADBEEFC0000002 /* PlanFigures.swift */,
 				CC000002DEADBEEFC0000001 /* PlanPlayer.swift */,
 				CC000002DEADBEEFC000000B /* WhatIf.swift */,
+				CC000002DEADBEEFC0000023 /* Lesson.swift */,
 				CC000002DEADBEEF00000052 /* RouteLayer.swift */,
 				CC000002DEADBEEF00000051 /* Router.swift */,
 				CC000002DEADBEEFC0000003 /* SourceRetrieval.swift */,
@@ -714,6 +723,7 @@
 				CC000001DEADBEEF00000065 /* FactSheetViewController.swift in Sources */,
 				CC000001DEADBEEFC0000001 /* PlanPlayer.swift in Sources */,
 				CC000001DEADBEEFC000000B /* WhatIf.swift in Sources */,
+				CC000001DEADBEEFC0000023 /* Lesson.swift in Sources */,
 				CC000001DEADBEEFC0000007 /* EquipmentTripPlayer.swift in Sources */,
 				CC000001DEADBEEFC0000006 /* EquipmentTrip.swift in Sources */,
 				CC000001DEADBEEFC0000002 /* PlanFigures.swift in Sources */,
@@ -732,6 +742,8 @@
 				CC000001DEADBEEFC0000009 /* GuideIdles.swift in Sources */,
 				CC000001DEADBEEF00000067 /* WorkspaceBar.swift in Sources */,
 				CC000001DEADBEEF00000068 /* PlanVersions.swift in Sources */,
+				CC000001DEADBEEFC0000025 /* TrainingViewController.swift in Sources */,
+				CC000001DEADBEEFC0000024 /* TrainingLibrary.swift in Sources */,
 				CC000001DEADBEEF00000069 /* RoomPicture.swift in Sources */,
 				CC000001DEADBEEF0000006A /* LiveShare.swift in Sources */,
 				CC000001DEADBEEF0000006B /* LiveSession.swift in Sources */,

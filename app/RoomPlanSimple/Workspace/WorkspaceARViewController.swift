@@ -111,8 +111,11 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                                                               "Walk path": "SurveyTrail", "Route": "RouteLayer", "Tags": TagLayer.layerName,
                                                               "Equipment": EquipmentLayer.layerName]
 
-    init(scan: ScanFolder, room: CapturedRoom) {
+    private let training: Training?                         // set = this screen is only that training (TrainingViewController.swift)
+
+    init(scan: ScanFolder, room: CapturedRoom, training: Training? = nil) {
         self.scan = scan
+        self.training = training
         self.room = room
         super.init(nibName: nil, bundle: nil)
     }
@@ -127,9 +130,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = scan.title
+        title = training?.title ?? scan.title
         team = Team.load(near: scan.url)
-        setupMenu()
+        if training == nil { setupMenu() }
         view.backgroundColor = .black
         // The camera or a dark background is behind the title, also when the phone is in light mode
         let bar = UINavigationBarAppearance()
@@ -326,6 +329,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         styleLifeSizeButton()
         applyLayers()
         if LiveSession.shared.isLive(in: scan.name) { showSharedRoute(animate: false) }      // what the others see
+        if training != nil {                                          // nothing of the saved plan, not even its path
+            startPlayer(practice: true)
+            return
+        }
         if scan.isClosed { showAgreedRoute(animate: false) }          // the agreed path is what a finished plan is about
         say(hint, fades: true)
         replayScan(then: hint)
@@ -522,6 +529,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         dock.onTap(dock.startButton) { [weak self] in self?.beginPick(.start) }
         dock.onTap(dock.objectiveButton) { [weak self] in self?.beginPick(.objective) }
         dock.onTap(dock.sourceButton) { [weak self] in self?.startPlayer() }
+        dock.onTap(dock.lessonButton) { [weak self] in self?.lessonTapped() }
         // Tools
         dock.onTap(dock.tagButton) { [weak self] in self?.addTagTapped() }
         dock.onTap(dock.equipmentButton) { [weak self] in self?.equipmentTapped() }
@@ -823,7 +831,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         stepButton.configuration?.baseBackgroundColor = step == .restore ? .systemGray : .systemBlue
         // Finish only once the model is placed: people should see what they agree to
         // In someone else's live room, the host finishes: one plan, not one per phone
-        stepButton.isHidden = rundownCard != nil || askCard != nil || player != nil || LiveSession.shared.role == .guest || (step == .finish && placedAnchor == nil)
+        stepButton.isHidden = training != nil || rundownCard != nil || askCard != nil || player != nil || LiveSession.shared.role == .guest || (step == .finish && placedAnchor == nil)
     }
 
     private func stepTapped() {
@@ -966,6 +974,11 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         let done = UIAlertController(title: "Plan finished", message: "\(scan.finished.map { "Version \($0.version)" } ?? "This version") is kept as it is now. To change something, tap Edit and finish again.", preferredStyle: .alert)
         done.addAction(UIAlertAction(title: "Keep looking", style: .cancel))
+        if TrainingLibrary.canTrain(scan.url) {
+            let teach = UIAlertAction(title: "Turn into a training", style: .default) { [weak self] _ in self?.makeTraining() }
+            done.addAction(teach)
+            done.preferredAction = teach
+        }
         done.addAction(UIAlertAction(title: "My rooms", style: .default) { [weak self] _ in self?.navigationController?.popViewController(animated: true) })
         present(done, animated: true)
     }
@@ -979,6 +992,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         refreshStepButton()
         dock.hasRoute = hasRouteFile
         dock.isClosed = true
+        showLesson()
+        if training != nil { finishedLabel.text = "  TRAINING  "; finishedLabel.backgroundColor = HomeStyle.button; dock.isTraining = true }
         equipment?.isClosed = true
     }
 
@@ -1296,16 +1311,50 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
     }
 
-    private func startPlayer() {
+    private func startPlayer(practice: Bool = false) {
         guard player == nil, rundownCard == nil, placedAnchor != nil, let door = wayIn, survey != nil else { return }
-        guard let new = PlanPlayer.open(scan: scan.url, tags: tags, equipment: equipment?.items ?? [], floorY: RoomModelBuilder.floorY(of: room), door: door, objective: chosenObjective, keeps: !scan.isClosed) else {
+        guard let new = PlanPlayer.open(scan: scan.url, tags: tags, equipment: equipment?.items ?? [], floorY: RoomModelBuilder.floorY(of: room), door: door, objective: chosenObjective, keeps: !scan.isClosed, practice: practice) else {
+            if practice { say("This training can't be played in this room. Its plan or readings can't be read."); return }
             say("Nobody can walk from the way in to the hottest spot. Tap Plan, then Set start, and pick another place. A machine may also be in the way.", fades: true); return
         }
         leaveModes()
         dock.show(nil)
-        new.onClose = { [weak self] in self?.endPlayer() }
+        new.onClose = { [weak self] in
+            guard let self else { return }
+            if self.training == nil { self.endPlayer() } else { self.navigationController?.popViewController(animated: true) }     // back to the training's page
+        }
         new.menu = { [weak self] in self?.menuSpot() }
         open(new, label: "SIMULATED: a made-up strong source")
+    }
+
+    /// The training made from this version, or a new one
+    private func lessonTapped() {
+        if let made = scan.finished.flatMap({ TrainingLibrary.app.existing(scan: scan.name, version: $0.version) }) { openTraining(made) } else { makeTraining() }
+    }
+
+    private func makeTraining() {
+        TrainingViewController.make(from: scan, on: self) { [weak self] new in
+            guard let self else { return }
+            self.showLesson()
+            let alert = UIAlertController(title: "Training made", message: "\"\(new.title)\" is on the home screen, under Training. This room stays as it is.", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Stay here", style: .cancel))
+            let open = UIAlertAction(title: "Open training", style: .default) { [weak self] _ in self?.openTraining(new) }
+            alert.addAction(open)
+            alert.preferredAction = open
+            self.present(alert, animated: true)
+        }
+    }
+
+    /// Takes this screen's place: two 3D views at once and one stops drawing
+    private func openTraining(_ t: Training) {
+        guard let nav = navigationController else { return }
+        nav.setViewControllers(nav.viewControllers.filter { !($0 is WorkspaceARViewController) } + [TrainingViewController(t)], animated: true)
+    }
+
+    private func showLesson() {
+        dock.hasLesson = training == nil && scan.finished?.isDraft != true && TrainingLibrary.canTrain(scan.url)
+        guard dock.hasLesson, let version = scan.finished?.version else { return }
+        dock.lessonButton.label = TrainingLibrary.app.existing(scan: scan.name, version: version) == nil ? "Turn into a training" : "Open the training"
     }
 
     /// "Can it get in?" for a placed machine (the check: EquipmentTrip.swift; what you see: EquipmentTripPlayer.swift)

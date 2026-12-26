@@ -121,6 +121,8 @@ scan_2026.../            the working copy (what you edit)
 
 **job.json** (Get the source out: the plan you kept with **Use this plan**; `RetrievalFile` in SourceRetrieval.swift). Holds what goes in (way in, source, container, crew, waiting spot if you chose one, pole, times, limit) plus the people and highest dose the simulation gave then. Opening it plays it through the engine again; if the answer is different, the app says the room changed. SIMULATED, made-up source. Optional: `useEveryone` (use this many people even if fewer would do) and `thinWalls` (count the walls as stopping nothing). Doses and the limit are in µSv.
 
+**Documents/Trainings/<id>.json** (a training; `Training` in TrainingLibrary.swift): `{"id", "scan": "scan_2026...", "version": 1, "title", "by" (optional: who planned it), "made": "ISO-8601"}`. It only points at one finished version that has a job.json. That version never changes, so neither does the training. Nothing is written into the room; deleting a training leaves the room alone; one whose room is gone isn't listed.
+
 **equipment.json** (placed equipment, Dec 18; separate from the scan: room.json is never changed. Written on every add / move / turn / pose / delete)
 ```json
 {"note":"...","items":[{"id":"UUID","spec_id":"genie-gs1932","manufacturer":"Genie","model":"GS-1932","configuration":"stowed",

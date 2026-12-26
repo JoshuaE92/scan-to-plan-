@@ -24,7 +24,7 @@ class HomeViewController: UIViewController {
 
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
-    private let roomsStack = UIStackView()
+    private let roomsStack = UIStackView(), trainingStack = UIStackView()
     private let newScanButton = UIButton(type: .system)
     private let canScan = RoomCaptureSession.isSupported
     private static let roomsShown = 4
@@ -53,6 +53,11 @@ class HomeViewController: UIViewController {
         roomsStack.spacing = 12
         contentStack.addArrangedSubview(roomsStack)
         contentStack.setCustomSpacing(32, after: roomsStack)
+        contentStack.addArrangedSubview(header("Training"))
+        trainingStack.axis = .vertical
+        trainingStack.spacing = 12
+        contentStack.addArrangedSubview(trainingStack)
+        contentStack.setCustomSpacing(32, after: trainingStack)
         contentStack.addArrangedSubview(header("Real robot data"))
         contentStack.addArrangedSubview(robotRow())
         if !canScan { contentStack.addArrangedSubview(cannotScanNote()) }
@@ -61,6 +66,7 @@ class HomeViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         showRooms()
+        showTrainings()
     }
 
     // MARK: - Setup
@@ -191,6 +197,50 @@ class HomeViewController: UIViewController {
         let rooms = ScanLibrary.list().prefix(Self.roomsShown)
         if let first = rooms.first { roomsStack.addArrangedSubview(bigCard(first)) } else { roomsStack.addArrangedSubview(emptyCard()) }
         for room in rooms.dropFirst() { roomsStack.addArrangedSubview(smallCard(room)) }
+    }
+
+    // MARK: - Training (TrainingLibrary.swift): plans someone turned into practice
+
+    private func showTrainings() {
+        trainingStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let all = TrainingLibrary.app.list()
+        for t in all { trainingStack.addArrangedSubview(trainingCard(t)) }
+        if all.isEmpty { trainingStack.addArrangedSubview(noTraining()) }
+    }
+
+    private func trainingCard(_ t: Training) -> UIView {
+        let room = RoomInfo.title(of: TrainingLibrary.app.scans.appendingPathComponent(t.scan, isDirectory: true))
+        let words = "Based on \(room), version \(t.version)" + (t.by.map { ", planned by \($0)" } ?? "")
+        let made = card(UIListContentView(configuration: trainingLook(t.title, words)), label: "Training: \(t.title). \(words)") { [weak self] in
+            self?.present(TrainingViewController.opening(t), animated: true)
+        }
+        made.backgroundColor = HomeStyle.button                         // never mistaken for a room
+        return made
+    }
+
+    private func trainingLook(_ title: String, _ words: String) -> UIListContentConfiguration {
+        var c = UIListContentConfiguration.subtitleCell()
+        c.text = title
+        c.secondaryText = words
+        c.textProperties.font = .preferredFont(forTextStyle: .headline)
+        c.textProperties.color = .white
+        c.secondaryTextProperties.color = UIColor.white.withAlphaComponent(0.85)
+        c.textToSecondaryTextVerticalPadding = 4
+        c.image = UIImage(systemName: "graduationcap.fill")
+        c.imageProperties.tintColor = .white
+        c.imageProperties.preferredSymbolConfiguration = .init(pointSize: 22, weight: .medium)
+        c.directionalLayoutMargins = .init(top: 16, leading: 16, bottom: 16, trailing: 16)
+        return c
+    }
+
+    private func noTraining() -> UIView {
+        let label = UILabel()
+        label.text = "None yet. In a room, tap Plan, then Get the source out. Keep the plan, tap Finish, and turn it into a training."
+        label.font = .preferredFont(forTextStyle: .subheadline)
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = .secondaryLabel
+        label.numberOfLines = 0
+        return label
     }
 
     private func open(_ room: ScanFolder) {
