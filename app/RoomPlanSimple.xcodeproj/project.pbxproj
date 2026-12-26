@@ -78,6 +78,8 @@
 		CC000001DEADBEEF00000066 /* RundownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000066 /* RundownView.swift */; };
 		CC000001DEADBEEFC0000008 /* RoomGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000008 /* RoomGuide.swift */; };
 		CC000001DEADBEEFC000000C /* GuideSpots.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC000000C /* GuideSpots.swift */; };
+		CC000001DEADBEEFC000000D /* Presentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC000000D /* Presentation.swift */; };
+		CC000001DEADBEEFC000000E /* PresentationPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC000000E /* PresentationPlayer.swift */; };
 		CC000001DEADBEEFC000000A /* RoomQuestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC000000A /* RoomQuestions.swift */; };
 		CC000001DEADBEEFC0000009 /* GuideIdles.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000009 /* GuideIdles.swift */; };
 		CC000001DEADBEEF00000067 /* WorkspaceBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000067 /* WorkspaceBar.swift */; };
@@ -203,6 +205,8 @@
 		CC000002DEADBEEF00000066 /* RundownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RundownView.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000008 /* RoomGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomGuide.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC000000C /* GuideSpots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideSpots.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEFC000000D /* Presentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presentation.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEFC000000E /* PresentationPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresentationPlayer.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC000000A /* RoomQuestions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomQuestions.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000009 /* GuideIdles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideIdles.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000067 /* WorkspaceBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceBar.swift; sourceTree = "<group>"; };
@@ -406,6 +410,8 @@
 				CC000002DEADBEEF00000066 /* RundownView.swift */,
 				CC000002DEADBEEFC0000008 /* RoomGuide.swift */,
 				CC000002DEADBEEFC000000C /* GuideSpots.swift */,
+				CC000002DEADBEEFC000000D /* Presentation.swift */,
+				CC000002DEADBEEFC000000E /* PresentationPlayer.swift */,
 				CC000002DEADBEEFC000000A /* RoomQuestions.swift */,
 				CC000002DEADBEEFC0000009 /* GuideIdles.swift */,
 			);
@@ -705,6 +711,8 @@
 				CC000001DEADBEEF00000066 /* RundownView.swift in Sources */,
 				CC000001DEADBEEFC0000008 /* RoomGuide.swift in Sources */,
 				CC000001DEADBEEFC000000C /* GuideSpots.swift in Sources */,
+				CC000001DEADBEEFC000000D /* Presentation.swift in Sources */,
+				CC000001DEADBEEFC000000E /* PresentationPlayer.swift in Sources */,
 				CC000001DEADBEEFC000000A /* RoomQuestions.swift in Sources */,
 				CC000001DEADBEEFC0000009 /* GuideIdles.swift in Sources */,
 				CC000001DEADBEEF00000067 /* WorkspaceBar.swift in Sources */,

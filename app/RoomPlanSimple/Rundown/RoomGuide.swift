@@ -65,6 +65,19 @@ enum Flight {
 
     var isBriefing: Bool { step != nil }
 
+    /// Where they are in the room; nil = on the menu or on the way
+    var spot: SIMD2<Float>? { at == nil ? nil : SIMD2(figure.root.position.x, figure.root.position.z) }
+
+    /// A place on the screen as a place in the room: very close to the camera, and very small
+    func menuPlace(in arView: ARView, feet at: CGPoint) -> Transform? {
+        let camera = arView.cameraTransform, turn = simd_float3x3(camera.rotation), ahead = -turn.columns.2, depth: Float = 0.2, tall: CGFloat = 64
+        func spot(_ y: CGFloat) -> SIMD3<Float>? { arView.ray(through: CGPoint(x: at.x, y: y)).map { $0.origin + $0.direction * (depth / simd_dot($0.direction, ahead)) } }
+        guard root.scene != nil, let feet = spot(at.y), let top = spot(at.y - tall), (feet + top).sum().isFinite else { return nil }     // no picture yet = no numbers yet
+        let upright = simd_quatf(simd_float3x3(columns: (turn.columns.2, turn.columns.1, -turn.columns.0)))         // their front to you, their up = the screen's up
+        return Transform(scale: SIMD3(repeating: simd_distance(feet, top) / PersonFigure.height / root.scale(relativeTo: nil).x),
+                         rotation: root.orientation(relativeTo: nil).inverse * upright, translation: root.convert(position: feet, from: nil))
+    }
+
     /// You touched the screen, anywhere
     func touched() {
         let now = CACurrentMediaTime()
@@ -98,7 +111,8 @@ enum Flight {
     func cheer() { idle = nil; if !UIAccessibility.isReduceMotionEnabled { cheerFrom = CACurrentMediaTime() } }
 
     /// The Rundown moved to another point. `about` = the middle of the thing it's about, `route` = the way in and where it goes, if it's about that
-    func explain(_ new: RundownStep, about thing: SIMD3<Float>?, route: (points: [SIMD2<Float>], objective: SIMD2<Float>)?, eye world: SIMD3<Float>) {
+    /// `at` = where to stand, if that's already decided (Presentation: so they're in the picture)
+    func explain(_ new: RundownStep, about thing: SIMD3<Float>?, at chosen: SIMD2<Float>? = nil, route: (points: [SIMD2<Float>], objective: SIMD2<Float>)?, eye world: SIMD3<Float>) {
         step = new; actingFrom = nil; place = nil; path = []
         let eye = root.convert(position: world, from: nil)
         if new.act == .walk || new.act == .leave {
@@ -110,8 +124,8 @@ enum Flight {
             place = path.first ?? spots.watchPoint(SIMD2(about.x, about.z), near: 0.8, eye: eye)
         } else if let thing {
             about = thing
-            place = spots.watchPoint(SIMD2(thing.x, thing.z), near: new.act == .keepAway ? GuideSpots.keepsAway : 0.8, eye: eye)
-        }
+            place = chosen ?? spots.watchPoint(SIMD2(thing.x, thing.z), near: new.act == .keepAway ? GuideSpots.keepsAway : 0.8, eye: eye)
+        } else { place = chosen }
     }
 
     /// Where they are after `d` meters of the route, and which way it goes there

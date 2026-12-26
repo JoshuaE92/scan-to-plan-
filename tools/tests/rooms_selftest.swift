@@ -142,7 +142,7 @@ func walkingMeters(from: P, _ f: FactInputs) -> (P) -> Float? {
 }
 
 extension RundownStep.Target { var isNone: Bool { if case .none = self { return true }; return false } }
-struct Report { var onMenu = 0, kind = "", bad: [String] = [], steps = 0, shown = 0, noSpot = 0, sourceOff: Float?, slowest = 0.0, whatIfs = 0, noPlan = false, wayOut = false, tight = false }
+struct Report { var stops = 0, stays = 0, robotSeen = 0, onMenu = 0, kind = "", bad: [String] = [], steps = 0, shown = 0, noSpot = 0, sourceOff: Float?, slowest = 0.0, whatIfs = 0, noPlan = false, wayOut = false, tight = false }
 
 func test(_ seed: Int) -> Report {
     let m = make(seed); var rep = Report(kind: m.kind)
@@ -209,6 +209,34 @@ func test(_ seed: Int) -> Report {
                 }
             }
         }
+        // The presentation: every stop has a place to stand that sees it, and you walk there without crossing a wall
+        for (name, var x) in [("planned", planned), ("no readings", plain)] {
+            if let o = x.objects.last { var t = TagStore.newTag(at: o.center, anchorObjectId: o.id); t.label = "Valve"; t.note = "Close it before anyone goes in"; x.tags.append(t) }
+            let use = name == "no readings" ? GuideSpots(room: layout, floor: RoomAnswers.plainFloor(x.floorOutlines), peak: 0) : spots
+            let tour = TourGuide(spots: use, grid: RouteGrid(heat: use.floor!, room: layout)), steps = Presentation.steps(x)
+            if !x.objects.isEmpty, !steps.contains(where: { $0.text.contains("Close it before") }) { bad("\(name) present: the note isn't a stop") }
+            var at = f.start ?? RoomAnswers.nearestWayOut(x)?.way.first ?? tour.grid.heat.cellCenter(col: 0, row: 0)
+            for s in steps {
+                var thing: P?, h: Float = 0.3
+                if case .spot(let p) = s.target { thing = p }
+                if case .objects(let ids) = s.target, ids.count == 1, let o = x.objects.first(where: { $0.id == ids[0] }) { thing = P(o.center.x, o.center.z); h = o.center.y - x.floorY }
+                guard let thing else { continue }
+                rep.stops += 1
+                guard let shot = tour.shot(of: thing, height: h, robotKeeps: s.act == .keepAway ? GuideSpots.keepsAway : 0.8, from: at) else { rep.stays += 1; continue }
+                let p = shot.you
+                if use.isHot(p) || shot.robot.map(use.isHot) == true { bad("\(name) present: you stand on hot floor") }
+                if walls.contains(where: { w in RoomLayout.intersection(p, thing, w.a, w.b).map { simd_distance($0, thing) > 0.2 } ?? false }) { bad("\(name) present: a wall in the way") }
+                let way = tour.way(from: at, to: p)
+                if way.isEmpty { bad("\(name) present: no way there") }
+                for (a, b) in zip(way, way.dropFirst()) where walls.contains(where: { RoomLayout.intersection(a, b, $0.a, $0.b) != nil }) { bad("\(name) present: you walk through a wall"); break }
+                if let r = shot.robot {
+                    rep.robotSeen += 1
+                    if walls.contains(where: { RoomLayout.intersection(p, r, $0.a, $0.b) != nil }) { bad("\(name) present: a wall hides the robot") }
+                    if TourGuide.angle(thing - p, r - p) > 0.45 { bad("\(name) present: the robot is out of the picture") }
+                }
+                at = p
+            }
+        }
         // The answers themselves, against separate math
         guard case .spot(let hot) = RoomAnswers.answer(.highest, f)[0].target else { bad("highest: points nowhere"); return rep }
         let i = Int((hot.y - heat.originZ) / 0.1) * heat.width + Int((hot.x - heat.originX) / 0.1)
@@ -272,6 +300,8 @@ for (kind, list) in Dictionary(grouping: all, by: \.kind).sorted(by: { $0.key < 
 }
 print("what-ifs worked out: \(all.reduce(0) { $0 + $1.whatIfs }), rooms with no spot for the container: \(all.filter(\.noPlan).count), talks from the menu, no place to stand: \(all.reduce(0) { $0 + $1.onMenu }), a way out exists but it says none is clear: \(all.filter(\.tight).count), slowest answer: \(String(format: "%.2f", all.map(\.slowest).max()!)) s")
 // The same problem in several rooms is one line
+let stops = all.reduce(0) { $0 + $1.stops }, stays = all.reduce(0) { $0 + $1.stays }
+print("presentation stops: \(stops), no better place so you stay: \(stays), the robot and the thing fit in one picture at \(all.reduce(0) { $0 + $1.robotSeen }) of the other \(stops - stays)")
 for (what, list) in Dictionary(grouping: problems, by: { String($0.split(separator: ":", maxSplits: 1)[1]).replacingOccurrences(of: #"[0-9.]+"#, with: "N", options: .regularExpression) }).sorted(by: { $0.value.count > $1.value.count }).prefix(30) {
     print("FAIL x\(list.count)\(what)   e.g. \(list[0])")
 }

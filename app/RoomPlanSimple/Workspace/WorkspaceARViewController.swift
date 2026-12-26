@@ -1099,14 +1099,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         guard let guide, guide.root.scene != nil else { return nil }
         if let under = askCard ?? (dock.isHidden ? nil : dock), under.frame.height > 0 { menuTop = menuTop.map { $0 + (under.frame.minY - $0) * 0.2 } ?? under.frame.minY }     // a panel opened: they ride up on it
         guard let menuTop else { return nil }
-        let camera = arView.cameraTransform, turn = simd_float3x3(camera.rotation), ahead = -turn.columns.2, depth: Float = 0.2, tall: CGFloat = 64
-        func spot(_ y: CGFloat) -> SIMD3<Float>? {
-            arView.ray(through: view.convert(CGPoint(x: view.bounds.maxX - 52, y: y), to: arView)).map { $0.origin + $0.direction * (depth / simd_dot($0.direction, ahead)) }
-        }
-        guard let feet = spot(menuTop), let top = spot(menuTop - tall) else { return nil }
-        let upright = simd_quatf(simd_float3x3(columns: (turn.columns.2, turn.columns.1, -turn.columns.0)))         // their front to you, their up = the screen's up
-        return Transform(scale: SIMD3(repeating: simd_distance(feet, top) / PersonFigure.height / guide.root.scale(relativeTo: nil).x),
-                         rotation: guide.root.orientation(relativeTo: nil).inverse * upright, translation: guide.root.convert(position: feet, from: nil))
+        return guide.menuPlace(in: arView, feet: view.convert(CGPoint(x: view.bounds.maxX - 52, y: menuTop), to: arView))
     }
 
     /// Every frame. While a plan plays, its first person is the robot, so this one is away
