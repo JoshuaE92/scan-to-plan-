@@ -38,7 +38,9 @@ final class LiveSession {
     // Who's listening (one room at a time)
     var onPeople: (() -> Void)?                             // someone came or left
     var onChange: ((_ change: LiveChange, _ by: String) -> Void)? { didSet { flush() } }
-    var onAsk: ((_ name: String, _ answer: @escaping (Bool) -> Void) -> Void)?       // host: may this person in?
+    var onAsk: ((_ name: String, _ code: String, _ answer: @escaping (Bool) -> Void) -> Void)?       // host: may this person in?
+    /// Guest: the code to read out to the host. Both screens show the same one only if they really are on one line together
+    var joinCode: String? { role == .guest && folder == nil ? hostLink?.code : nil }
     var onNearby: (() -> Void)?
     var onRoom: ((_ folder: String) -> Void)?               // guest: the room is here
     var onEnd: ((_ why: String) -> Void)?
@@ -112,6 +114,12 @@ final class LiveSession {
         link.onMessage = { [weak self] in self?.received($0, from: id) }
         link.onClose = { [weak self] in self?.lost(id) }
         link.start()
+        // Whoever calls and then says nothing would keep a place that someone else needs
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self, weak link] in
+            guard let self, let link, self.links[id] === link, !link.isTrusted, !link.hasAsked else { return }
+            link.finish()
+            self.links[id] = nil
+        }
     }
 
     private func asked(_ id: String, name: String) {
@@ -142,7 +150,7 @@ final class LiveSession {
             self.tellWhoIsHere()
             self.sendRoom(on: link)
         }
-        if let onAsk { onAsk(name, answer) } else { answer(false) }
+        if let onAsk { onAsk(name, link.code ?? "", answer) } else { answer(false) }
     }
 
     /// Someone we let in before
@@ -259,6 +267,7 @@ final class LiveSession {
         link.onMessage = { [weak self] in self?.received($0, from: Self.hostId) }
         link.onFile = { [weak self] in self?.received(file: $0, $1) }
         link.onClose = { [weak self] in if self?.folder == nil { next() } else { self?.lineBroke() } }
+        link.onOpen = { [weak self] in self?.onNearby?() }  // the code can be shown now
         link.send(.hello(name: myName))
         link.start()
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak link] in if link?.isOpen == false { next() } }
@@ -463,6 +472,7 @@ final class LiveSession {
                 if let seat = link.seat { seats[seat]?.got += 1 }
                 if case .plan = change { return }                   // only the host hands out whole plans
                 let who = people[id]?.name ?? "Someone"
+                let change = change.signed(by: who, over: currentPlan?())      // nobody signs as someone else
                 take(change, by: who)
                 sendAll(.change(by: who, change))                   // to everyone, also the sender: this is the order that counts
             case .opened(let have):
@@ -604,6 +614,13 @@ final class LiveLink {
     }
     private func words(fromHost: Bool) -> Data { Data((fromHost ? "host" : "guest").utf8) + shaken }
 
+    /// Six digits made from both keys of this one connection, the same on both screens. Someone in between has other keys, so another code
+    var code: String? {
+        guard !shaken.isEmpty else { return nil }
+        let number = SHA256.hash(data: Data("code".utf8) + shaken).prefix(4).reduce(0) { $0 << 8 | Int($1) } % 1_000_000
+        return String(format: "%03d %03d", number / 1000, number % 1000)
+    }
+
     /// Hangs up after what was sent has gone out
     func finish() {
         guard !isClosed else { return }
@@ -667,8 +684,8 @@ final class LiveLink {
             guard let self, !self.isClosed else { return }
             guard error == nil, let head, head.count == 4 else { self.close(); return }
             let length = head.reduce(0) { $0 << 8 | Int($1) }
-            // Someone who isn't let in can only send a few words
-            guard length > 0, length <= (self.isHost && !self.isTrusted ? 2_000 : 100_000_000) else { self.close(); return }
+            // Someone who isn't let in can only send a few words. A guest sends changes, only the host sends whole rooms
+            guard length > 0, length <= (!self.isHost ? 100_000_000 : self.isTrusted ? 5_000_000 : 2_000) else { self.close(); return }
             self.readRest(length, Data())
         }
     }

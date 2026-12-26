@@ -31,26 +31,31 @@ enum RouteLayer {
     /// Plans the default mission for this survey and returns the animation (nil if there is no route).
     static func plan(scan: ScanFolder, survey: SurveyData, entry: SIMD2<Float>? = nil, objective: SIMD2<Float>? = nil, tags: [Tag] = [],
                      anchors: [SIMD2<Float>]? = nil, objectiveAnchor: Int = 1, followStraight: Bool = false) -> (RoutePlan, RouteGrid)? {
-        guard let grid = grid(scan: scan, tags: tags), let first = survey.readings.first else { return nil }
+        guard let room = room(scan: scan, tags: tags), let grid = grid(scan: scan, room: room), let first = survey.readings.first else { return nil }
         if let anchors {                                       // a route the person has dragged: plan through their points
             guard let plan = grid.planThrough(anchors: anchors, objectiveAnchor: objectiveAnchor, followStraight: followStraight) else { return nil }
             return (plan, grid)
         }
-        guard let plan = grid.planMission(entry: entry ?? SIMD2(first.position.x, first.position.z), objective: objective) else { return nil }
+        let began = SIMD2(first.position.x, first.position.z)
+        guard let plan = grid.planMission(entry: entry ?? grid.doorIn(room, near: began) ?? began, objective: objective) else { return nil }
         return (plan, grid)
     }
 
     /// Where you can walk in this scan, with the areas marked to avoid blocked off
     static func grid(scan: ScanFolder, tags: [Tag]) -> RouteGrid? {
-        guard let heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")),
-              let room = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")) else { return nil }
-        return RouteGrid(heat: heat, room: room.avoiding(tags))
+        room(scan: scan, tags: tags).flatMap { grid(scan: scan, room: $0) }
+    }
+    private static func room(scan: ScanFolder, tags: [Tag]) -> RoomLayout? {
+        (try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")))?.avoiding(tags).avoiding(EquipmentStore.load(scanFolder: scan.url))
+    }
+    private static func grid(scan: ScanFolder, room: RoomLayout) -> RouteGrid? {
+        (try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json"))).map { RouteGrid(heat: $0, room: room) }
     }
 
     /// The label under the map: round-trip dose, time and stay limit
     static func summary(_ plan: RoutePlan, settings: RouterSettings) -> RouteResult {
         result(plan.totalDose, plan.walkSeconds / 60, plan.stayLimitMinutes.isFinite ? plan.stayLimitMinutes : nil, limit: settings.doseLimitMicroSv,
-               "Going in \(dose(plan.doseIn)) µSv, \(Int(settings.timeAtObjectSeconds)) s at the objective \(dose(plan.doseAtObjective)) µSv, coming out \(dose(plan.doseOut)) µSv.")
+               "Going in \(dose(plan.doseIn)) µSv, \(Int(settings.timeAtObjectSeconds)) s of work \(dose(plan.doseAtObjective)) µSv, coming out \(dose(plan.doseOut)) µSv.")
     }
 
     /// The same label for a finished plan, straight from the saved route
@@ -64,8 +69,8 @@ enum RouteLayer {
         minutes < 1 ? "\(Int(minutes * 60)) s" : minutes < 10 ? String(format: "%.1f min", (minutes * 10).rounded(.down) / 10) : minutes < 120 ? "\(Int(minutes)) min" : minutes < 6000 ? "\(Int(minutes / 60)) h" : "100+ h"
     }
     private static func result(_ total: Double, _ minutes: Double, _ stay: Double?, limit: Double, _ about: String) -> RouteResult {
-        RouteResult(numbers: [("Dose", dose(total) + " µSv"), ("Walk", time(minutes)), ("Stay limit", stay.map(time) ?? "None")],
-                    details: about + String(format: " \"Stay limit\" is the time at the objective before reaching %.0f µSv, an assumed limit.", limit))
+        RouteResult(numbers: [("Dose of \(DoseWords.whole(limit))", dose(total) + " µSv"), ("Walk", time(minutes)), ("Stay limit", stay.map(time) ?? "None")],
+                    details: about + " \"Stay limit\" is the time at the work spot before one person reaches \(DoseWords.limit(limit)), an example limit.")
     }
 
     /// Flat-color material, visible from every side (iOS 17: the meshes have both windings instead)

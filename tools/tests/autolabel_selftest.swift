@@ -42,6 +42,20 @@ check("reject", rejected.isRejected && rejected.id == tags[2].id)
 
 let file = FileManager.default.temporaryDirectory.appendingPathComponent("autolabel_\(UUID().uuidString).json")
 try TagStore.save([kept, edited, rejected], to: file)
+do {      // a damaged tags.json: what can be read stays, and the file is kept under another name
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("tags_\(UUID().uuidString)"), f = home.appendingPathComponent("tags.json")
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    let good = String(decoding: try JSONEncoder().encode(TagStore.newTag(at: [1, 2, 3], anchorObjectId: nil)), as: UTF8.self)
+    let broken = "[" + good + ",{\"id\":5}]"
+    try broken.write(to: f, atomically: true, encoding: .utf8)
+    let left = TagStore.load(from: f), kept = try? String(contentsOf: TagStore.damagedCopy(of: f), encoding: .utf8)
+    try TagStore.save(left, to: f)
+    let whole = TagStore.load(from: f).count
+    try "not json".write(to: f, atomically: true, encoding: .utf8)
+    let none = TagStore.load(from: f).count
+    print(left.count == 1 && kept == broken && whole == 1 && none == 0 ? "PASS" : "FAIL", "a damaged tags.json keeps the good tags, and the first damaged file")
+    try? FileManager.default.removeItem(at: home)
+}
 let reopened = TagStore.load(from: file)
 try? FileManager.default.removeItem(at: file)
 check("answers survive a restart", reopened == [kept, edited, rejected])

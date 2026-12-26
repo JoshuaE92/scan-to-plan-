@@ -27,7 +27,7 @@ struct RouterSettings {
     var uncertaintyFractionOfPeak: Float = 0.25
     var robotMargin: Float = 0.05          // m of clearance around objects
     var timeAtObjectSeconds = 60.0         // how long the crew works at the objective (planner setting, assumed)
-    var doseLimitMicroSv = 100.0           // per-task budget (route.json example; a planner sets the real one)
+    var doseLimitMicroSv = 1000.0          // 100 mrem per job, an example; a planner sets the real one
 }
 
 struct RoutePlan {
@@ -203,6 +203,27 @@ struct RouteGrid {
             }
         }
         return seen
+    }
+
+    /// Meters to walk from `start` to every cell, by the shortest way (same moves as A*). Infinity = no way
+    func walkingMeters(from start: (col: Int, row: Int)) -> [Double] {
+        var g = [Double](repeating: .infinity, count: width * height), closed = [Bool](repeating: false, count: width * height), open = MinHeap()
+        guard isFree(start.col, start.row) else { return g }
+        g[start.row * width + start.col] = 0
+        open.push(priority: 0, index: start.row * width + start.col)
+        while let (_, current) = open.pop() {
+            if closed[current] { continue }
+            closed[current] = true
+            let col = current % width, row = current / width
+            for m in RouteGrid.moves {
+                let nc = col + m.dc, nr = row + m.dr
+                guard isFree(nc, nr) else { continue }
+                if m.dc != 0 && m.dr != 0 && (!isFree(col + m.dc, row) || !isFree(col, row + m.dr)) { continue }
+                let n = nr * width + nc, cost = g[current] + Double(m.length * heat.resolution)
+                if cost < g[n] { g[n] = cost; open.push(priority: cost, index: n) }
+            }
+        }
+        return g
     }
 
     // MARK: - The default mission
@@ -412,6 +433,32 @@ struct RouteFile: Codable {
         case simulated
     }
 
+    /// Everything that draws or walks a route counts on these, so a damaged file (or a bad one from someone else) has to fail here
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        points = try c.decode([[Float]].self, forKey: .points)
+        totalDose = try c.decode(Double.self, forKey: .totalDose)
+        walkTimeMin = try c.decode(Double.self, forKey: .walkTimeMin)
+        doseLimit = try c.decode(Double.self, forKey: .doseLimit)
+        stayLimitMin = try c.decodeIfPresent(Double.self, forKey: .stayLimitMin)
+        entry = try c.decode([Float].self, forKey: .entry)
+        objective = try c.decode([Float].self, forKey: .objective)
+        avoidedTags = try c.decode([String].self, forKey: .avoidedTags)
+        anchors = try c.decode([[Float]].self, forKey: .anchors)
+        objectiveAnchor = try c.decode(Int.self, forKey: .objectiveAnchor)
+        edited = try c.decode(Bool.self, forKey: .edited)
+        followsDrawing = try c.decodeIfPresent(Bool.self, forKey: .followsDrawing)
+        simulated = try c.decode(Bool.self, forKey: .simulated)
+        by = try c.decodeIfPresent(String.self, forKey: .by)
+        at = try c.decodeIfPresent(String.self, forKey: .at)
+        func fine(_ p: [Float], _ n: Int) -> Bool { p.count == n && p.allSatisfy { $0.isFinite && abs($0) <= SurveyFiles.farthest } }
+        guard !points.isEmpty, points.count <= 100_000, points.allSatisfy({ fine($0, 3) }), fine(entry, 2), fine(objective, 2),
+              anchors.count <= 1000, anchors.allSatisfy({ fine($0, 2) }), [totalDose, walkTimeMin, doseLimit].allSatisfy({ $0 >= 0 && $0 < 1e12 })
+        else { throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "route: a point is missing or impossible")) }
+    }
+
+    var floorPoints: [SIMD2<Float>] { points.filter { $0.count == 3 }.map { SIMD2($0[0], $0[2]) } }
+
     /// The same way, whoever made it
     func isSameRoute(as other: RouteFile) -> Bool {
         points == other.points && anchors == other.anchors && objective == other.objective && avoidedTags.sorted() == other.avoidedTags.sorted()
@@ -439,5 +486,60 @@ struct RouteFile: Codable {
         self.edited = edited
         self.followsDrawing = followsDrawing
         simulated = true
+    }
+}
+
+extension RouteGrid {
+    /// Where people come in: just inside the door that goes out of the scanned floor, the closest one to `start` (where the scan began).
+    /// nil = no such door, or none you can walk to
+    func doorIn(_ room: RoomLayout, near start: SIMD2<Float>) -> SIMD2<Float>? {
+        func on(_ p: SIMD2<Float>) -> Bool {
+            let c = Int(((p.x - heat.originX) / heat.resolution).rounded(.down)), r = Int(((p.y - heat.originZ) / heat.resolution).rounded(.down))
+            return c >= 0 && c < width && r >= 0 && r < height && heat.inside[r * width + c]
+        }
+        let doors: [SIMD2<Float>] = room.passages.compactMap { d in
+            let mid = (d.a + d.b) / 2, along = d.b - d.a
+            guard simd_length(along) > 0.01 else { return nil }
+            let side = simd_normalize(SIMD2(-along.y, along.x)) * 0.5, a = mid + side, b = mid - side
+            return on(a) == on(b) ? nil : on(a) ? a : b
+        }.sorted { simd_distance($0, start) < simd_distance($1, start) }
+        // First the doors a person fits through all the way (a box beside a door can leave 30 cm), then any door there's a way from
+        let walls = room.wallSegmentsWithDoorways(), body = RoomLayout.walkerRadius
+        let fits = (0..<(width * height)).map { i -> Bool in
+            let c = heat.cellCenter(col: i % width, row: i / width)
+            return heat.inside[i] && !walls.contains { RouteGrid.distance(from: c, to: $0) < body } && !room.objects.contains { $0.contains(c, margin: body) }
+        }
+        func closest(_ p: SIMD2<Float>, in cells: [Int]) -> (cell: Int, far: Float)? {
+            cells.map { ($0, simd_distance(heat.cellCenter(col: $0 % width, row: $0 / width), p)) }.min { $0.1 < $1.1 }
+        }
+        // It has to lead to the work: the highest estimate, seen from where a person can stand
+        let peak = heat.values.indices.filter { heat.inside[$0] }.max { heat.values[$0] < heat.values[$1] }.map { heat.cellCenter(col: $0 % width, row: $0 / width) } ?? start
+        let inWay = walls + room.objects.filter { !$0.contains(peak, margin: 0) }.flatMap(\.sides)
+        let standing = fits.indices.filter { fits[$0] }, seesPeak = standing.filter { i in
+            let c = heat.cellCenter(col: i % width, row: i / width)
+            return simd_distance(c, peak) < 2 && !inWay.contains { RoomLayout.intersection(c, peak, $0.a, $0.b) != nil }
+        }
+        // From all of those spots at once: the closest one can be a pocket nobody gets into
+        let begin = seesPeak.isEmpty ? closest(peak, in: standing).map { [$0.cell] } ?? [] : seesPeak
+        if !begin.isEmpty {
+            var seen = Set(begin), next = begin
+            while let i = next.popLast() {
+                for (dc, dr) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let c = i % width + dc, r = i / width + dr, k = r * width + c
+                    if c >= 0, r >= 0, c < width, r < height, fits[k], seen.insert(k).inserted { next.append(k) }
+                }
+            }
+            let reached = Array(seen)
+            for door in doors {
+                if let spot = closest(door, in: reached), spot.far < 0.6, isFree(spot.cell % width, spot.cell / width) { return heat.cellCenter(col: spot.cell % width, row: spot.cell / width) }
+            }
+        }
+        guard let from = nearestFreeCell(to: start) else { return nil }
+        for door in doors {
+            guard let c = nearestFreeCell(to: door) else { continue }
+            let spot = heat.cellCenter(col: c.col, row: c.row)
+            if simd_distance(spot, door) < 0.6, (c.col == from.col && c.row == from.row) || findPath(from: from, to: c) != nil { return spot }
+        }
+        return nil
     }
 }

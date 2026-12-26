@@ -82,11 +82,27 @@ struct TourGuide {
         return plain.map { Shot(you: $0, robot: nil) }
     }
 
+    /// Where you see someone at work, 1.5 to 6 m away, and as many of the other `places` as possible, so you don't have to move again soon
+    func lookout(on worker: SIMD2<Float>, places: [SIMD2<Float>], from now: SIMD2<Float>) -> SIMD2<Float>? {
+        func cost(_ p: SIMD2<Float>) -> Float { abs(simd_distance(p, worker) - 3.2) * 0.5 + 0.12 * simd_distance(p, now) }
+        let near = floor(from: now).filter { p in
+            let d = simd_distance(p, worker)
+            return d > 1.5 && d < 6 && !walls.contains { RouteGrid.distance(from: p, to: $0) < 0.35 }
+        }.sorted { cost($0) < cost($1) }
+        let good = near.lazy.filter { sees($0, worker, height: 0.9) }.prefix(60).map { p in (p: p, seen: places.filter { sees(p, $0, height: 0.6) }.count) }
+        return good.max { $0.seen != $1.seen ? $0.seen < $1.seen : cost($0.p) > cost($1.p) }?.p
+    }
+
     /// Only talking: the robot in front of you, with as little turning as possible
     func speaker(for you: SIMD2<Float>, looking way: SIMD2<Float>) -> SIMD2<Float>? {
         floor(from: you).filter { let d = simd_distance($0, you); return d > Self.closest && d < 4 && canSpeak($0) }
             .map { ($0, Self.angle(way, $0 - you) + abs(simd_distance($0, you) - 2.6) * 0.5) }.sorted { $0.1 < $1.1 }.prefix(80)
             .first { sees(you, $0.0, height: 1.1) && sees(you, $0.0, height: 0.4) }?.0
+    }
+
+    /// The spot farthest away that you can see from here
+    func openView(from you: SIMD2<Float>) -> SIMD2<Float>? {
+        floor(from: you).sorted { simd_distance($0, you) > simd_distance($1, you) }.first { sees(you, $0, height: 1.2) }
     }
 
     /// Every other free, cool cell you can walk to

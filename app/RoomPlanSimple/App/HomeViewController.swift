@@ -41,6 +41,13 @@ class HomeViewController: UIViewController {
         setupScrollView()
         if canScan { setupNewScanButton() }
 
+        let about = UILabel()
+        about.text = "See the danger in a scanned room and plan the job before anyone goes in."
+        about.font = .preferredFont(forTextStyle: .subheadline)
+        about.adjustsFontForContentSizeCategory = true
+        about.textColor = .secondaryLabel
+        about.numberOfLines = 0
+        contentStack.addArrangedSubview(about)
         contentStack.addArrangedSubview(header("Rooms", button: "See all") { [weak self] in self?.showWorkspace() })
         roomsStack.axis = .vertical
         roomsStack.spacing = 12
@@ -101,7 +108,7 @@ class HomeViewController: UIViewController {
         c.baseBackgroundColor = HomeStyle.button
         c.baseForegroundColor = .white
         c.contentInsets = .init(top: 16, leading: 28, bottom: 16, trailing: 28)
-        c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .preferredFont(forTextStyle: .headline); return a }
+        c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .capped(.headline); return a }
         newScanButton.configuration = c
         newScanButton.addTarget(self, action: #selector(startScan), for: .touchUpInside)
         newScanButton.translatesAutoresizingMaskIntoConstraints = false

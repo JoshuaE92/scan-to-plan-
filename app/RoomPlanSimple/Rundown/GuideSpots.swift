@@ -60,8 +60,10 @@ struct GuideSpots {
             if walls.contains(where: { w in RoomLayout.intersection(p, you, w.a, w.b).map { lineHeight($0) < 2.6 } ?? false }) { return true }
             return (1...30).contains { let q = p + simd_normalize(you - p + SIMD2(1e-4, 0)) * Float($0) * 0.1; return room.objects.contains { $0.contains(q) && $0.top > lineHeight(q) } }
         }
+        /// Under their whole foot, or they can end up a hand's width outside, in a door
+        func hasFloor(_ p: SIMD2<Float>) -> Bool { [SIMD2(0, 0), SIMD2(0.1, 0), SIMD2(-0.1, 0), SIMD2(0, 0.1), SIMD2<Float>(0, -0.1)].allSatisfy { level(p + $0) != nil } }
         func canStand(_ p: SIMD2<Float>, wall: Float) -> Bool {
-            level(p) != nil && !isHot(p) && !walls.contains { RouteGrid.distance(from: p, to: $0) < wall } && !room.objects.contains { $0.contains(p, margin: wall - 0.05) }
+            hasFloor(p) && !isHot(p) && !walls.contains { RouteGrid.distance(from: p, to: $0) < wall } && !room.objects.contains { $0.contains(p, margin: wall - 0.05) }
         }
         var best: (spot: SIMD2<Float>, cost: Float)?
         for r in stride(from: near, through: 3.5, by: 0.3) {

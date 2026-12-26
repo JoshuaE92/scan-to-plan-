@@ -69,13 +69,14 @@ If a real file has no calibration, the heat map is shown in **counts per second*
  "values":[...W*H...],"uncertainty":[...optional...]}
 ```
 
-**route.json**
+**route.json** (starts at the door closest to where the scan began that a person fits through, unless someone set a start; goes around red areas and placed equipment; a file with missing or impossible points counts as no route)
 ```json
 {"points":[[x,y,z],...],"total_dose_uSv":12.3,"walk_time_min":3.5,
  "dose_limit_uSv":100,"stay_limit_min":28}
 ```
 
 **tags.json** (`notes`: a list of `{id, author, text, at}`; `note` is all of them as one text, for reading the file)
+Tags are read one by one. If some can't be read, the whole old file is kept once as **tags_damaged.json** and the readable ones stay in use.
 ```json
 [{"id":"t1","label":"Drum","note":"likely source","pos":[x,y,z],
   "anchorObjectId":"roomplan-object-uuid-or-null","source":"ai|human",
@@ -118,7 +119,7 @@ scan_2026.../            the working copy (what you edit)
  "checks":[{"text":"...","why":"...","objectId":"roomplan-uuid (optional)","position":[x,y,z]}],"cannotTell":["..."]}
 ```
 
-**job.json** (Get the source out: the plan you kept with **Use this plan**; `RetrievalFile` in SourceRetrieval.swift). Holds what goes in (way in, source, container, crew, waiting spot if you chose one, pole, times, limit) plus the people and highest dose the simulation gave then. Opening it plays it through the engine again; if the answer is different, the app says the room changed. SIMULATED, made-up source.
+**job.json** (Get the source out: the plan you kept with **Use this plan**; `RetrievalFile` in SourceRetrieval.swift). Holds what goes in (way in, source, container, crew, waiting spot if you chose one, pole, times, limit) plus the people and highest dose the simulation gave then. Opening it plays it through the engine again; if the answer is different, the app says the room changed. SIMULATED, made-up source. Optional: `useEveryone` (use this many people even if fewer would do) and `thinWalls` (count the walls as stopping nothing). Doses and the limit are in µSv.
 
 **equipment.json** (placed equipment, Dec 18; separate from the scan: room.json is never changed. Written on every add / move / turn / pose / delete)
 ```json
@@ -199,7 +200,7 @@ Scans from dad's phone → my phone via AirDrop/Files. Python is used to check t
 
 ## Live workspace
 `LiveShare.swift` = what's sent and how tag changes combine. `LiveSession.swift` = the connection. `LiveUI.swift` = teammates in the room, the Join screen, your name. Test: `tools/tests/run_live_selftest.sh` (a real host and two real guests on the Mac).
-- One host, others join. Apple's Network framework: same Wi-Fi or device to device, no server. The host accepts each person. Every guest has one line, to the host, encrypted with a fresh key per connection (CryptoKit: X25519, then ChaCha20-Poly1305). What it doesn't do: prove who someone is beyond the name they typed. A real site would need that.
+- One host, others join. Apple's Network framework: same Wi-Fi or device to device, no server. The host accepts each person. Every guest has one line, to the host, encrypted with a fresh key per connection (CryptoKit: X25519, then ChaCha20-Poly1305). What it doesn't do: prove who someone is beyond the name they typed. A real site would need that. **Join code:** six digits made from both keys of that one connection. Both screens show the same code only if nobody is in between, so the host compares it before tapping Let in. The host signs every change with the name of the line it came in on.
 - The first version used Multipeer Connectivity. Apple is phasing it out, and on Dec 24 it locked up inside itself on the Mac and froze the whole app, so it was replaced.
 - Only LiveSession.swift knows how the connection works.
 - **If the first call gets stuck:** seen on the Mac: the line opens, but what the guest sends isn't handed to the host until the line closes (cause not proven; maybe the Mac's firewall when two connections start at once). No word from the host in 4 s = hang up and call again, up to 5 times.

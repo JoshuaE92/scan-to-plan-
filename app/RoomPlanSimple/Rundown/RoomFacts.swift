@@ -85,7 +85,7 @@ struct FactInputs {
         func name(_ v: Any?) -> String { let n = (v as? [String: Any])?.keys.first ?? "object"; return n == "washerDryer" ? "washer or dryer" : n }
 
         var f = FactInputs()
-        f.layout = try RoomLayout.load(from: roomURL)
+        f.layout = try RoomLayout.load(from: roomURL).avoiding(EquipmentStore.load(scanFolder: folder))      // nobody walks through a machine
         for item in json["objects"] as? [[String: Any]] ?? [] {
             let d = floats(item["dimensions"])
             guard let m = matrix(item), d.count == 3 else { continue }
@@ -135,7 +135,7 @@ enum RoomFacts {
         let near = nearHighest(f)
         let place = near.first.map { "Closest object: \(title($0.object)), \(meters($0.distance)) away." } ?? "No scanned object within \(meters(nearPeak))."
         facts.append(RoomFact(id: "radiation", question: "How much radiation, and where?",
-            answer: peak.map { "SIMULATED: highest estimate \(number($0.rate)) µSv/h. \(place)" } ?? "Unknown: this scan has no radiation readings.",
+            answer: peak.map { "SIMULATED: highest estimate \(number($0.rate)) µSv/h (\(DoseWords.level(Double($0.rate)))). \(place)" } ?? "Unknown: this scan has no radiation readings.",
             why: "Work permits and pre-job briefings both have to state the radiological conditions. For comparison, DOE calls a place a radiation area above 50 µSv/h, measured 30 cm from the source. This is an estimate between readings, so a lower number does not clear the room. Closest object does not mean source.",
             source: "DOE-STD-1098-2017 Art. 321.1b and 324.2b; 10 CFR 835.2"))
         if let peak {
@@ -157,7 +157,7 @@ enum RoomFacts {
         if let r = f.route {
             let stay = r.stayLimitMin.map { "stay limit at the work spot \(duration($0))" } ?? "no stay limit (no dose at the work spot)"
             facts.append(RoomFact(id: "plan", question: "What will the plan cost us?",
-                answer: "SIMULATED: \(number(Float(r.totalDose))) of \(number(Float(r.doseLimit))) µSv budget (assumed). Walking takes \(duration(r.walkTimeMin)), \(stay).",
+                answer: "SIMULATED: \(number(Float(r.totalDose))) of an example limit of \(DoseWords.limit(r.doseLimit)), with 1 min of work. Walking takes \(duration(r.walkTimeMin)), \(stay).",
                 why: "Dose is rate times time, so a team needs both. Permits include stay time controls where they apply, and OSHA asks how long the activity will take before anyone enters.",
                 source: "DOE-STD-1098-2017 Art. 321.1g; 29 CFR 1910.120(c)(4)(iii)"))
             if r.totalDose > r.doseLimit {
@@ -179,7 +179,7 @@ enum RoomFacts {
         let ways = f.layout.passageWidths
         let doors = ways.min().map { "\(ways.count) \(ways.count == 1 ? "doorway or opening" : "doorways and openings"), narrowest \(meters($0))" } ?? "no doorway found in the scan"
         facts.append(RoomFact(id: "access", question: "Can we get in and out?",
-            answer: (area > 0 ? "About \(Int(area.rounded())) m² of floor, " : "") + doors + ".",
+            answer: doors.prefix(1).uppercased() + doors.dropFirst() + "." + (area > 0 ? " About \(Int(area.rounded())) m² of floor." : ""),
             why: "OSHA asks for a site's approximate size and accessibility before entry. That rule is written for whole sites; using it for rooms and doorways is our choice. The narrowest one decides what gear, robot or stretcher fits.",
             source: "29 CFR 1910.120(c)(4)(i) and (iv)"))
         if ways.isEmpty { checks.append(EntryCheck(text: "The scan found no doorway", why: "The way in and out has to be confirmed in person.")) }
@@ -244,16 +244,18 @@ enum RoomFacts {
     // MARK: - Finishing
 
     /// What the team is agreeing to, read from the saved files: exactly what gets closed. Shown before Finish.
-    static func agreement(_ f: FactInputs, equipment: Int) -> String {
+    static func agreement(_ f: FactInputs, equipment: Int, job: String? = nil) -> String {
         func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
         let path = routePoints(f), tags = f.tags.filter { !$0.isRejected }
         var lines: [String] = []
         if let r = f.route {
             let length = zip(path, path.dropFirst()).reduce(Float(0)) { $0 + simd_distance($1.0, $1.1) }
             lines += ["Path: \(meters(length)) in and out, walking \(duration(r.walkTimeMin))",
-                      "SIMULATED dose: \(number(Float(r.totalDose))) of \(number(Float(r.doseLimit))) µSv budget (assumed)"]
+                      "SIMULATED dose: \(number(Float(r.totalDose))) µSv per person, example limit \(DoseWords.limit(r.doseLimit))"]
         } else { lines.append("No route in this plan.") }
-        lines.append([count(Hazards.find(f).count, "hazard", "hazards"), count(tags.count, "tag", "tags"),
+        if let peak = highestEstimate(f) { lines.append("SIMULATED radiation: highest estimate \(number(peak.rate)) µSv/h (\(DoseWords.level(Double(peak.rate))))") }
+        if let job { lines.append(job) }
+        lines.append([count(Hazards.find(f).count, "named hazard", "named hazards"), count(tags.count, "tag", "tags"),
                       count(equipment, "piece of equipment", "pieces of equipment")].joined(separator: ", "))
         if let r = f.route, r.totalDose > r.doseLimit { lines.append("⚠︎ The path goes over the dose budget.") }
         let crossed = Hazards.crossed(by: path, tags)
@@ -315,7 +317,7 @@ enum RoomFacts {
         func unknown(_ t: Tag) -> Bool { t.label.trimmingCharacters(in: .whitespaces).isEmpty || t.label.lowercased().contains("unknown") || t.label == "New tag" }
         if let t = mine.first(where: { !$0.isPending && !unknown($0) }) { return (t.label, true, t.label) }
         if let t = mine.first(where: { !unknown($0) }) { return ("\(t.label) (not confirmed)", false, t.label) }
-        return ("Unidentified (scan says \(o.category))", false, nil)
+        return ("Not identified (the scanner guessed \(o.category))", false, nil)
     }
 
     static func highestEstimate(_ f: FactInputs) -> (rate: Float, spot: SIMD2<Float>)? {
@@ -362,7 +364,7 @@ enum RoomFacts {
     static func number(_ v: Float) -> String { v == 0 ? "0" : String(format: v >= 10 ? "%.0f" : v >= 1 ? "%.1f" : v >= 0.01 ? "%.2f" : "%.4f", v) }
     static func meters(_ v: Float) -> String { String(format: "%.1f m", v) }
     static func percent(_ v: Float) -> String { v > 0 && v < 0.01 ? "under 1%" : "\(Int((v * 100).rounded()))%" }
-    static func duration(_ minutes: Double) -> String { minutes >= 120 ? String(format: "%.0f hours", minutes / 60) : minutes >= 1 ? String(format: "%.0f min", minutes) : "under 1 min" }
+    static func duration(_ minutes: Double) -> String { minutes >= 6000 ? "over 100 hours" : minutes >= 120 ? String(format: "%.0f hours", minutes / 60) : minutes >= 1 ? String(format: "%.0f min", minutes) : "under 1 min" }
 }
 
 // MARK: - What to watch out for
@@ -513,7 +515,7 @@ enum Rundown {
 
     private static func question(_ o: ScannedObject, _ f: FactInputs) -> String {
         RoomFacts.identity(of: o, tags: f.tags).name.map { "The suggested name for this is \($0), but nobody has confirmed it." }
-            ?? "Nobody has identified this. The scan only calls it \(o.category)."
+            ?? "Nobody has identified this. The scanner guessed \(o.category) from its shape."
     }
 
     private static func room(_ f: FactInputs) -> [RundownStep] {
@@ -522,7 +524,7 @@ enum Rundown {
 
         // 1. The radiation
         if let peak = RoomFacts.highestEstimate(f) {
-            steps.append(RundownStep(text: intro + "The highest radiation estimate is here: \(RoomFacts.number(peak.rate)) µSv/h, SIMULATED."
+            steps.append(RundownStep(text: intro + "The highest radiation estimate is here: \(RoomFacts.number(peak.rate)) µSv/h, \(DoseWords.level(Double(peak.rate))), SIMULATED."
                                         + (peak.rate > RoomFacts.radiationAreaRate ? " That's above DOE's radiation area level." : "")
                                         + " Spend as little time near it as you can.", target: .spot(peak.spot), act: .keepAway))
         } else {
@@ -564,9 +566,9 @@ enum Rundown {
 
     private static func plan(_ f: FactInputs) -> [RundownStep] {
         guard let r = f.route else { return [] }
-        let over = r.totalDose > r.doseLimit ? " That's over the budget." : ""
+        let over = r.totalDose > r.doseLimit ? " That's over the limit." : ""
         let old = RoomFacts.routeIsStale(f) ? " The areas to avoid changed since it was planned, so these numbers may be out of date." : ""
-        var steps = [RundownStep(text: "Now your plan. This is the route. Walking takes \(RoomFacts.duration(r.walkTimeMin)). The dose is \(RoomFacts.number(Float(r.totalDose))) out of a budget of \(RoomFacts.number(Float(r.doseLimit))) µSv, SIMULATED.\(over)\(old)",
+        var steps = [RundownStep(text: "Now your plan. This is the route. Walking takes \(RoomFacts.duration(r.walkTimeMin)), plus 1 minute of work. One person gets \(RoomFacts.number(Float(r.totalDose))) µSv. The example limit is \(DoseWords.whole(r.doseLimit)) µSv, SIMULATED.\(over)\(old)",
                                  target: .route, part: .plan, act: .walk)]
 
         // The hazard it passes closest to

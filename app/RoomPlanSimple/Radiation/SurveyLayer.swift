@@ -120,7 +120,7 @@ enum SurveyLayer {
         for i in 1..<bandEdges.count { texts.append("\(n(bandEdges[i - 1])) to \(n(bandEdges[i]))") }
         texts.append("> \(n(bandEdges[bandEdges.count - 1]))")
 
-        let rows = zip(bandColors, texts).map { (color: $0, text: "\($1) µSv/h") }
+        let rows = zip(bandColors, texts).map { (color: $0, text: "\($1)\u{00A0}µSv/h") }
         return Legend(peakDoseRate: peak, rows: rows.reversed())
     }
 

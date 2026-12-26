@@ -57,6 +57,7 @@ struct RoomLayout {
     var gapHalfDepth: Float = 0.3        // how far from a wall's plane a gap still counts as in that wall
     var passageHeights: [Float] = []     // same order as `passages` (0 = unknown)
     var floors: [Footprint2D] = []       // floor rectangles (RoomPlan floors; non-rectangular floors are approximated)
+    var wallsStop = true                 // false = pretend the walls stop nothing (thin walls instead of the assumed concrete)
     var wallHeight: Float?               // tallest wall = the room's height (no ceiling in RoomPlan)
 
     // MARK: - Load room.json (a CapturedRoom saved as JSON)
@@ -133,6 +134,7 @@ struct RoomLayout {
     /// Fraction of radiation surviving from `from` to `to` (3D scan-frame points; height is ignored).
     /// Same shape as the `transmission:` hook in RadiationPhysics.doseRate.
     func transmission(from: SIMD3<Float>, to: SIMD3<Float>) -> Double {
+        guard wallsStop else { return 1 }
         let n = wallsCrossed(from: SIMD2(from.x, from.z), to: SIMD2(to.x, to.z))
         return n == 0 ? 1 : pow(WallAssumption.transmissionPerWall, Double(n))
     }
@@ -275,4 +277,12 @@ extension RoomLayout {
 
     /// Widths (meters) of the doorways and openings people can walk through
     var passageWidths: [Float] { passages.map { simd_length($0.b - $0.a) } }
+}
+
+extension Footprint2D {
+    /// Its four sides, seen from above
+    var sides: [Segment2D] {
+        let w = axisX * halfWidth, d = axisZ * halfDepth, c = [center + w + d, center + w - d, center - w - d, center - w + d]
+        return (0..<4).map { Segment2D(a: c[$0], b: c[($0 + 1) % 4]) }
+    }
 }

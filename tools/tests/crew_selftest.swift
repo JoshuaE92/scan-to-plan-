@@ -76,7 +76,7 @@ let empty = HeatMapGrid(originX: 0, originZ: 0, resolution: 0.1, width: w, heigh
 let values = (0..<(w * h)).map { i -> Float in 3000 / (simd_distance_squared(empty.cellCenter(col: i % w, row: i / w), source) + 0.25) }
 let heat = HeatMapGrid(originX: 0, originZ: 0, resolution: 0.1, width: w, height: h, unit: "uSv/h", values: values,
                        uncertainty: [Float](repeating: 0, count: w * h), inside: [Bool](repeating: true, count: w * h))
-let grid = RouteGrid(heat: heat, room: room)
+let grid = RouteGrid(heat: heat, room: room, settings: { var s = RouterSettings(); s.doseLimitMicroSv = 100; return s }())      // these examples are for a small limit
 let route = grid.planMission(entry: SIMD2(0.5, 5.5), objective: SIMD2(6, 2))!
 let one = CrewPlan(route: route, grid: grid, crewSize: 1, jobSeconds: 60)!
 let solo = CrewSimulator.run(one, rate: grid.rate(at:))

@@ -119,6 +119,41 @@ enum LiveChange: Codable {
     case plan(LivePlan)                 // host -> someone who just opened the room: exactly this
 }
 
+extension LiveChange {
+    /// The same change with the right name on it. `who` = the person on that line; `plan` = what the host has now.
+    /// What was there before keeps its author, everything new gets theirs. Impossible positions and endless texts don't get in.
+    func signed(by who: String, over plan: LivePlan?) -> LiveChange {
+        switch self {
+        case .tags(var change):
+            let known = Dictionary((plan?.tags ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            change.changed = change.changed.filter { SurveyFiles.isPlausible($0.position) }.map { tag in
+                var t = tag
+                let was = known[t.id], notes = Dictionary((was?.notes ?? []).map { ($0.id, $0.author) }, uniquingKeysWith: { a, _ in a })
+                t.label = String(t.label.prefix(Tag.longestLabel))
+                if let was { t.author = was.author } else if t.source == "human" { t.author = who }
+                if t.changedBy != nil, t.changedBy != was?.changedBy { t.changedBy = who }
+                t.notes = t.notes.prefix(200).map { var n = $0; n.author = notes[n.id] ?? who; n.text = String(n.text.prefix(Tag.longestNote)); return n }
+                return t
+            }
+            return .tags(change)
+        case .equipment(var change):
+            let known = Dictionary((plan?.equipment ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            change.changed = change.changed.filter { SurveyFiles.isPlausible([$0.x, 0, $0.z]) && $0.yaw.isFinite }.map { machine in
+                var m = machine
+                let was = known[m.id]
+                m.author = was == nil ? who : was?.author
+                if m.changedBy != nil, m.changedBy != was?.changedBy { m.changedBy = who }
+                return m
+            }
+            return .equipment(change)
+        case .route(var route):
+            if route.file?.by != nil { route.file?.by = who }
+            return .route(route)
+        case .plan: return self
+        }
+    }
+}
+
 /// What someone is busy with right now. Shown to the others, saved nowhere.
 struct LiveMark: Codable, Equatable {
     var doing: String?                  // "drawing a route"
@@ -192,11 +227,11 @@ enum LiveWords {
     static func equipment(_ old: [EquipmentPlacement], _ new: [EquipmentPlacement]) -> [String] {
         let change = ListChanges.between(old, new), before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return change.changed.compactMap { p in
-            guard let was = before[p.id] else { return "placed the \(p.model)" }
-            if was.x != p.x || was.z != p.z { return "moved the \(p.model)" }
-            if was.yaw != p.yaw { return "turned the \(p.model)" }
-            return was.configurationId != p.configurationId ? "changed the pose of the \(p.model)" : nil
-        } + change.deleted.compactMap { before[$0] }.map { "removed the \($0.model)" }
+            guard let was = before[p.id] else { return "placed the \(p.name)" }
+            if was.x != p.x || was.z != p.z { return "moved the \(p.name)" }
+            if was.yaw != p.yaw { return "turned the \(p.name)" }
+            return was.configurationId != p.configurationId ? "changed the pose of the \(p.name)" : nil
+        } + change.deleted.compactMap { before[$0] }.map { "removed the \($0.name)" }
     }
 }
 
@@ -246,8 +281,12 @@ struct RoomPackage: Codable {
     }
 
     static func unpack(_ data: Data) throws -> RoomPackage {
-        let package = try PropertyListDecoder().decode(RoomPackage.self, from: data)
+        var package = try PropertyListDecoder().decode(RoomPackage.self, from: data)
         guard isFolder(package.folder), package.files["room.json"] != nil, package.files.keys.allSatisfy(allowed.contains) else { throw Problem.notARoom }
+        // A damaged heat map or route stays out: the app makes a new heat map from the readings, and a route can be planned again
+        if let d = package.files["heatmap.json"], (try? JSONDecoder().decode(HeatMapGrid.self, from: d)) == nil { package.files["heatmap.json"] = nil }
+        if let d = package.files["route.json"], (try? JSONDecoder().decode(RouteFile.self, from: d)) == nil { package.files["route.json"] = nil }
+        package.title = String(package.title.prefix(RoomInfo.longestName))
         return package
     }
 

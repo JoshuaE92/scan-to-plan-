@@ -279,7 +279,7 @@ check("mission: objective is free floor next to the object (about 0.6 m from its
 check("mission: route starts at the entry and ends at the entry (round trip)", simd_distance(plan.points.first!, plan.entry) < 1e-4 && simd_distance(plan.points.last!, plan.entry) < 1e-4)
 check("mission: objective is in the middle of the route", simd_distance(plan.points[plan.objectiveIndex], plan.objective) < 1e-4 && plan.objectiveIndex > 5)
 check("mission: total dose = in + at objective + out", abs(plan.totalDose - (plan.doseIn + plan.doseAtObjective + plan.doseOut)) < 1e-12 && plan.doseIn > 0)
-let expectedStay = (100 - plan.doseIn - plan.doseOut) / plan.rateAtObjective * 60
+let expectedStay = (RouterSettings().doseLimitMicroSv - plan.doseIn - plan.doseOut) / plan.rateAtObjective * 60
 check("mission: stay limit = (limit - walking dose) / rate at objective", abs(plan.stayLimitMinutes - expectedStay) < 1e-6, "\(plan.stayLimitMinutes) vs \(expectedStay)")
 
 // Chosen objective replaces the rule (snapped to free floor), and the route still ends at the entry
@@ -344,6 +344,23 @@ check("the route goes around a marked obstacle and never enters it", pathLength(
 
 // ---- route.json ----
 let rf = RouteFile(plan: plan, settings: RouterSettings(), floorY: -1.2, avoidedTags: ["tabc"])
+// Damaged files: refused or skipped, never a crash
+func reads<T: Codable>(_ x: T, _ from: String, _ to: String) -> Bool {
+    let text = String(decoding: try! JSONEncoder().encode(x), as: UTF8.self)
+    guard let r = text.range(of: from, options: .regularExpression) else { return true }
+    return (try? JSONDecoder().decode(T.self, from: Data(text.replacingCharacters(in: r, with: to).utf8))) != nil
+}
+check("a good route is read back", reads(rf, "nothing like this", "") && (try? JSONDecoder().decode(RouteFile.self, from: JSONEncoder().encode(rf))) != nil)
+check("route: empty points, a point with one number, or one 9 km away are refused",
+      !reads(rf, #""points":\[\[.*?\]\]"#, #""points":[]"#) && !reads(rf, #""points":\[\[.*?\]\]"#, #""points":[[1]]"#) && !reads(rf, #""points":\[\[.*?\]\]"#, #""points":[[9000,0,0]]"#) && !reads(rf, #""entry":\[.*?\]"#, #""entry":[]"#))
+do {
+    let csv = FileManager.default.temporaryDirectory.appendingPathComponent("bad_\(ProcessInfo.processInfo.processIdentifier).csv")
+    try! "timestamp,x,y,z,counts\n0,1,1,1,5\n1,nan,1,1,5\n2,inf,1,1,5\n3,1,1,1,-4\n4,9e9,1,1,5\nhello\n5,2,1,1,7\n".write(to: csv, atomically: true, encoding: .utf8)
+    let good = try! SurveyFiles.loadReadings(from: csv)
+    check("readings: damaged rows are left out and counted", good.count == 2 && SurveyFiles.damagedReadings(in: csv) == 5, "\(good.count) good, \(SurveyFiles.damagedReadings(in: csv)) damaged")
+    try? FileManager.default.removeItem(at: csv)
+}
+check("words for a dose rate and a limit", DoseWords.level(8.8) == "low" && DoseWords.level(51) == "raised" && DoseWords.level(1001) == "high" && DoseWords.limit(1000) == "1,000 µSv (100 mrem)" && DoseWords.whole(1234567) == "1,234,567" && DoseWords.whole(999.7) == "1,000")
 let rtmp2 = FileManager.default.temporaryDirectory.appendingPathComponent("route-\(UUID().uuidString).json")
 try SurveyFiles.writeJSON(rf, to: rtmp2)
 let rtext = try String(contentsOf: rtmp2, encoding: .utf8)

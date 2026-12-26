@@ -186,7 +186,24 @@ let slower = (15...45).map { s -> Double in var p = plan(farSpot); p.pickUpSecon
 check("a slower pick-up never gives a lower dose (was 109.7 at 31 s, 106.0 at 33 s)", zip(slower, slower.dropFirst()).allSatisfy { $1 >= $0 - 0.5 })
 func refused(_ c: SIMD2<Float>) -> Bool { do { _ = try RetrievalSimulator.run(plan(c), grid: grid, room: room); return false } catch { return (error as! RetrievalError) == .containerSpotTooHot } }
 check("container on top of or right beside the source: refused, too hot to put it there", refused(source) && refused(source + SIMD2(-0.6, 0)) && !refused(nearSpot))
-check("placing dose by hand: 2 minutes at the container spot", abs(near.placingDose - strength * room.transmission(from: SIMD3(source.x, 1, source.y), to: SIMD3(nearSpot.x, 1, nearSpot.y)) / Double(simd_distance_squared(source, nearSpot)) / 30) < 0.5, f(near.placingDose))
+let standingDose = strength * room.transmission(from: SIMD3(source.x, 1, source.y), to: SIMD3(nearSpot.x, 1, nearSpot.y)) / Double(simd_distance_squared(source, nearSpot)) / 30
+check("placing dose: 2 minutes at the container spot by hand, plus the walk there and back", near.placingDose > standingDose && near.placingDose < standingDose * 2, "\(f(standingDose)) standing, \(f(near.placingDose)) with the walk")
+check("whoever places the container counts as someone too", near.mostAnyone == max(near.highestDose, near.placingDose) && near.totalDose >= near.crewDose + near.placingDose * 0.999)
+do { // thinner walls can never make a job easier: every container spot, one and two people
+    var worse = 0, tried = 0
+    let heat = grid.heat
+    let cells = heat.inside.indices.filter { heat.inside[$0] }
+    for i in stride(from: 0, to: cells.count, by: max(cells.count / 60, 1)) { for crew in [1, 2] {
+        var p = plan(heat.cellCenter(col: cells[i] % heat.width, row: cells[i] / heat.width)); p.crew = crew
+        var q = p; q.thinWalls = true
+        guard let a = try? RetrievalSimulator.run(p, grid: grid, room: room), let b = try? RetrievalSimulator.run(q, grid: grid, room: room) else { continue }
+        tried += 1
+        if (a.problem != nil && b.problem == nil) || (a.problem == nil && b.problem == nil && a.mostAnyone > b.mostAnyone * 1.001) { worse += 1 }
+    } }
+    check("concrete walls are never worse than thin ones, wherever the container goes", worse == 0 && tried >= 10, "\(worse) of \(tried)")
+}
+do { var p = plan(farSpot); p.thinWalls = true; let thin = try! RetrievalSimulator.run(p, grid: grid, room: room), thick = try! RetrievalSimulator.run(plan(farSpot), grid: grid, room: room)
+    check("thin walls never give less dose", thin.placingDose >= thick.placingDose * 0.999, "\(f(thick.placingDose)) -> \(f(thin.placingDose))") }
 var worst = 0.0, at0 = SIMD2<Float>(0, 0), last: Double?
 for i in 0..<60 {                                                      // slide the container along the hall, 4 cm at a time
     let c = SIMD2<Float>(8 + Float(i) * 0.04, 5.75), d = (try? RetrievalSimulator.run(plan(c), grid: grid, room: room))?.highestDose
@@ -320,7 +337,8 @@ do {
     let one = plan(farSpot), broken = try! RetrievalSimulator.run(one, grid: grid, room: room), helped = then(.morePeople, one)!
     check("one more person fixes the plan that breaks, and it says so", broken.problem != nil && helped.problem == nil && WhatIf.verdict(broken, helped).hasPrefix("Then everyone stays under"))
     check("the other way around: it says the plan breaks", WhatIf.verdict(helped, broken).contains("breaks"))
-    check("a person who isn't needed changes nothing, and it says so", now.problem != nil || WhatIf.verdict(now, then(.morePeople, only)!).hasPrefix("It makes no clear difference"))
+    let one2 = then(.morePeople, only)!
+    check("one more person is really used, and the app says what it does", one2.people.count == now.people.count + 1 && !WhatIf.verdict(now, one2).isEmpty, "\(now.people.count) -> \(one2.people.count): \(WhatIf.verdict(now, one2))")
 }
 
 print("\nSIMULATED example: made-up hospital, 120 Ci Cs-137, limit 100 mrem, container by the front door")

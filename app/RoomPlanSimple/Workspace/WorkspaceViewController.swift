@@ -12,13 +12,17 @@ import UniformTypeIdentifiers
 final class WorkspaceViewController: UITableViewController, UIDocumentPickerDelegate {
 
     private var scans: [ScanFolder] = []
+    private static let damaged = "Its room file is missing or damaged. If you have the scan folder somewhere else, import it again."
 
     /// The list, or with a scan: that room already open, and Back goes to the list.
     /// Full screen, so dragging the model can't pull the screen down, and the home screen refreshes when it closes.
     static func opening(_ scan: ScanFolder? = nil) -> UINavigationController {
         let nav = UINavigationController(rootViewController: WorkspaceViewController(style: .insetGrouped))
         nav.modalPresentationStyle = .fullScreen
-        if let scan, let room = try? ScanLibrary.loadRoom(from: scan) { nav.pushViewController(WorkspaceARViewController(scan: scan, room: room), animated: false) }
+        if let scan {
+            if let room = try? ScanLibrary.loadRoom(from: scan) { nav.pushViewController(WorkspaceARViewController(scan: scan, room: room), animated: false) }
+            else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak nav] in (nav?.topViewController as? WorkspaceViewController)?.showMessage(title: "Couldn't open this room", message: damaged) } }
+        }
         return nav
     }
 
@@ -65,7 +69,7 @@ final class WorkspaceViewController: UITableViewController, UIDocumentPickerDele
         LiveUI.withName(on: self) { [weak self] name in
             let join = JoinViewController(name: name) { [weak self] scan in
                 do { self?.navigationController?.pushViewController(WorkspaceARViewController(scan: scan, room: try ScanLibrary.loadRoom(from: scan)), animated: true) }
-                catch { LiveSession.shared.stop(); self?.showMessage(title: "Could not read the room", message: error.localizedDescription) }
+                catch { LiveSession.shared.stop(); self?.showMessage(title: "Couldn't open this room", message: Self.damaged) }
             }
             self?.present(UINavigationController(rootViewController: join), animated: true)
         }
@@ -135,7 +139,7 @@ final class WorkspaceViewController: UITableViewController, UIDocumentPickerDele
             let room = try ScanLibrary.loadRoom(from: scan)
             navigationController?.pushViewController(WorkspaceARViewController(scan: scan, room: room), animated: true)
         } catch {
-            showMessage(title: "Could not read room.json", message: "\(error)")
+            showMessage(title: "Couldn't open this room", message: Self.damaged)
         }
     }
 
@@ -221,7 +225,7 @@ enum RoomActions {
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak alert, weak screen] _ in
             guard let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return }
-            do { try ScanLibrary.rename(scan, to: name); then() }
+            do { try ScanLibrary.rename(scan, to: String(name.prefix(RoomInfo.longestName))); then() }
             catch {
                 let problem = UIAlertController(title: "Couldn't rename it", message: error.localizedDescription, preferredStyle: .alert)
                 problem.addAction(UIAlertAction(title: "OK", style: .default))

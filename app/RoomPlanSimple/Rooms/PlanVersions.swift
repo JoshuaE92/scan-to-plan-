@@ -48,6 +48,7 @@ enum PlanVersionError: LocalizedError {
 
 /// info.json
 struct RoomInfo: Codable, Equatable {
+    static let longestName = 60
     var name: String?
     var copiedFrom: String?             // the folder name of the room this is a copy of
 

@@ -61,7 +61,11 @@ import simd
         if let thing {
             let shot = tour.shot(of: SIMD2(thing.x, thing.z), height: thing.y, robotKeeps: step.act == .keepAway ? GuideSpots.keepsAway : 0.8, from: position)
             go(to: shot?.you); robot = shot?.robot
-        } else { robot = tour.speaker(for: position, looking: SIMD2(-sin(yaw), -cos(yaw))) }
+        } else {
+            robot = tour.speaker(for: position, looking: SIMD2(-sin(yaw), -cos(yaw)))
+            // Next tapped quickly, halfway through a turn: nobody to look at means look into the room, never at a wall
+            if robot == nil, let open = tour.openView(from: position) { thing = [open.x, 1.2, open.y] }
+        }
         inFront = (way.last ?? position) + SIMD2(-sin(yaw), -cos(yaw)) * 2
         // They pick their place for where you'll be standing, not for where you are now
         let at = way.last ?? position

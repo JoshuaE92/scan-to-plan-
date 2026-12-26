@@ -31,10 +31,14 @@ enum SurveyError: LocalizedError {
 
 enum SurveyFiles {
 
+    /// No scan reaches this far (meters from where it began). Farther, or not a number at all = a damaged file
+    static let farthest: Float = 500
+    static func isPlausible(_ p: SIMD3<Float>) -> Bool { [p.x, p.y, p.z].allSatisfy { $0.isFinite && abs($0) <= farthest } }
+
     /// scan_path.csv: header "t,x,y,z", then one row per path sample
     static func loadPath(from url: URL) throws -> [PathPoint] {
         let points: [PathPoint] = try rows(of: url).compactMap { f in
-            guard f.count >= 4, let t = Double(f[0]), let x = Float(f[1]), let y = Float(f[2]), let z = Float(f[3]) else { return nil }
+            guard f.count >= 4, let t = Double(f[0]), let x = Float(f[1]), let y = Float(f[2]), let z = Float(f[3]), t.isFinite, isPlausible([x, y, z]) else { return nil }
             return PathPoint(t: t, position: SIMD3(x, y, z))
         }
         guard points.count >= 2 else { throw SurveyError.badFile("\(url.lastPathComponent) has fewer than 2 usable rows") }
@@ -53,11 +57,17 @@ enum SurveyFiles {
 
     static func loadReadings(from url: URL) throws -> [Reading] {
         let list: [Reading] = try rows(of: url).compactMap { f in
-            guard f.count >= 5, let t = Double(f[0]), let x = Float(f[1]), let y = Float(f[2]), let z = Float(f[3]), let c = Int(f[4]) else { return nil }
+            guard f.count >= 5, let t = Double(f[0]), let x = Float(f[1]), let y = Float(f[2]), let z = Float(f[3]), let c = Int(f[4]), c >= 0, t.isFinite, isPlausible([x, y, z]) else { return nil }
             return Reading(timestamp: t, position: SIMD3(x, y, z), counts: c)
         }
         guard !list.isEmpty else { throw SurveyError.badFile("\(url.lastPathComponent) has no usable rows") }
         return list
+    }
+
+    /// Rows of readings.csv that can't be used (the header isn't one of them)
+    static func damagedReadings(in url: URL) -> Int {
+        guard let all = try? rows(of: url), let good = try? loadReadings(from: url) else { return 0 }
+        return max(all.filter { !$0.joined().isEmpty && $0.first != "timestamp" }.count - good.count, 0)
     }
 
     static func writeJSON<T: Encodable>(_ value: T, to url: URL) throws {

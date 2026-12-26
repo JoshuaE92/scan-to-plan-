@@ -338,7 +338,7 @@ final class RundownCard: UIView {
         counter.text = place
         askButton.isHidden = question == nil || index < steps.count - 1
         planButton.isHidden = question != nil || step.part == .plan || !steps.contains { $0.part == .plan }
-        sentence.text = step.text
+        sentence.text = step.text.unbrokenUnits
         picture.image = step.asksAbout.flatMap { photo?($0) }
         picture.isHidden = picture.image == nil
         answers.isHidden = !isAsking(step)

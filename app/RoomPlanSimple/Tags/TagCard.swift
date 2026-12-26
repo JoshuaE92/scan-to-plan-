@@ -63,11 +63,13 @@ struct TagCard: View {
             List {
                 Section {
                     if model.isClosed { Text(tag.label).font(.headline) } else {
+                        // A pasted page would push everything else off the screen
                         TextField("Name (e.g. Drum, Door 2)", text: $name)
                             .font(.headline)
                             .focused($isNaming)
                             .submitLabel(.done)
                             .onSubmit(saveName)
+                            .onChange(of: name) { if name.count > Tag.longestLabel { name = String(name.prefix(Tag.longestLabel)) } }
                     }
                     person(tag.source == "human" ? tag.author : nil, made, tag.source == "human" ? nil : tag.updatedAt)
                     if let who = tag.changedBy, tag.source != "human" || who != tag.author {
@@ -104,7 +106,8 @@ struct TagCard: View {
                     }
                     if !model.isClosed {
                         HStack {
-                            TextField("Write a note", text: $draft, axis: .vertical)
+                            TextField("Write a note", text: $draft, axis: .vertical).lineLimit(1...6)
+                                .onChange(of: draft) { if draft.count > Tag.longestNote { draft = String(draft.prefix(Tag.longestNote)) } }
                             Button(action: saveNote) { Image(systemName: "arrow.up.circle.fill").font(.title2) }
                                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                                 .accessibilityLabel("Add note")

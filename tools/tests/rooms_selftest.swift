@@ -135,14 +135,15 @@ func walkingMeters(from: P, _ f: FactInputs) -> (P) -> Float? {
         var best: Float?
         for i in d.indices where d[i].isFinite {
             let c = h.cellCenter(col: i % h.width, row: i / h.width), rest = simd_distance(c, p)
-            if rest < 0.9, d[i] + rest < best ?? .infinity, !walls.contains(where: { RoomLayout.intersection(c, p, $0.a, $0.b) != nil }) { best = d[i] + rest }
+            if rest < 0.9, d[i] + rest < best ?? .infinity, !walls.contains(where: { RoomLayout.intersection(c, p, $0.a, $0.b) != nil }),
+               !f.layout.objects.contains(where: { o in (1...30).contains { o.contains(c + (p - c) * (Float($0) / 30), margin: -0.02) } }) { best = d[i] + rest }
         }
         return best
     }
 }
 
 extension RundownStep.Target { var isNone: Bool { if case .none = self { return true }; return false } }
-struct Report { var stops = 0, stays = 0, robotSeen = 0, onMenu = 0, kind = "", bad: [String] = [], steps = 0, shown = 0, noSpot = 0, sourceOff: Float?, slowest = 0.0, whatIfs = 0, noPlan = false, wayOut = false, tight = false }
+struct Report { var stops = 0, stays = 0, robotSeen = 0, onMenu = 0, kind = "", bad: [String] = [], steps = 0, shown = 0, noSpot = 0, sourceOff: Float?, slowest = 0.0, whatIfs = 0, noPlan = false, atDoor = false, narrow = false, wayOut = false, tight = false }
 
 func test(_ seed: Int) -> Report {
     let m = make(seed); var rep = Report(kind: m.kind)
@@ -161,7 +162,26 @@ func test(_ seed: Int) -> Report {
         let peak = max(readings.map { detector.doseRateEstimate(counts: $0.counts) }.max() ?? 0, 1e-9), spots = GuideSpots(room: layout, floor: heat, peak: peak)
         let best = zip(heat.values, heat.inside).filter(\.1).map(\.0).max()!, walls = layout.wallSegmentsWithDoorways()
         // With and without a planned route, and without any readings at all
-        var planned = f; let grid = RouteGrid(heat: heat, room: layout), mission = f.start.flatMap { grid.planMission(entry: $0) }
+        var planned = f; let grid = RouteGrid(heat: heat, room: layout), door = f.start.flatMap { grid.doorIn(layout, near: $0) }, mission = f.start.flatMap { grid.planMission(entry: door ?? $0) }
+        if let door {
+            let c = grid.cell(of: door)!
+            if !grid.isFree(c.col, c.row) { bad("the way in stands in something") }
+            if !RoomAnswers.doorsOut(f).contains(where: { simd_distance(($0.door.a + $0.door.b) / 2, door) < 1.2 }) { bad("the way in isn't at a door that goes out") }
+        }
+        if let door, let hot = mission?.objective {
+            // So weak that only the way counts. The container must not stand in that way itself, so a few spots are tried
+            let floor = f.heat!, cells = floor.inside.indices.filter { floor.inside[$0] }, spots = stride(from: 0, to: cells.count, by: max(cells.count / 25, 1)).map { floor.cellCenter(col: cells[$0] % floor.width, row: cells[$0] / floor.width) }
+            func reaches(_ from: SIMD2<Float>) -> Bool {
+                spots.contains { c in
+                    var job = RetrievalPlan(door: from, source: hot, sourceRateAt1m: 1, container: c); job.poleLength = 2
+                    do { _ = try RetrievalSimulator.run(job, grid: grid, room: layout); return true } catch { return error as? RetrievalError == .cantReachContainer }
+                }
+            }
+            if !reaches(door) {
+                if RoomAnswers.doorsOut(f).contains(where: { reaches($0.inside) }) { bad("nobody fits from the way in to the hot spot, but from another door they do") } else { rep.narrow = true }
+            }
+        }
+        rep.atDoor = door != nil
         if let mission { planned.route = RouteFile(plan: mission, settings: grid.settings, floorY: f.floorY, avoidedTags: []) }
         var plain = f; plain.heat = nil; plain.start = nil
         for (name, x) in [("fresh", f), ("planned", planned), ("no readings", plain)] {
@@ -256,7 +276,7 @@ func test(_ seed: Int) -> Report {
         if let got = RoomAnswers.nearestWayOut(f) {
             if let short = reach.min(), abs(got.meters - short) > max(0.9, short * 0.12) { bad("way out: \(got.meters) m, the shortest is \(short) m") }
             if reach.isEmpty { bad("way out: a way where there is none") }
-        } else if !reach.isEmpty { rep.tight = true }                       // it says there's no clear way: honest, but check how often
+        } else if !reach.isEmpty { rep.narrow = true }                       // it says there's no clear way: honest, but check how often
         // What if: the plan's door, hot spot and a container somewhere
         if seed % 3 == 0, let mission {
             let sim = RouteGrid(heat: heat, room: layout, settings: { var s = RouterSettings(); s.doseLimitMicroSv = 1000; return s }())
@@ -292,6 +312,7 @@ let count = args.first.flatMap(Int.init) ?? 90, first = args.dropFirst().first.f
 var reports = [Report?](repeating: nil, count: count); let lock = NSLock()
 DispatchQueue.concurrentPerform(iterations: count) { i in let r = test(first + i); lock.withLock { reports[i] = r } }
 let all = reports.compactMap { $0 }, problems = all.flatMap(\.bad)
+print("routes start at a door in \(all.filter(\.atDoor).count) of the \(all.filter(\.wayOut).count) rooms that have one going out; too tight for a person from every door: \(all.filter(\.narrow).count)")
 print("room type    rooms  answers  problems  robot has no spot  way out  hottest vs source (typical)")
 for (kind, list) in Dictionary(grouping: all, by: \.kind).sorted(by: { $0.key < $1.key }) {
     let off = list.compactMap(\.sourceOff).sorted(), shown = list.reduce(0) { $0 + $1.shown }

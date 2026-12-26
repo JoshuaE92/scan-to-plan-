@@ -11,7 +11,7 @@ import Foundation
 import simd
 
 enum WhatIf: String, CaseIterable, Codable {
-    case strongerSource, slowPickUp, slowWalking, morePeople, fewerPeople, longerPole
+    case strongerSource, thinWalls, slowPickUp, slowWalking, morePeople, fewerPeople, longerPole
 
     /// true = something the team can choose; false = something that can go wrong
     var isChoice: Bool { [.morePeople, .fewerPeople, .longerPole].contains(self) }
@@ -19,6 +19,7 @@ enum WhatIf: String, CaseIterable, Codable {
     func words(_ plan: RetrievalPlan) -> String {
         switch self {
         case .strongerSource: return "The source is twice as strong"
+        case .thinWalls: return "The walls are thin, not concrete"
         case .slowPickUp: return "Picking it up takes twice as long"
         case .slowWalking: return "They walk half as fast"
         case .morePeople: return "One more person"
@@ -27,15 +28,17 @@ enum WhatIf: String, CaseIterable, Codable {
         }
     }
 
-    /// The same plan with only this changed. nil = it can't be asked about this plan
-    func change(_ plan: RetrievalPlan, speed: Double) -> (plan: RetrievalPlan, speed: Double)? {
+    /// The same plan with only this changed. `people` = how many it uses now. nil = it can't be asked about this plan
+    func change(_ plan: RetrievalPlan, speed: Double, people: Int? = nil) -> (plan: RetrievalPlan, speed: Double)? {
         var p = plan, s = speed
+        let now = people ?? plan.crew
         switch self {
         case .strongerSource: p.sourceRateAt1m *= 2
+        case .thinWalls: guard p.thinWalls != true else { return nil }; p.thinWalls = true
         case .slowPickUp: p.pickUpSeconds *= 2
         case .slowWalking: s /= 2
-        case .morePeople: guard p.crew < 4 else { return nil }; p.crew += 1
-        case .fewerPeople: guard p.crew > 1 else { return nil }; p.crew -= 1
+        case .morePeople: guard now < 4 else { return nil }; p.crew = now + 1; p.useEveryone = true      // really share it, or the app would use the fewest who fit
+        case .fewerPeople: guard now > 1 else { return nil }; p.crew = now - 1; p.useEveryone = nil
         case .longerPole: guard p.poleLength <= 3 else { return nil }; p.poleLength += 1
         }
         return (p, s)
@@ -45,10 +48,12 @@ enum WhatIf: String, CaseIterable, Codable {
     static func verdict(_ now: RetrievalRun, _ then: RetrievalRun) -> String {
         if now.problem == nil, then.problem != nil { return "Then the plan breaks: someone would go over the limit." }
         if now.problem != nil, then.problem == nil { return "Then everyone stays under the limit in this simulation." }
-        if abs(then.highestDose - now.highestDose) < max(1, now.highestDose * 0.01), now.people.count == then.people.count {
-            return "It makes no clear difference" + (now.people.count == 1 ? ": one person does the whole job." : ".")
+        if then.problem == nil, abs(then.mostAnyone - now.mostAnyone) < max(1, now.mostAnyone * 0.01) {
+            if now.highestDose - then.highestDose > max(1, now.highestDose * 0.01) { return "The crew gets less each, but whoever places the container still gets the most." }
+            return "It makes no clear difference to the most anyone gets."
         }
         if then.problem != nil { return "The plan still breaks." }
-        return then.highestDose > now.highestDose ? "More dose, but still under the limit in this simulation." : "Less dose for the person who gets the most."
+        if then.mostAnyone > now.mostAnyone { return "More dose, but still under the limit in this simulation." }
+        return "Less dose for the person who gets the most." + (then.totalDose > now.totalDose * 1.01 ? " Everyone together gets more." : "")
     }
 }

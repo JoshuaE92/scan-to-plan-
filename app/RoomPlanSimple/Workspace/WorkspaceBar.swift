@@ -123,7 +123,7 @@ final class WorkspaceDock: UIStackView {
     let newRouteButton = IconButton("New route", "arrow.triangle.branch")      // only once there's a route
     let drawButton = IconButton("Draw route", "hand.draw")
     let startButton = IconButton("Set start", "flag")
-    let objectiveButton = IconButton("Set objective", "scope")
+    let objectiveButton = IconButton("Set work spot", "scope")
     let sourceButton = IconButton("Get the source out", "shippingbox", .wide)                 // PlanPlayer.swift
     // Tools panel
     let tagButton = IconButton("Add tag", "mappin.and.ellipse")
@@ -132,7 +132,7 @@ final class WorkspaceDock: UIStackView {
     let lifeSizeButton = IconButton("Life size", "arrow.up.left.and.arrow.down.right")
     let labelsButton = IconButton("Labels", "checklist")
     let walkButton = IconButton("Walk inside", "figure.walk")
-    let replaceButton = IconButton("Re-place", "arrow.counterclockwise")
+    let replaceButton = IconButton("Place again", "arrow.counterclockwise")
 
     /// The measure and equipment tools put their cards in here
     let cards = UIStackView()
@@ -168,6 +168,7 @@ final class WorkspaceDock: UIStackView {
     private lazy var earlyBar = WorkspaceDock.card(WorkspaceDock.row([earlyLabelsButton, earlyWalkButton]), inset: 6)
 
     private let keyButton = UIButton(type: .system)
+    private let keyStrip = UIStackView()
     private var keyOpen = false
     private let layerRows = UIStackView()
     private lazy var layersPanel = PanelBox(content: layerRows)
@@ -268,6 +269,7 @@ final class WorkspaceDock: UIStackView {
         hintBox.isHidden = hint == nil || mode != nil
         routeBox.isHidden = routeResult == nil || mode != nil
         keyButton.isHidden = !hasLegend
+        keyStrip.isHidden = !hasLegend
         legendBox.isHidden = !(hasLegend && keyOpen)
         newRouteButton.isHidden = !hasRoute || isClosed
         routeButton.isHidden = isClosed && !hasRoute         // finished without one: nothing to show
@@ -344,9 +346,35 @@ final class WorkspaceDock: UIStackView {
         keyButton.contentHorizontalAlignment = .leading
         keyButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         keyButton.addAction(UIAction { [weak self] _ in self?.toggleKey() }, for: .touchUpInside)
+        keyStrip.spacing = 8
+        keyStrip.alignment = .center
+        layerRows.addArrangedSubview(keyStrip)
         layerRows.addArrangedSubview(keyButton)
         layerRows.addArrangedSubview(legendBox)
         refresh()
+    }
+
+    /// The floor colors at a glance, always there: lowest on the left, the highest reading on the right
+    func fillKeyStrip(colors: [UIColor], highest: String) {
+        keyStrip.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        func label(_ text: String) -> UILabel {
+            let l = UILabel()
+            l.text = text
+            l.textColor = .white
+            l.font = .preferredFont(forTextStyle: .footnote)
+            l.adjustsFontForContentSizeCategory = true
+            l.setContentHuggingPriority(.required, for: .horizontal)
+            l.setContentCompressionResistancePriority(.required, for: .horizontal)
+            return l
+        }
+        let bar = UIStackView(arrangedSubviews: colors.map { let v = UIView(); v.backgroundColor = $0; return v })
+        bar.distribution = .fillEqually
+        bar.layer.cornerRadius = 5
+        bar.clipsToBounds = true
+        bar.heightAnchor.constraint(equalToConstant: 10).isActive = true
+        [label("0"), bar, label("\(highest)\u{00A0}µSv/h")].forEach(keyStrip.addArrangedSubview)
+        keyStrip.isAccessibilityElement = true
+        keyStrip.accessibilityLabel = "Floor colors, green is lowest, red is highest, \(highest) microsieverts per hour, simulated"
     }
 
     private func toggleKey() {

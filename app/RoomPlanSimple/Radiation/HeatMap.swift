@@ -50,6 +50,8 @@ struct HeatMapGrid: Codable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let origin = try c.decode([Float].self, forKey: .origin)
+        func bad(_ why: String) -> DecodingError { .dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "heatmap.json: " + why)) }
+        guard origin.count == 2, origin.allSatisfy(\.isFinite) else { throw bad("origin isn't two numbers") }
         originX = origin[0]; originZ = origin[1]
         resolution = try c.decode(Float.self, forKey: .resolution)
         width = try c.decode(Int.self, forKey: .width)
@@ -58,6 +60,10 @@ struct HeatMapGrid: Codable {
         values = try c.decode([Float].self, forKey: .values)
         uncertainty = try c.decode([Float].self, forKey: .uncertainty)
         inside = try c.decode([Bool].self, forKey: .inside)
+        // Everything that draws or walks this grid counts on these. A damaged file has to fail here, not later in a drawing
+        guard resolution.isFinite, resolution > 0.001, (1...4000).contains(width), (1...4000).contains(height) else { throw bad("impossible size") }
+        guard values.count == width * height, uncertainty.count == values.count, inside.count == values.count else { throw bad("wrong number of cells") }
+        guard zip(values, inside).allSatisfy({ !$1 || $0.isFinite }) else { throw bad("a value isn't a number") }
     }
 
     func encode(to encoder: Encoder) throws {

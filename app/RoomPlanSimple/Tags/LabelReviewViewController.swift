@@ -115,7 +115,7 @@ final class LabelReviewViewController: UIViewController {
         alert.addTextField { [tag = pending[index]] in $0.text = tag.label; $0.autocapitalizationType = .sentences; $0.clearButtonMode = .always }
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak alert] _ in
-            let typed = alert?.textFields?.first?.text
+            let typed = alert?.textFields?.first?.text.map { String($0.prefix(Tag.longestLabel)) }
             self?.answer { AutoLabel.confirm($0, newLabel: typed) }
         })
         present(alert, animated: true)

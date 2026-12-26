@@ -188,6 +188,8 @@ struct EquipmentPlacement: Codable, Equatable, Identifiable {
         case x, z, yaw = "yaw_radians", scale, created, updated, author, changedBy = "changed_by"
     }
 
+    /// What people call it: "Brokk 200+". The model alone is only a number
+    var name: String { manufacturer.isEmpty ? model : "\(manufacturer) \(model)" }
     var spec: EquipmentSpec? { EquipmentCatalog.spec(specId) }
     var configuration: EquipmentConfiguration? { spec?.configuration(configurationId) }
 
@@ -277,6 +279,15 @@ extension Footprint2D {
 
 extension RoomLayout {
     /// The same room with the placed machines standing in it, so nobody walks or carries anything through them
+    /// The machines this path runs through
+    static func machines(on path: [SIMD2<Float>], _ machines: [EquipmentPlacement]) -> [EquipmentPlacement] {
+        machines.filter { m in
+            guard let c = m.configuration else { return false }
+            let f = m.footprint(c)
+            return zip(path, path.dropFirst()).contains { a, b in (0...10).contains { f.contains(a + (b - a) * (Float($0) / 10)) } }
+        }
+    }
+
     func avoiding(_ machines: [EquipmentPlacement]) -> RoomLayout {
         var room = self
         for m in machines { if let c = m.configuration { var f = m.footprint(c); f.top = c.height; room.objects.append(f) } }

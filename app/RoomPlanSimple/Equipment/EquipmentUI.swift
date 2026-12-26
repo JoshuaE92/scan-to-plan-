@@ -90,7 +90,7 @@ final class EquipmentCatalogViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { EquipmentCatalog.all.count }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        "Models are simple shapes built to the manufacturers' published sizes. Tap one for its 3D preview, sources, and which numbers are verified or estimated."
+        "Simple shapes in the real published sizes. Tap one to see it in 3D and add it."
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -100,9 +100,7 @@ final class EquipmentCatalogViewController: UITableViewController {
         var content = cell.defaultContentConfiguration()
         content.text = spec.name
         content.textProperties.font = .preferredFont(forTextStyle: .headline)
-        content.secondaryText = "\(spec.manufacturer) · \(spec.category)\n"
-            + String(format: "%.2f L × %.2f W × %.2f H m (%@)\n", c.length, c.width, c.height, c.name.lowercased())
-            + spec.summary
+        content.secondaryText = spec.category + "\n" + String(format: "%.2f m wide, %.2f m high, %.2f m long", c.width, c.height, c.length)
         content.secondaryTextProperties.numberOfLines = 0
         content.image = UIImage(systemName: spec.id.hasPrefix("genie") ? "arrow.up.and.down.square" : "hammer")
         content.imageProperties.tintColor = spec.id.hasPrefix("genie") ? UIColor(red: 0.10, green: 0.42, blue: 0.78, alpha: 1) : .darkGray
@@ -137,7 +135,7 @@ final class EquipmentDetailViewController: UIViewController {
         self.here = here
         self.onAdd = onAdd
         self.configuration = spec.configuration(configurationId ?? spec.configurations[0].id)
-        poses = UISegmentedControl(items: spec.configurations.map { $0.name })
+        poses = UISegmentedControl(items: spec.configurations.map { String($0.name.prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces) })      // all of it is written under it
         super.init(nibName: nil, bundle: nil)
         title = spec.name
     }
@@ -217,7 +215,7 @@ final class EquipmentEditor {
     var onShare: ((_ old: [EquipmentPlacement], _ new: [EquipmentPlacement]) -> Void)?
     /// Everyone's color, for the name signs
     var team: [String: Int] = [:] { didSet { if team != oldValue { rebuild() } } }
-    var selectedName: String? { items.first { $0.id == selectedId }?.model }
+    var selectedName: String? { items.first { $0.id == selectedId }?.name }
     /// How the view turns "face me" into a yaw (scan frame): used when placing so the machine faces the viewer
     var viewerYaw: (() -> Float)?
 
@@ -249,6 +247,7 @@ final class EquipmentEditor {
     private let card = UILabel(), titleLabel = UILabel()
     private let titleRow = UIStackView()
     private let cardBox = UIView()
+    var isCardShown: Bool { !cardBox.isHidden }
     private let bar = UIStackView()
 
     /// `cardStack`: where the card goes (Workspace's bottom stack). nil = pinned to the bottom of the screen (Walkthrough).
@@ -370,6 +369,14 @@ final class EquipmentEditor {
         cardBox.isHidden = true
     }
 
+    /// Picks one without a tap. `moving` = the next tap on the floor puts it there
+    func select(_ id: String, moving: Bool = false) {
+        guard index(of: id) != nil else { return }
+        selectedId = id
+        rebuild()
+        if moving, !isClosed { mode = .moving; showCard("Tap the floor where it should go.", buttons: false) } else { refreshCard() }
+    }
+
     // MARK: Editing
 
     private func index(of id: String?) -> Int? { items.firstIndex { $0.id == id } }
@@ -416,7 +423,7 @@ final class EquipmentEditor {
         let layer = EquipmentLayer.make(items, floorY: floorY, room: layout, selectedId: selectedId)
         for p in items {
             guard let who = p.author, let c = p.configuration, let holder = layer.findEntity(named: EquipmentLayer.prefix + p.id) else { continue }
-            let sign = TagLayer.sign(p.model, who, TeamColor.of(who, team) ?? UIColor.black.withAlphaComponent(0.75))
+            let sign = TagLayer.sign(p.name, who, TeamColor.of(who, team) ?? UIColor.black.withAlphaComponent(0.75))
             sign.position = [(c.minX + c.maxX) / 2, c.height + 0.35, 0]
             holder.addChild(sign)
         }
@@ -501,7 +508,7 @@ final class EquipmentEditor {
             config.baseForegroundColor = .white
             config.background.cornerRadius = 10
             config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 2, bottom: 6, trailing: 2)
-            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .preferredFont(forTextStyle: .subheadline); return a }
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .capped(.subheadline); return a }
             let b = UIButton(configuration: config, primaryAction: action)
             b.accessibilityLabel = name
             b.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true

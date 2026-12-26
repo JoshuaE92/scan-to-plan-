@@ -20,6 +20,7 @@ struct TagNote: Codable, Equatable, Identifiable {
 }
 
 struct Tag: Codable, Equatable, Identifiable {
+    static let longestLabel = 60, longestNote = 1000            // characters; a pasted page would push the buttons off the screen
     var id: String
     var label: String
     var notes: [TagNote] = []
@@ -118,8 +119,26 @@ struct Tag: Codable, Equatable, Identifiable {
 }
 
 enum TagStore {
+    /// The tags that can be read. If some can't, the damaged file is kept as it is under another name, because the next save replaces tags.json
     static func load(from url: URL) -> [Tag] {
-        (try? JSONDecoder().decode([Tag].self, from: Data(contentsOf: url))) ?? []
+        guard let data = try? Data(contentsOf: url) else { return [] }       // no file yet
+        let all = try? JSONDecoder().decode([Readable].self, from: data), tags = (all ?? []).compactMap(\.tag)
+        if all == nil || tags.count < all!.count {
+            let kept = damagedCopy(of: url)
+            if !PlanVersions.isClosed(url.deletingLastPathComponent()), !FileManager.default.fileExists(atPath: kept.path) { try? data.write(to: kept, options: .atomic) }
+        }
+        return tags
+    }
+
+    /// Where a tags.json that couldn't be read completely is kept
+    static func damagedCopy(of url: URL) -> URL { url.deletingLastPathComponent().appendingPathComponent("tags_damaged.json") }
+
+    /// One tag that can't be read doesn't take the others with it
+    private struct Readable: Decodable {
+        let tag: Tag?
+        init(from decoder: Decoder) throws {
+            tag = (try? Tag(from: decoder)).flatMap { SurveyFiles.isPlausible($0.position) ? $0 : nil }
+        }
     }
 
     static func save(_ tags: [Tag], to url: URL) throws {

@@ -70,8 +70,8 @@ check("distance to the object's edge, 0.45 m", abs(f.objects[0].distance(to: [2.
 check("an object behind a wall isn't called near", !s.checks.contains { $0.objectId == "wall" })
 check("most urgent first: near the estimate, then the route", s.checks.compactMap(\.objectId) == ["near", "route"])
 check("the rest are one line", has(s, "2 other objects not confirmed"))
-check("doorways: count and narrowest", answer(s, "access") == "About 100 m² of floor, 2 doorways and openings, narrowest 0.8 m.")
-check("dose against the budget", answer(s, "plan").contains("12 of 100 µSv"))
+check("doorways: count and narrowest", answer(s, "access") == "2 doorways and openings, narrowest 0.8 m. About 100 m² of floor.")
+check("dose against the budget", answer(s, "plan").contains("12 of an example limit of 100 µSv (10 mrem)"))
 check("half the floor and route far from readings", answer(s, "unknowns").contains("50% of the floor is over 2.0 m") && has(s, "50% of the route"))
 check("no photos is said out loud", has(s, "no photos"))
 f.tags = [tag("near", "Steel drum", "kept"), tag("route", "Cabinet", "pending"), tag("far", "Unknown object", "kept"), tag("wall", "Sofa", "rejected")]
@@ -119,10 +119,10 @@ check("a drawn route through a new hazard is moved around it", Hazards.crossed(b
 
 // What the team agrees to when it finishes a plan
 let deal = RoomFacts.agreement(f, equipment: 1)
-check("agreement: path, SIMULATED dose, counts", deal.hasPrefix("Path: 6.0 m in and out, walking 2 min\nSIMULATED dose: 12 of 100 µSv budget (assumed)\n1 hazard, 3 tags, 1 piece of equipment"))
+check("agreement: path, SIMULATED dose, counts", deal.hasPrefix("Path: 6.0 m in and out, walking 2 min\nSIMULATED dose: 12 µSv per person, example limit 100 µSv (10 mrem)\nSIMULATED radiation: highest estimate 8.0 µSv/h (low)\n1 named hazard, 3 tags, 1 piece of equipment"))
 check("agreement: warns about names nobody confirmed", deal.contains("1 suggested name hasn't been confirmed") && !RoomFacts.agreement(fresh0(), equipment: 0).contains("⚠︎"))
 var bare = f; bare.route = nil
-check("agreement: works without a route", RoomFacts.agreement(bare, equipment: 0).hasPrefix("No route in this plan.\n1 hazard, 3 tags") && !RoomFacts.agreement(bare, equipment: 0).contains("dose"))
+check("agreement: works without a route", RoomFacts.agreement(bare, equipment: 0).hasPrefix("No route in this plan.\nSIMULATED radiation: highest estimate 8.0 µSv/h (low)\n1 named hazard, 3 tags") && !RoomFacts.agreement(bare, equipment: 0).contains("dose") && RoomFacts.agreement(bare, equipment: 0, job: "A job").contains("\nA job\n"))
 var through = f; through.tags = [spill]; through.tags[0].position.z = 9; through.route = try route(dose: 150)
 check("agreement: warns about a red area on the path and the budget", RoomFacts.agreement(through, equipment: 0).contains("goes through a red area") && RoomFacts.agreement(through, equipment: 0).contains("over the dose budget"))
 func fresh0() -> FactInputs { var x = f; x.tags = []; return x }
@@ -156,7 +156,7 @@ let r4 = Rundown.steps(FactInputs())
 check("empty scan: unknown radiation, no plan part, next step is a route", r4.count == 2 && r4[0].text.contains("unknown") && r4[1].text.hasSuffix("Next, plan a route.") && plans(r4).isEmpty)
 let all = [r1, r2, r3, r4, r5, r6, r7]
 check("short: at most 5 about the room, 3 about the plan", all.allSatisfy { rooms($0).count <= 5 && plans($0).count <= 3 })
-check("written for a voice", r1[0].spoken.contains("8.0 microsieverts per hour, simulated") && r1[1].spoken.contains("0.5 meters") && !r1.contains { $0.spoken.contains("µ") })
+check("written for a voice", r1[0].spoken.contains("8.0 microsieverts per hour, low, simulated") && r1[1].spoken.contains("0.5 meters") && !r1.contains { $0.spoken.contains("µ") })
 check("rundown never says safe", !all.joined().contains { $0.text.range(of: #"\bsafe\b"#, options: .regularExpression) != nil })
 
 // Questions about the room
@@ -197,4 +197,10 @@ var unplanned = fresh; unplanned.start = entry; unplanned.route = nil
 check("no route yet: it suggests one, says so, and shows it", ask(.bestRoute, unplanned)[0].text.contains("Suggest route") && ask(.bestRoute, unplanned)[0].way.count > 5)
 check("no route yet: how long is told for the closest you can stand", ask(.howLong, unplanned)[0].text.hasPrefix("As close to the highest estimate"))
 check("no readings at all: it says so", [.bestRoute, .howLong].allSatisfy { ask($0, FactInputs())[0].text.hasPrefix("The scan doesn't tell us") })
+// A machine parked on the route: the next route goes around it
+let half = best.points[best.objectiveIndex / 2], lift = EquipmentPlacement.new(spec: EquipmentCatalog.all[0], at: half)
+check("machine on the route: it's noticed", RoomLayout.machines(on: best.points, [lift]).count == 1)
+check("machine far from the route: nothing to say", RoomLayout.machines(on: best.points, [EquipmentPlacement.new(spec: EquipmentCatalog.all[0], at: half + SIMD2(50, 50))]).isEmpty)
+let around = RouteGrid(heat: routed.heat!, room: routed.layout.avoiding([lift])).planMission(entry: entry, objective: best.objective)
+check("machine on the route: the new route goes around", around.map { RoomLayout.machines(on: $0.points, [lift]).isEmpty && $0.points.count > 2 } ?? false)
 print(failed == 0 ? "ALL PASS" : "\(failed) FAILED"); exit(failed == 0 ? 0 : 1)

@@ -40,7 +40,7 @@ check("and it's the same after saving again", try JSONDecoder().decode(Tag.self,
 check("words: note, rename, new, gone", LiveWords.tags([a, b], [byMaria, c]) == ["wrote on Drum: from Maria", "added the tag Leak", "removed the tag Door"])
 let genie = EquipmentPlacement.new(spec: EquipmentCatalog.all[0], at: [1, 2])
 var moved = genie; moved.x = 3
-check("words: equipment", LiveWords.equipment([], [genie]) == ["placed the \(genie.model)"] && LiveWords.equipment([genie], [moved]) == ["moved the \(genie.model)"] && LiveWords.equipment([genie], []) == ["removed the \(genie.model)"])
+check("words: equipment", LiveWords.equipment([], [genie]) == ["placed the \(genie.name)"] && LiveWords.equipment([genie], [moved]) == ["moved the \(genie.name)"] && LiveWords.equipment([genie], []) == ["removed the \(genie.name)"])
 var team = Team()
 for name in ["Josh", "Maria", "Sam", "Ana", "Li", "Bo"] { Team.giveColor(to: name, in: &team.colors) }
 check("six people, six colors", Set(team.colors.values).count == 6)
@@ -126,7 +126,8 @@ josh.equipment = [genie]
 josh.route = way(1, by: hostName)
 josh.live.start(folder: "scan_20261215_210354", home: scan, title: "House", name: josh.name)
 josh.open()
-josh.live.onAsk = { name, answer in answer(name != "Eve") }
+var codes: [String: String] = [:], shown: [String: String] = [:]          // what the host sees, what the guest sees
+josh.live.onAsk = { name, code, answer in codes[name] = code; for d in [maria, sam, eve] where d.name == name { shown[name] = d.live.joinCode }; answer(name != "Eve") }
 func join(_ d: Device) {
     d.live.look(name: d.name, rooms: folder(d.name))
     d.live.onRoom = { d.room = $0; d.open() }
@@ -146,6 +147,12 @@ if !found {
     join(sam)
     check("a second guest gets in too", wait(20) { sam.room != nil && sam.tags == [a, b] && josh.live.people.count == 2 })
     check("a guest gets the equipment and the route too", maria.equipment == [genie] && maria.route?.objective == [1, 1])
+    check("both screens show the same join code, another one for each guest", codes["Maria"]?.count == 7 && codes["Maria"] == shown["Maria"] && codes["Sam"] == shown["Sam"] && codes["Maria"] != codes["Sam"])
+    var forged = genie; forged.id = "forged"; forged.author = "Sam"
+    maria.place { $0.append(forged) }
+    check("nobody can sign with someone else's name", wait(5) { josh.equipment.last?.id == "forged" && sam.equipment.last?.id == "forged" } && josh.equipment.last?.author == "Maria" && sam.equipment.last?.author == "Maria")
+    maria.place { $0.removeAll { $0.id == "forged" } }
+    _ = wait(5) { [josh, sam, maria].allSatisfy { $0.equipment.count == 1 } }
     check("everyone has a different color, the same on every device", Set(josh.live.colors.values).count == 3 && maria.live.colors == josh.live.colors && wait(5) { sam.live.colors == josh.live.colors })
     var brokk = EquipmentPlacement.new(spec: EquipmentCatalog.all[1], at: [2, 2])
     brokk.author = "Maria"
@@ -187,7 +194,7 @@ if !found {
     check("all photos arrive, complete", wait(20) { (try? fm.contentsOfDirectory(atPath: got.path).count) == 12 } && (try? Data(contentsOf: got.appendingPathComponent("011.jpg"))) == photo)
     // The line breaks. `asks`: how often the host was asked to let someone in
     var asks = 0
-    josh.live.onAsk = { name, answer in asks += 1; answer(name != "Eve") }
+    josh.live.onAsk = { name, code, answer in asks += 1; answer(name != "Eve") }
     func pick(_ d: Device, _ id: String) -> Tag? { d.tags.first { $0.id == id } }
     func tag(_ id: String, _ label: String) -> Tag { var t = a; t.id = id; t.label = label; return t }
     let everyone = [josh, maria, sam]

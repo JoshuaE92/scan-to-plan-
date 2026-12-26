@@ -58,9 +58,9 @@ enum RoomAnswers {
 
     private static func highest(_ f: FactInputs) -> [RundownStep] {
         guard let peak = RoomFacts.highestEstimate(f) else { return [noReadings] }
-        var steps = [RundownStep(text: "Here. The highest estimate is \(RoomFacts.number(peak.rate)) µSv/h, SIMULATED."
+        var steps = [RundownStep(text: "Here. The highest estimate is \(RoomFacts.number(peak.rate)) µSv/h, \(DoseWords.level(Double(peak.rate))), SIMULATED."
                                     + (peak.rate > RoomFacts.radiationAreaRate ? " That's above DOE's radiation area level." : "")
-                                    + " It's worked out from readings around it, so the real highest spot can be a bit off.", target: .spot(peak.spot), act: .keepAway)]
+                                    + " It's worked out from readings around it, so the real highest spot can be a bit off, and the real rate there can be higher.", target: .spot(peak.spot), act: .keepAway)]
         if let near = RoomFacts.nearHighest(f).first {
             let who = RoomFacts.identity(of: near.object, tags: f.tags)
             steps.append(RundownStep(text: "The closest object is this one, \(RoomFacts.meters(near.distance)) away: \(who.shown). That doesn't make it the source.",
@@ -96,7 +96,7 @@ enum RoomAnswers {
                                  target: .objects(open.map(\.object.id)), act: .dontKnow)]
         for u in told {
             let o = u.object, name = RoomFacts.identity(of: o, tags: f.tags).name
-            steps.append(RundownStep(text: (name.map { "The suggested name for this is \($0), but nobody has confirmed it." } ?? "The scan only calls this \(o.category).")
+            steps.append(RundownStep(text: (name.map { "The suggested name for this is \($0), but nobody has confirmed it." } ?? "Nobody has identified this. The scanner guessed \(o.category) from its shape.")
                                         + " It's \(RoomFacts.meters(max(o.size.x, o.size.z))) wide and \(RoomFacts.meters(o.size.y)) tall"
                                         + (u.distance.map { ", \(RoomFacts.meters($0)) from the highest estimate." } ?? "."),
                                      target: .objects([o.id]), asksAbout: o.id, act: .unidentified))
@@ -131,8 +131,8 @@ enum RoomAnswers {
         guard let r = f.route, r.entry.count == 2, r.objective.count == 2 else {
             // Nothing planned yet: the app's own pick
             guard let p = suggestion(f, grid) else { return [noWay] }
-            return [RundownStep(text: "The app would go this way: \(RoomFacts.number(Float(p.totalDose))) µSv in and out, SIMULATED. It's the least dose it found from where the scan started to the highest estimate. To keep it, tap Plan, then Suggest route.",
-                                target: .none, act: .walk, way: Array(p.points[...p.objectiveIndex]))]
+            return [RundownStep(text: "The app would go this way: \(RoomFacts.number(Float(p.plan.totalDose))) µSv in and out, SIMULATED. It's the least dose it found from the \(p.fromDoor ? "nearest way in" : "place where the scan started") to the highest estimate. To keep it, tap Plan, then Suggest route.",
+                                target: .none, act: .walk, way: Array(p.plan.points[...p.plan.objectiveIndex]))]
         }
         let other = grid.planMission(entry: SIMD2(r.entry[0], r.entry[1]), objective: SIMD2(r.objective[0], r.objective[1]))
         func dose(_ v: Double) -> String { "\(RoomFacts.number(Float(v))) µSv" }
@@ -163,19 +163,21 @@ enum RoomAnswers {
         else {                                                              // nothing planned yet: as close to the highest estimate as you can stand
             guard let heat = f.heat else { return noReadings }
             guard let p = suggestion(f, RouteGrid(heat: heat, room: f.layout.avoiding(f.tags))) else { return noWay }
-            (minutes, at, place) = (p.stayLimitMinutes.isFinite ? p.stayLimitMinutes : nil, p.objective, "As close to the highest estimate as you can stand")
+            (minutes, at, place) = (p.plan.stayLimitMinutes.isFinite ? p.plan.stayLimitMinutes : nil, p.plan.objective, "As close to the highest estimate as you can stand")
         }
-        let budget = "\(RoomFacts.number(Float(limit))) µSv budget", spot = RundownStep.Target.spot(at)
+        let budget = "example limit of \(DoseWords.limit(limit))", spot = RundownStep.Target.spot(at)
         let others = " That's only about dose. Air supply, heat or your permit can end it sooner."
         guard let stay = minutes else { return RundownStep(text: "The estimate there is zero, SIMULATED, so dose sets no limit there." + others, target: spot, act: .keepAway) }
-        if stay <= 0 { return RundownStep(text: "No time at all. Walking in and out already uses up the \(budget), SIMULATED.", target: spot, act: .keepAway) }
-        return RundownStep(text: "\(place), about \(RoomFacts.duration(stay)) before the \(budget) is used up, walking included. SIMULATED." + others, target: spot, act: .keepAway)
+        if stay <= 0 { return RundownStep(text: "No time at all. Walking in and out already reaches the \(budget), SIMULATED.", target: spot, act: .keepAway) }
+        return RundownStep(text: "\(place), about \(RoomFacts.duration(stay)) before one person reaches the \(budget), walking included. SIMULATED." + others, target: spot, act: .keepAway)
     }
 
-    private static let noWay = RundownStep(text: "The app can't find a way to the highest estimate from where the scan started. Something is in the way.", target: .none, act: .dontKnow)
+    private static let noWay = RundownStep(text: "The app can't find a way to the highest estimate from the way in. Something is in the way.", target: .none, act: .dontKnow)
 
-    private static func suggestion(_ f: FactInputs, _ grid: RouteGrid) -> RoutePlan? {
-        (f.start ?? middle(f)).flatMap { grid.planMission(entry: $0) }
+    private static func suggestion(_ f: FactInputs, _ grid: RouteGrid) -> (plan: RoutePlan, fromDoor: Bool)? {
+        guard let start = f.start ?? middle(f) else { return nil }
+        let door = grid.doorIn(f.layout, near: start)
+        return grid.planMission(entry: door ?? start).map { ($0, door != nil) }
     }
 
     // MARK: - About the room itself: no radiation needed
@@ -216,19 +218,27 @@ enum RoomAnswers {
         else if let peak = RoomFacts.highestEstimate(f) { (from, start) = ("the highest estimate", peak.spot) }
         guard let start, let grid = plainFloor(f), let a = grid.nearestFreeCell(to: start) else { return nil }
         let walls = f.layout.wallSegmentsWithDoorways()
+        /// The last step to the door is a straight line: nothing may stand in it either
+        func clear(_ p: SIMD2<Float>, _ q: SIMD2<Float>) -> Bool {
+            !walls.contains { RoomLayout.intersection(p, q, $0.a, $0.b) != nil } && !f.layout.objects.contains { o in (0...20).contains { o.contains(p + (q - p) * (Float($0) / 20), margin: -0.02) } }
+        }
+        let far = grid.walkingMeters(from: a)
         var best: (door: Segment2D, way: [SIMD2<Float>], meters: Float, from: String)?
-        for (door, inside) in doorsOut(f) {
+        for (door, _) in doorsOut(f) {
             let mid = (door.a + door.b) / 2
             let here = grid.heat.cellCenter(col: a.col, row: a.row), beside = simd_distance(here, mid)
-            if beside < 0.9, beside < best?.meters ?? .infinity, !walls.contains(where: { RoomLayout.intersection(here, mid, $0.a, $0.b) != nil }) { best = (door, [here, mid], beside, from); continue }
-            for side in [Float(0), -0.25, 0.25] {                           // straight in front of it, or a bit to the side if something is there
-                guard let b = grid.nearestFreeCell(to: inside + (door.b - door.a) * side) else { continue }
-                let last = grid.heat.cellCenter(col: b.col, row: b.row)
-                guard simd_distance(last, inside) < 0.6, !walls.contains(where: { RoomLayout.intersection(last, mid, $0.a, $0.b) != nil }), let cells = grid.findPath(from: a, to: b) else { continue }
-                let way = cells.map { grid.heat.cellCenter(col: $0.col, row: $0.row) } + [mid]
-                let meters = zip(way, way.dropFirst()).reduce(Float(0)) { $0 + simd_distance($1.0, $1.1) }
-                if meters < best?.meters ?? .infinity { best = (door, way, meters, from) }
+            if beside < 0.9, beside < best?.meters ?? .infinity, clear(here, mid) { best = (door, [here, mid], beside, from); continue }
+            // The free spot near the door that makes the whole walk shortest, with nothing in the last step out
+            var ends: [(cell: Int, meters: Double)] = []
+            for i in far.indices where far[i].isFinite {
+                let step = simd_distance(grid.heat.cellCenter(col: i % grid.width, row: i / grid.width), mid)
+                if step < 0.9 { ends.append((i, far[i] + Double(step))) }
             }
+            ends.sort { $0.meters < $1.meters }
+            guard let end = ends.first(where: { clear(grid.heat.cellCenter(col: $0.cell % grid.width, row: $0.cell / grid.width), mid) }), end.meters < Double(best?.meters ?? .infinity),
+                  let cells = grid.findPath(from: a, to: (end.cell % grid.width, end.cell / grid.width)) else { continue }
+            let way = cells.map { grid.heat.cellCenter(col: $0.col, row: $0.row) } + [mid]
+            best = (door, way, zip(way, way.dropFirst()).reduce(Float(0)) { $0 + simd_distance($1.0, $1.1) }, from)
         }
         return best
     }

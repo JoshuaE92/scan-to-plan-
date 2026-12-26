@@ -422,8 +422,9 @@ final class JoinViewController: UITableViewController {
         if nearby.indices.contains(indexPath.row) {
             let host = nearby[indexPath.row]
             c.text = host.title
-            c.secondaryText = joining == host.name ? "Waiting for \(host.name) to let you in…" : "with \(host.name)"
+            c.secondaryText = joining == host.name ? (LiveSession.shared.joinCode.map { "Your code: \($0)\nTell it to \(host.name), who has to let you in." } ?? "Calling \(host.name)…") : "with \(host.name)"
             c.image = UIImage(systemName: "person.2.fill")
+            c.secondaryTextProperties.numberOfLines = 0
         } else {
             c.text = "Looking for live rooms…"
             c.textProperties.color = .secondaryLabel

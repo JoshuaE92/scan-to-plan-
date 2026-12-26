@@ -22,6 +22,8 @@ import simd
 @MainActor final class EquipmentTripPlayer: RoomPlayer {
     let card = PlanCard(), stageRoot = Entity()
     var onClose: (() -> Void)?
+    var onMove: (() -> Void)?                                               // "Pick another spot"; nil = a finished room
+    var machineId: String { machine.id }
 
     private let machine: EquipmentPlacement, others: [EquipmentPlacement], room: RoomLayout
     private let model: Entity, rings = Entity(), marks = Entity()
@@ -109,7 +111,7 @@ import simd
 
     // MARK: Playing
 
-    private var header: UIView { PlanCard.header("Can the \(machine.model) get in?") { [weak self] in self?.onClose?() } }
+    private var header: UIView { PlanCard.header("Can the \(machine.name) get in?") { [weak self] in self?.onClose?() } }
 
     private func play() {
         guard let trip else { return }
@@ -186,10 +188,13 @@ import simd
                 self.leaving.toggle(); self.play()
             })
         } else {
-            rows = [PlanCard.header("It can't get in this way", color: .systemRed) { [weak self] in self?.onClose?() }, PlanCard.text(trip.message)]
+            var title = "It can't get in through this door"
+            switch trip.blockedBy { case .spotDoesNotFit?: title = "It doesn't fit in that spot"; case .taller?: title = "It's too tall for this room"; default: break }
+            rows = [PlanCard.header(title, color: .systemRed) { [weak self] in self?.onClose?() }, PlanCard.text(trip.blockedBy == .spotDoesNotFit ? "A wall, furniture or another machine is in the way there. The door isn't the problem." : trip.message)]
             if trip.path.count > 1 { rows.append(PlanCard.button("Watch again", "arrow.counterclockwise") { [weak self] in self?.play() }) }
             switch (trip.blockedBy, otherDoors) {
-            case (.spotDoesNotFit, _), (.taller, _): break
+            case (.spotDoesNotFit, _): if let onMove { rows.append(PlanCard.button("Pick another spot", "arrow.up.and.down.and.arrow.left.and.right", main: true) { onMove() }) }
+            case (.taller, _): break
             case (_, nil): rows.append(PlanCard.text("Trying the other doors…", color: .lightGray))
             case (_, let doors?) where doors.isEmpty: rows.append(PlanCard.text("None of the \(room.passages.count) doors and openings in this scan work for this spot.", color: .lightGray))
             case (_, let doors?):
@@ -198,7 +203,7 @@ import simd
                 }
             }
         }
-        details.append(PlanCard.text("Tap a ring on the floor to choose another door.", .footnote, color: .lightGray))
+        if room.passages.count > 1, trip.blockedBy != .spotDoesNotFit { rows.append(PlanCard.text("Each ring on the floor is a door. Tap one to use it.", .footnote, color: .lightGray)) }
         details.append(PlanCard.text("It treats the floor as flat. Steps, slopes and floor strength are not checked.", .footnote, color: .lightGray))
         rows.append(PlanCard.more("Estimate, not proof that it fits", details))
         card.fill(rows, alarm: !trip.arrives)

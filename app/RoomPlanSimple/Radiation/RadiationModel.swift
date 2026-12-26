@@ -146,3 +146,24 @@ struct SeededGenerator: RandomNumberGenerator {
         return z ^ (z >> 31)
     }
 }
+
+/// Plain words next to a dose rate, the same on every screen. Never "safe": low is only lower.
+/// 50 µSv/h = above it DOE speaks of a radiation area (10 CFR 835.2). 1,000 µSv/h = above it a high radiation area.
+extension String {
+    /// For text on screen: a number and its unit stay on one line, and "µSv/h" doesn't break after the slash
+    var unbrokenUnits: String {
+        replacingOccurrences(of: " µSv", with: "\u{00A0}µSv").replacingOccurrences(of: "µSv/h", with: "µSv/\u{2060}h").replacingOccurrences(of: " mrem", with: "\u{00A0}mrem")
+    }
+}
+
+enum DoseWords {
+    static let raised = 50.0, high = 1000.0                 // µSv/h
+    static func level(_ rate: Double) -> String { rate > high ? "high" : rate > raised ? "raised" : "low" }
+    /// "1,000 µSv (100 mrem)"
+    static func limit(_ microSv: Double) -> String { "\(whole(microSv)) µSv (\(whole(microSv / 10)) mrem)" }
+    static func whole(_ v: Double) -> String {
+        let digits = String(Int(v.rounded()))
+        guard digits.count > 3 else { return digits }
+        return String(digits.reversed().enumerated().flatMap { $0 > 0 && $0 % 3 == 0 ? [",", $1] : [$1] }.reversed())
+    }
+}
