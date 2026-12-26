@@ -100,6 +100,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var lifeSize = false
     private var tableTransform: Transform?            // the model's place/turn/size before switching to life size
     /// The layer toggles. Defaults keep the view clean: the raw dots and the walk trail start OFF.
+    private var lentTo: WalkthroughViewController?          // it draws in our 3D view right now (devices without AR)
+    private var replay: ScanReplay?, replayed = false       // the way the scan was made, once per opening
     private var layerOn: [String: Bool] = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Route": true, "Tags": true, "Equipment": true]
     private let layerNames = ["Room", "Heat map", "Readings", "Walk path", "Route", "Tags", "Equipment"]
     private static let surveyLayerNames: [String: String] = ["Heat map": "HeatMapLayer", "Readings": "ReadingsLayer",
@@ -149,6 +151,14 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         // Only now, with the spinner on screen, do the slow part. Doing it earlier meant staring at black.
+        if let walk = lentTo {                               // back from Walkthrough: the 3D view is ours again
+            lentTo = nil
+            walk.giveBack()
+            arView.scene.anchors.forEach { $0.isEnabled = true }
+            arView.gestureRecognizers?.forEach { $0.isEnabled = true }
+            arView.frame = view.bounds
+            view.insertSubview(arView, at: 0)
+        }
         if !arStarted { DispatchQueue.main.async { [weak self] in self?.startAR() } }
     }
 
@@ -233,8 +243,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
         // Every frame: turn the tag labels to face the camera so they read from any side
         updateSubscription = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] _ in
+            guard self?.lentTo == nil else { return }
             self?.faceLabels()
             self?.whilePlacing()
+            self?.replay?.tick(CACurrentMediaTime())
             self?.shareWhereIAm()
             self?.moveCrew()
             if let glow = self?.roomContent?.findEntity(named: RundownHighlight.name) { RundownHighlight.pulse(glow, time: CACurrentMediaTime()) }
@@ -313,6 +325,17 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         if LiveSession.shared.isLive(in: scan.name) { showSharedRoute(animate: false) }      // what the others see
         if scan.isClosed { showAgreedRoute(animate: false) }          // the agreed path is what a finished plan is about
         say(hint, fades: true)
+        replayScan(then: hint)
+    }
+
+    /// The first time the room is up: where the scan went, before you do anything with it
+    private func replayScan(then hint: String) {
+        guard !replayed, !UIAccessibility.isReduceMotionEnabled, let survey, let roomContent, let new = ScanReplay(survey.readings.map(\.position)) else { return }
+        replayed = true
+        replay = new
+        roomContent.addChild(new.root)
+        say("This is the way the scan went. The drone stands in for the robot.")
+        new.onEnd = { [weak self] in self?.replay = nil; if self?.dock.hint?.hasPrefix("This is the way the scan") == true { self?.say(hint, fades: true) } }
     }
 
     /// Where a tap puts the model. Best answer first:
@@ -430,7 +453,13 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     /// EXPERIMENT: step inside the same room (Walkthrough). Back returns here; nothing here is changed.
     private func walkTapped() {
-        let walk = WalkthroughViewController(scan: scan, room: room)
+        // Two of these 3D views at once and the one on top stops drawing (seen in the simulator). Without a camera they can share one
+        let walk = WalkthroughViewController(scan: scan, room: room, sharing: Self.hasAR ? nil : arView)
+        if !Self.hasAR {
+            lentTo = walk
+            arView.scene.anchors.forEach { $0.isEnabled = false }
+            arView.gestureRecognizers?.forEach { $0.isEnabled = false }
+        }
         walk.openTag = { [weak self] id, screen, whenGone in
             guard let self, let tag = self.tags.first(where: { $0.id == id }) else { return }
             self.edit(tag, isNew: false, on: screen, whenGone: whenGone)
@@ -506,6 +535,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
 
     /// Turns off whichever mode is on. Every mode starts by calling this, so only one can be on at a time.
     private func leaveModes() {
+        replay?.end()
         pickMode = .none
         addTagMode = false
         if drawMode { setDrawing(false) }
@@ -1215,23 +1245,12 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func startPlayer() {
-        guard player == nil, rundownCard == nil, placedAnchor != nil, let door = wayIn,
-              let heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")),
-              let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")) else { return }
-        // The way in and the hot spot are the route's, so both plans talk about the same room
-        let safe = layout.avoiding(tags).avoiding(equipment?.items ?? [])
-        let file = scan.url.appendingPathComponent(RetrievalFile.name), saved = try? SurveyFiles.readJSON(RetrievalFile.self, from: file)
-        guard let hot = chosenObjective ?? RouteGrid(heat: heat, room: safe).planMission(entry: door, objective: nil)?.objective else {
+        guard player == nil, rundownCard == nil, placedAnchor != nil, let door = wayIn, survey != nil else { return }
+        guard let new = PlanPlayer.open(scan: scan.url, tags: tags, equipment: equipment?.items ?? [], floorY: RoomModelBuilder.floorY(of: room), door: door, objective: chosenObjective, keeps: !scan.isClosed) else {
             say("The hottest spot can't be reached from the way in. Move the start first.", fades: true); return
         }
         leaveModes()
         dock.show(nil)
-        let new = PlanPlayer(heat: heat, room: safe, floorY: RoomModelBuilder.floorY(of: room), door: door, source: hot, saved: saved)
-        if !scan.isClosed {
-            new.onSave = { kept in
-                do { try SurveyFiles.writeJSON(kept, to: file); return true } catch { print("⚠️ Could not save job.json: \(error)"); return false }
-            }
-        }
         new.onClose = { [weak self] in self?.endPlayer() }
         new.menu = { [weak self] in self?.menuSpot() }
         open(new, label: "SIMULATED: a made-up strong source")

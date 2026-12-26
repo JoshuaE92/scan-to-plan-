@@ -7,6 +7,7 @@ Not an AR session: the camera is ours. Units are meters, y is up, same frame as 
 import UIKit
 import RealityKit
 import RoomPlan
+import AudioToolbox
 import Combine
 import simd
 
@@ -14,11 +15,16 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
 
     private let scan: ScanFolder
     private let room: CapturedRoom
-    private let arView = ARView(frame: .zero, cameraMode: .nonAR, automaticallyConfigureSession: false)
+    private let arView: ARView, borrowed: Bool           // borrowed = the Workspace's own, on devices without AR
     private let camera = PerspectiveCamera()
     private let coordLabel = UILabel()
     private let stick = JoystickView()
     private var presenter: PresentationPlayer?, presentButton = UIButton(type: .system), solidRoom: Entity?
+    private var player: PlanPlayer?, planButton = UIButton(type: .system), stickLow: NSLayoutConstraint?
+    private var follows = false                 // your head turns with whoever is busy in the plan, until you look around yourself
+    private var alarm = DoseAlarm(), doseBefore = 0.0, alarmFrame = UIView(), spots: GuideSpots?
+    private var firstReading: SIMD2<Float>?, ours: [UIGestureRecognizer] = []
+    private let haptic = UINotificationFeedbackGenerator()
     private var blockers: [Segment2D] = []      // walls (minus doorways) and object outlines, computed once
     private var roomBlockers: [Segment2D] = []  // the scan only (blockers = these + placed equipment)
     private var equipment: EquipmentEditor?     // same editor + equipment.json as Workspace
@@ -50,7 +56,9 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     /// The Workspace under this screen owns the tags, so it opens the card
     var openTag: ((_ id: String, _ screen: UIViewController, _ whenGone: @escaping () -> Void) -> Void)?
 
-    init(scan: ScanFolder, room: CapturedRoom) {
+    init(scan: ScanFolder, room: CapturedRoom, sharing view: ARView? = nil) {
+        arView = view ?? ARView(frame: .zero, cameraMode: .nonAR, automaticallyConfigureSession: false)
+        borrowed = view != nil
         self.scan = scan
         self.room = room
         super.init(nibName: nil, bundle: nil)
@@ -88,6 +96,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         // Start where the survey started (a spot the phone really stood in), else the scan origin
         if let first = SurveyLayer.loadOrCreate(scan: scan, room: room)?.readings.first {
             position = SIMD2(first.position.x, first.position.z)
+            firstReading = position
         }
         updateCamera()
 
@@ -134,9 +143,11 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         let look = UIPanGestureRecognizer(target: self, action: #selector(lookPan(_:)))
         look.delegate = self
         arView.addGestureRecognizer(look)
+        ours = [look]
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.delegate = self
         arView.addGestureRecognizer(tap)
+        ours.append(tap)
         setupCoordLabel()
         setupStick()
         setupPresentButton()
@@ -156,9 +167,11 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     private func setupStick() {
         stick.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stick)
+        let low = stick.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24)
+        stickLow = low
         NSLayoutConstraint.activate([
             stick.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
-            stick.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
+            low,
             stick.widthAnchor.constraint(equalToConstant: 140), stick.heightAnchor.constraint(equalToConstant: 140)
         ])
     }
@@ -179,6 +192,25 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
             presentButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
             presentButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
         ])
+        c.title = "Watch the plan"; c.image = UIImage(systemName: "figure.walk.motion")
+        c.baseBackgroundColor = UIColor.black.withAlphaComponent(0.7)
+        planButton.configuration = c
+        planButton.accessibilityHint = "Get the source out, seen from inside the room"
+        planButton.addAction(UIAction { [weak self] _ in self?.openPlan() }, for: .touchUpInside)
+        planButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(planButton)
+        NSLayoutConstraint.activate([
+            planButton.trailingAnchor.constraint(equalTo: presentButton.trailingAnchor),
+            planButton.bottomAnchor.constraint(equalTo: presentButton.topAnchor, constant: -12),
+        ])
+        // The alarm: a red edge around the whole screen, and a buzz
+        alarmFrame.frame = view.bounds
+        alarmFrame.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        alarmFrame.isUserInteractionEnabled = false
+        alarmFrame.layer.borderColor = UIColor.systemRed.cgColor
+        alarmFrame.layer.borderWidth = 10
+        alarmFrame.alpha = 0
+        view.addSubview(alarmFrame)
     }
 
     private func present() {
@@ -224,8 +256,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
 
     /// Only the room, the robot, the card and the SIMULATED dose
     private func showForPresentation(_ on: Bool) {
-        stick.isHidden = on; presentButton.isHidden = on; layerStack.isHidden = on
-        coordLabel.alpha = on ? 0 : 1
+        stick.isHidden = on; presentButton.isHidden = on; planButton.isHidden = on; layerStack.isHidden = on
         tapMarker.isEnabled = false
         navigationItem.rightBarButtonItems?.forEach { $0.isHidden = on }
         updateDoseLabel()
@@ -235,7 +266,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     /// Only now: a 3D view that's added while the screen is still sliding in may stop drawing (seen in the simulator)
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        guard arView.superview == nil else { return }
+        guard arView.superview !== view else { return }
         arView.frame = view.bounds
         arView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.insertSubview(arView, at: 0)
@@ -243,7 +274,71 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        if presentedViewController == nil { closePlan() }
         if presentedViewController == nil, presenter != nil { endPresentation() }     // left the room: the voice stops too
+    }
+
+    /// The Workspace gets its 3D view back, without anything of ours in it
+    func giveBack() {
+        guard borrowed else { return }
+        updateSubscription = nil
+        if let sceneAnchor { arView.scene.removeAnchor(sceneAnchor) }
+        for g in ours { arView.removeGestureRecognizer(g) }
+    }
+
+    // MARK: - Watch the plan from inside (Planning/PlanPlayer.swift, the same one as in Workspace)
+
+    private func openPlan() {
+        guard player == nil, presenter == nil else { return }
+        let route = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json"))
+        let door = route.flatMap { $0.points.first.map { SIMD2($0[0], $0[2]) } } ?? firstReading ?? position
+        guard let solidRoom, heatGrid != nil, let new = PlanPlayer.open(scan: scan.url, tags: TagStore.load(from: scan.url.appendingPathComponent("tags.json")), equipment: equipment?.items ?? [],
+                                                                       floorY: floorY, door: door, keeps: !scan.isClosed) else {
+            showNote("There's no plan to watch here yet: this scan needs radiation readings and a way to the hot spot."); return
+        }
+        measure?.setOn(false); equipment?.deselect()
+        player = new
+        doseBefore = doseTaken; doseTaken = 0; alarm = DoseAlarm()
+        new.onClose = { [weak self] in self?.closePlan() }
+        solidRoom.addChild(new.stageRoot)
+        // The crew stands at the way in, often right where you are: step back to where you can see them
+        if let spots, let heatGrid, let layout, simd_distance(position, new.wayIn) < 1.5 {
+            let tour = TourGuide(spots: spots, grid: RouteGrid(heat: heatGrid, room: layout))
+            if let spot = tour.shot(of: new.wayIn, height: 1, robotKeeps: 0, from: position)?.you { position = spot }
+        }
+        let see = new.wayIn - position
+        if simd_length(see) > 0.5 { yaw = atan2(-see.x, -see.y); pitch = -0.2 }
+        updateCamera()
+        showOnly("Heat map", "Route", "Tags", hidden: true)
+        presentButton.isHidden = true; planButton.isHidden = true
+        new.card.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(new.card)
+        let g = view.safeAreaLayoutGuide, width = new.card.widthAnchor.constraint(equalTo: g.widthAnchor, constant: -24)
+        width.priority = .init(999)
+        stickLow?.isActive = false
+        NSLayoutConstraint.activate([new.card.centerXAnchor.constraint(equalTo: g.centerXAnchor), width, new.card.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+                                     new.card.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -8), new.card.topAnchor.constraint(greaterThanOrEqualTo: g.topAnchor, constant: 60),
+                                     stick.bottomAnchor.constraint(equalTo: new.card.topAnchor, constant: -10)])
+        view.bringSubviewToFront(stick)
+        updateDoseLabel()
+    }
+
+    private func closePlan() {
+        guard let old = player else { return }
+        player = nil
+        old.card.removeFromSuperview()                                      // its constraints go with it
+        old.stageRoot.removeFromParent()
+        stickLow?.isActive = true
+        doseTaken = doseBefore; alarm = DoseAlarm()
+        showOnly("Heat map", "Route", "Tags", hidden: false)
+        presentButton.isHidden = false; planButton.isHidden = false
+        updateDoseLabel()
+    }
+
+    /// The plan brings its own floor colors, so the room's layers step aside
+    private func showOnly(_ names: String..., hidden: Bool) {
+        layerStack.isHidden = hidden
+        for name in names { layerEntities[name]?.isEnabled = hidden ? false : layerOn[name] ?? true }
     }
 
     /// The look-around drag ignores touches that start on the stick
@@ -261,6 +356,15 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
             (position, yaw, pitch) = (presenter.position, presenter.yaw, presenter.pitch)
             updateCamera()
             return
+        }
+        player?.stage.you = position
+        player?.tick(eye: arView.cameraTransform.translation)
+        if let player, player.pace == 0 { follows = true }                   // every Play starts by following again
+        if follows, let busy = player?.busyAt, simd_distance(busy, position) > 0.8 {
+            let d = busy - position, goal = atan2(-d.x, -d.y), ease: Float = UIAccessibility.isReduceMotionEnabled ? 1 : 1 - exp(-2.5 * Float(min(dt, 0.1)))
+            yaw += atan2(sin(goal - yaw), cos(goal - yaw)) * ease
+            pitch += (-0.25 - pitch) * ease
+            updateCamera()
         }
         let v = stick.value                      // x: right, y: forward, each -1...1
         guard v != .zero else { return }
@@ -288,6 +392,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
             layerEntities["Heat map"] = heat
             heatGrid = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json"))
         }
+        spots = heatGrid.map { GuideSpots(room: layout, floor: $0, peak: survey.map(SurveyLayer.peakDoseRate) ?? 0) }
         showRoute(in: solid)
         showTags(in: solid)
         // In a live room, the Workspace under this screen receives what the others change
@@ -420,14 +525,14 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         doseLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(doseLabel)
         NSLayoutConstraint.activate([
-            doseLabel.topAnchor.constraint(equalTo: coordLabel.bottomAnchor, constant: 6),
+            doseLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
             doseLabel.leadingAnchor.constraint(equalTo: coordLabel.leadingAnchor),
             doseLabel.trailingAnchor.constraint(lessThanOrEqualTo: layerStack.leadingAnchor, constant: -8),
         ])
         updateDoseLabel()
     }
 
-    @objc private func resetDose() { doseTaken = 0; updateDoseLabel() }
+    @objc private func resetDose() { doseTaken = 0; alarm = DoseAlarm(); updateDoseLabel() }
 
     /// Estimated dose rate (µSv/h) at a floor spot, nil outside the heat map's room cells
     private func doseRate(at p: SIMD2<Float>) -> Double? {
@@ -437,20 +542,42 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         return Double(g.values[row * g.width + col])
     }
 
+    /// uSv/h. DOE calls it a high radiation area above this
+    private static let tooHot = 1000.0
+    private var limit: Double { player?.limit ?? RouterSettings().doseLimitMicroSv }
+    private var rateHere: Double { player?.stage.doseRate(at: position) ?? doseRate(at: position) ?? 0 }
+
     private func accrueDose(_ dt: TimeInterval) {
         guard heatGrid != nil else { return }
-        doseTaken += (doseRate(at: position) ?? 0) * min(dt, 0.1) / 3600
+        // While a plan plays, time runs at its speed and the source is the one being carried
+        doseTaken += rateHere * min(dt, 0.1) * (player?.pace ?? 1) / 3600
         updateDoseLabel()
+        guard presenter == nil, player == nil || player!.pace > 0 else { alarm = DoseAlarm(); return }       // a plan that isn't playing: no time passes
+        let hot = player == nil ? spots?.isHot(position) ?? false : rateHere >= Self.tooHot
+        if alarm.update(taken: doseTaken, limit: limit, onHotFloor: hot, seconds: dt) {
+            haptic.notificationOccurred(alarm.level == .over ? .error : .warning)
+            if alarm.level != .close { AudioServicesPlaySystemSound(kSystemSoundID_Vibrate) }       // longer than the tap above
+            if alarm.level.rawValue > DoseAlarm.Level.close.rawValue { alarmFrame.alpha = 1; UIView.animate(withDuration: 0.9) { self.alarmFrame.alpha = 0 } }
+        }
     }
 
     private func updateDoseLabel() {
         guard heatGrid != nil else { return }
-        let rate = doseRate(at: position)
-        let budget = RouterSettings().doseLimitMicroSv
-        let rateText = rate.map { String(format: "%.1f µSv/h", $0) } ?? "outside the map"
-        let takenText = doseTaken >= 1 ? String(format: "%.2f", doseTaken) : String(format: "%.4f", doseTaken)
+        let known = player != nil || doseRate(at: position) != nil
+        let rateText = !known ? "outside the map" : player != nil ? String(format: "%.0f mrem/h", rateHere / 10) : rateHere >= 1000 ? String(format: "%.1f mSv/h", rateHere / 1000) : String(format: "%.1f µSv/h", rateHere)
         if presenter != nil { doseLabel.text = "  SIMULATED  \(rateText)  "; return }
-        doseLabel.text = "  SIMULATED  here \(rateText)\n  taken \(takenText) of \(Int(budget)) µSv budget (assumed) · tap to reset  "
+        // The plan's card counts in mrem, so next to it this does too (1 mrem = 10 µSv)
+        let taken = player != nil ? String(format: "%.0f of %.0f mrem", doseTaken / 10, limit / 10) : (doseTaken >= 1 ? String(format: "%.1f", doseTaken) : String(format: "%.3f", doseTaken)) + " of \(Int(limit)) µSv"
+        // One line about where you are, one about what it means for you
+        let left = known ? DoseAlarm.secondsLeft(taken: doseTaken, limit: limit, rate: rateHere) : nil
+        let means: String
+        switch alarm.level {
+        case .over: means = "OVER YOUR LIMIT: leave"
+        case .hot: means = "TOO HOT HERE" + (left.map { ": limit in \(DoseAlarm.words($0))" } ?? "")
+        default: means = left.map { "Limit in \(DoseAlarm.words($0)) if you stay" } ?? "Nothing measurable here"
+        }
+        doseLabel.backgroundColor = alarm.level.rawValue >= DoseAlarm.Level.hot.rawValue ? UIColor.systemRed.withAlphaComponent(0.9) : UIColor.black.withAlphaComponent(0.6)
+        doseLabel.text = "  SIMULATED  \(rateText)\n  \(means)\n  \(player != nil ? "You: " : "Taken ")\(taken)  "
     }
 
     // MARK: - Tap a spot: see the scan photo that looked at it
@@ -465,6 +592,11 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     @objc private func handleTap(_ g: UITapGestureRecognizer) {
         guard presenter == nil else { return }
         let point = g.location(in: arView)
+        if let player {                                                     // the card may be asking where something goes
+            let ray = arView.ray(through: point)
+            player.tapped(ray.flatMap { r in r.direction.y < -1e-3 ? { let p = r.origin + r.direction * ((self.floorY - r.origin.y) / r.direction.y); return SIMD2(p.x, p.z) }() : nil })
+            return
+        }
         // Measure first when it's on (the tap is a measuring point), then equipment, then the scan photo lookup
         if let measure, measure.isOn {
             _ = measure.handleTap(ray: arView.ray(through: point).map { ($0.origin, $0.direction) })
@@ -605,6 +737,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         yaw -= Float(d.x) * radiansPerPoint
         pitch = max(-1.2, min(1.2, pitch - Float(d.y) * radiansPerPoint))
         presenter?.lookedAround(yaw: yaw, pitch: pitch)
+        follows = false
         updateCamera()
     }
 
@@ -614,6 +747,7 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
         coordLabel.backgroundColor = UIColor.black.withAlphaComponent(0.6)
         coordLabel.layer.cornerRadius = 8
         coordLabel.clipsToBounds = true
+        coordLabel.isHidden = true                            // raw scan coordinates: only useful while building the app
         coordLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(coordLabel)
         NSLayoutConstraint.activate([

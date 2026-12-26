@@ -51,6 +51,7 @@
 		CC000001DEADBEEF00000045 /* RadiationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000045 /* RadiationModel.swift */; };
 		CC000001DEADBEEF00000046 /* SurveySimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000046 /* SurveySimulator.swift */; };
 		CC000001DEADBEEF00000047 /* SurveyLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000047 /* SurveyLayer.swift */; };
+		CC000002DEADBEEFC0000010 /* ScanReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000001DEADBEEFC0000010 /* ScanReplay.swift */; };
 		CC000001DEADBEEFB0000003 /* RobotSurveys in Resources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFB0000003 /* RobotSurveys */; };
 		CC000001DEADBEEFB0000002 /* RobotSurveyViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFB0000002 /* RobotSurveyViewController.swift */; };
 		CC000001DEADBEEFB0000001 /* RobotSurvey.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFB0000001 /* RobotSurvey.swift */; };
@@ -73,6 +74,7 @@
 		CC000001DEADBEEFC0000006 /* EquipmentTrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000006 /* EquipmentTrip.swift */; };
 		CC000001DEADBEEFC0000002 /* PlanFigures.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000002 /* PlanFigures.swift */; };
 		CC000001DEADBEEFC0000003 /* SourceRetrieval.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000003 /* SourceRetrieval.swift */; };
+		CC000002DEADBEEFC000000F /* DoseAlarm.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000001DEADBEEFC000000F /* DoseAlarm.swift */; };
 		CC000001DEADBEEFC0000004 /* JobPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000004 /* JobPlanner.swift */; };
 		CC000001DEADBEEFC0000005 /* CrewSimulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000005 /* CrewSimulation.swift */; };
 		CC000001DEADBEEF00000066 /* RundownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000066 /* RundownView.swift */; };
@@ -178,6 +180,7 @@
 		CC000002DEADBEEF00000045 /* RadiationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadiationModel.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000046 /* SurveySimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveySimulator.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000047 /* SurveyLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurveyLayer.swift; sourceTree = "<group>"; };
+		CC000001DEADBEEFC0000010 /* ScanReplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanReplay.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFB0000003 /* RobotSurveys */ = {isa = PBXFileReference; lastKnownFileType = folder; path = RobotSurveys; sourceTree = "<group>"; };
 		CC000002DEADBEEFB0000002 /* RobotSurveyViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotSurveyViewController.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFB0000001 /* RobotSurvey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotSurvey.swift; sourceTree = "<group>"; };
@@ -200,6 +203,7 @@
 		CC000002DEADBEEFC0000006 /* EquipmentTrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EquipmentTrip.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000002 /* PlanFigures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanFigures.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000003 /* SourceRetrieval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceRetrieval.swift; sourceTree = "<group>"; };
+		CC000001DEADBEEFC000000F /* DoseAlarm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoseAlarm.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000004 /* JobPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobPlanner.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000005 /* CrewSimulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewSimulation.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000066 /* RundownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RundownView.swift; sourceTree = "<group>"; };
@@ -425,6 +429,7 @@
 				CC000002DEADBEEF00000049 /* HeatMapLayer.swift */,
 				CC000002DEADBEEF00000045 /* RadiationModel.swift */,
 				CC000002DEADBEEF00000047 /* SurveyLayer.swift */,
+				CC000001DEADBEEFC0000010 /* ScanReplay.swift */,
 				CC000002DEADBEEF00000046 /* SurveySimulator.swift */,
 			);
 			path = Radiation;
@@ -441,6 +446,7 @@
 				CC000002DEADBEEF00000052 /* RouteLayer.swift */,
 				CC000002DEADBEEF00000051 /* Router.swift */,
 				CC000002DEADBEEFC0000003 /* SourceRetrieval.swift */,
+				CC000001DEADBEEFC000000F /* DoseAlarm.swift */,
 			);
 			path = Planning;
 			sourceTree = "<group>";
@@ -706,6 +712,7 @@
 				CC000001DEADBEEFC0000006 /* EquipmentTrip.swift in Sources */,
 				CC000001DEADBEEFC0000002 /* PlanFigures.swift in Sources */,
 				CC000001DEADBEEFC0000003 /* SourceRetrieval.swift in Sources */,
+				CC000002DEADBEEFC000000F /* DoseAlarm.swift in Sources */,
 				CC000001DEADBEEFC0000004 /* JobPlanner.swift in Sources */,
 				CC000001DEADBEEFC0000005 /* CrewSimulation.swift in Sources */,
 				CC000001DEADBEEF00000066 /* RundownView.swift in Sources */,
@@ -730,6 +737,7 @@
 				CC000001DEADBEEF00000061 /* MeasureUI.swift in Sources */,
 				CC000001DEADBEEF00000048 /* HeatMap.swift in Sources */,
 				CC000001DEADBEEF00000047 /* SurveyLayer.swift in Sources */,
+				CC000002DEADBEEFC0000010 /* ScanReplay.swift in Sources */,
 				CC000001DEADBEEFB0000002 /* RobotSurveyViewController.swift in Sources */,
 				CC000001DEADBEEFB0000001 /* RobotSurvey.swift in Sources */,
 				A9000001DEADBEEFB0000001 /* NextFlight.swift in Sources */,

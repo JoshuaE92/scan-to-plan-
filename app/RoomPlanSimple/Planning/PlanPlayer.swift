@@ -34,6 +34,7 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
     private var came: [Double] = []                                         // when each of them started flying in
     private var texture: TextureResource?, glowKey = "", glowAt = 0.0
     private var run: RetrievalRun?, plan: RetrievalPlan?, speed = 0.5, limit = 1000.0
+    private var sourceNow: (at: SIMD2<Float>, inContainer: Bool)?
 
     init(heat: HeatMapGrid, room: RoomLayout, floorY: Float) {
         self.heat = heat; self.room = room
@@ -76,7 +77,7 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
                 let start = run.people[k].now(0).at, ahead = run.people[k].now(1).at - start
                 go = simd_length(ahead) > 0.05 ? ahead : plan.source - start
             }
-            p.root.isEnabled = true
+            p.root.isEnabled = !tooClose([plan.door.x, plan.door.y + side])
             // New here: they fly in from the menu, where the first one was standing. The others follow
             if came.count <= k { came.append(CACurrentMediaTime() + 0.35 * Double(k)) }
             let land = SIMD3(plan.door.x, 0, plan.door.y + side)
@@ -121,6 +122,10 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
         for p in people { p.root.removeFromParent(); p.poleEntity.removeFromParent() }
         people = []
     }
+
+    /// Set while someone stands in the room (Walkthrough): a figure right in your face isn't drawn, or you'd see it from the inside
+    var you: SIMD2<Float>?
+    private func tooClose(_ p: SIMD2<Float>) -> Bool { you.map { simd_distance($0, p) < 0.6 } ?? false }
 
     /// Everything as it is `t` seconds after Play
     func show(_ t: Double) {
@@ -170,12 +175,13 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
         figure.pose(at: [at.x, 0, at.y], heading: simd_length(ahead) > 1e-3 ? simd_normalize(ahead) : SIMD2(1, 0), walked: far, speed: pace,
                     poleTo: working ? source : nil, busy: Float(t))
         figure.alarm(q.dose > limit * 1.0001)
-        figure.root.isEnabled = q.step != .out                              // they left; the dose is only counted up to the way in
+        figure.root.isEnabled = q.step != .out && !tooClose(at)                              // they left; the dose is only counted up to the way in
     }
 
     /// The radiation on the floor right now, from the same formula and walls as the engine. A new picture at most 10 times a second
     private func paintFloor(_ s: SIMD2<Float>, inContainer: Bool) {
         guard let plan else { return }
+        sourceNow = (s, inContainer)
         let key = String(format: "%.2f %.2f %.0f", s.x, s.y, plan.sourceRateAt1m) + "\(inContainer)", now = CACurrentMediaTime()
         guard key != glowKey, glowKey.isEmpty || now - glowAt > 0.1 else { return }
         glowKey = key; glowAt = now
@@ -204,6 +210,13 @@ private func mrem(_ microSv: Double) -> String { String(format: "%.0f", microSv 
         m.blending = .transparent(opacity: 1.0)
         glow.model?.materials = [m]
         glow.isEnabled = true
+    }
+
+    /// uSv/h where someone else stands right now (you, in Walkthrough), by the same formula as the floor colors
+    func doseRate(at p: SIMD2<Float>) -> Double {
+        guard let plan, let s = sourceNow else { return 0 }
+        let r = max(Double(simd_distance(p, s.at)), RadiationPhysics.minDistance), strength = plan.sourceRateAt1m * (s.inContainer ? LeadShield.transmission(thickness: plan.containerLead) : 1)
+        return strength * room.transmission(from: SIMD3(s.at.x, 1, s.at.y), to: SIMD3(p.x, 1, p.y)) / (r * r)
     }
 
     /// uSv/h -> color and opacity: one step per factor of ten, from 1 mrem/h (pale yellow) to 10,000 (dark red). Same scale as the Mac preview
@@ -405,6 +418,30 @@ extension RetrievalRun {
     /// Where the crew flies in from, and the way in, where the first one flies back from
     var menu: (() -> Transform?)? { get { stage.menu } set { stage.menu = newValue } }
     var wayIn: SIMD2<Float> { plan.door }
+    /// Where the one who's busy is right now, to keep an eye on them. nil = it isn't playing
+    var busyAt: SIMD2<Float>? {
+        guard playing, let run else { return nil }
+        return (run.people.map { $0.now(time) }.first { ![.waiting, .out].contains($0.step) })?.at
+    }
+    /// For whoever stands in the room while it plays: how fast time runs (0 = paused) and the limit per person
+    var pace: Double { playing && cheerLeft <= 0 ? rate : 0 }
+    var limit: Double { settings.doseLimitMicroSv }
+
+    /// The plan of a room, the same whether you look at it in Workspace or stand inside. nil = no readings, or the hot spot can't be reached
+    static func open(scan folder: URL, tags: [Tag], equipment: [EquipmentPlacement], floorY: Float, door: SIMD2<Float>, objective: SIMD2<Float>? = nil, keeps: Bool) -> PlanPlayer? {
+        guard let heat = try? SurveyFiles.readJSON(HeatMapGrid.self, from: folder.appendingPathComponent("heatmap.json")),
+              let layout = try? RoomLayout.load(from: folder.appendingPathComponent("room.json")) else { return nil }
+        let safe = layout.avoiding(tags).avoiding(equipment), file = folder.appendingPathComponent(RetrievalFile.name), saved = try? SurveyFiles.readJSON(RetrievalFile.self, from: file)
+        // The way in and the hot spot are the route's, so both plans talk about the same room
+        guard let hot = objective ?? RouteGrid(heat: heat, room: safe).planMission(entry: door, objective: nil)?.objective else { return nil }
+        let new = PlanPlayer(heat: heat, room: safe, floorY: floorY, door: door, source: hot, saved: saved)
+        if keeps {
+            new.onSave = { kept in
+                do { try SurveyFiles.writeJSON(kept, to: file); return true } catch { print("⚠️ Could not save job.json: \(error)"); return false }
+            }
+        }
+        return new
+    }
     var onClose: (() -> Void)?
     /// Keeps the plan with the room; false = it couldn't. nil = a finished room, nothing in it changes
     var onSave: ((RetrievalFile) -> Bool)?
@@ -454,7 +491,7 @@ extension RetrievalRun {
         var rows = [header]
         let ask = ["Where does the lead container go?", "Where is the source?", "Where do people come in?", "Where do the others wait?"][target.rawValue]
         rows.append(PlanCard.text(ask, .title3, bold: true))
-        rows.append(PlanCard.text(problem ?? "Tap the floor of the model.", color: problem == nil ? .lightGray : .systemOrange))
+        rows.append(PlanCard.text(problem ?? "Tap the floor.", color: problem == nil ? .lightGray : .systemOrange))
         rows.append(targets())
         if hasContainer { rows.append(PlanCard.button("Change numbers") { [weak self] in self?.numbers() }) }
         card.fill(rows)

@@ -83,3 +83,22 @@ Joshua flagged this on Dec 22. Be ready to answer: "How do you know when the AI 
 - If it stops halfway, finished labels stay and only the rest are asked next time.
 - COME BACK TO: test a numbered grid of 6 crops per request, to use about a sixth of the Groq allowance; score it against the one-at-a-time result (44/50). Don't use several accounts to get around the limit.
 - Framework works on the phone (Joshua, Dec 22): labels load in by themselves for every object.
+
+## LLM or neural network? (Dec 25, two AI researchers argued it out; Joshua hasn't decided yet)
+
+Both signed the same plan: **the LLM first, no training.**
+
+| On our public test photos | Phone model (MobileCLIP-S2) | CLIP ViT-B/32 | Groq LLM |
+|---|---|---|---|
+| First 50 (word list written after seeing the answers) | 46 | 46 | 44 |
+| 14 newer, clear | 11 | 12 | 13 |
+| 10 newer, unclear | 4 | 4 | 5 |
+
+Nobody has tested real scan crops yet. Main reasons: a phone model that lacks the right word gives a confident wrong name (a fire extinguisher became "compressed gas cylinder" at 98-99%), and most of the LLM work is already built. The phone model wins on offline use and on photos staying on site.
+
+1. Groq behind `ObjectLabeler`, 1 to 3 photos per request, answers saved with the scan, a person confirms. Key typed in and kept in Keychain, never in the repo. About 4-8 h.
+2. Apple's text reader for hazard words, offline. About 1-3 h.
+3. Backup: the saved answers, then naming by hand. If Groq's preview model goes away: a paid small model.
+4. CLIP on the phone only if 1 and 2 work on the phone by Dec 30, 3-5 h at most. Apple's MobileCLIP license is research-only, so it would be the LAION model, which still has to be converted.
+
+**What would flip it:** on 20 new prop photos, with the word list and cutoff fixed beforehand, CLIP is within 2 right names of the LLM and calls no more hazards ordinary.

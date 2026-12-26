@@ -64,10 +64,10 @@ In order:
   - [ ] 🍏 **The robot gives the briefing** (PRD S10). Done in the simulator: all six briefing moves, flying in and out, the idles on the menu. Next: check it in AR on the phone
   - [x] 🍏 "Can it get in?" on a placed machine in Workspace: it drives from a door to its spot and back out, or waits outside and the card says why and offers a door that works. Tap a ring to pick another door. (iPhone simulator only: **not on the phone yet**)
   - [x] 🍏 Less on screen: unconfirmed names are gray dots, a machine shows its name and one line (sizes under More), the route is three numbers, small print is one tap away. SIMULATED and "not a clearance" always stay. (iPhone simulator only: **not on the phone yet**)
-  - [ ] 🍏 The same playback in Walkthrough
-  - [ ] 🍏 **Present** in Walkthrough (PRD S7, part 1): the room shows itself. You're walked from stop to stop, the robot explains, every tag note is a stop. Works in the simulator only when Walkthrough is opened on its own. *Next:* **opened the normal way the picture freezes in the simulator** (the Workspace's 3D view still exists); check on the phone, fix if it happens there too. Then: following a route on screen, questions to the trainee
-  - [ ] 🍏 Walkthrough: buzz at the dose limit and a "how long can you stay" timer (asked for earlier, was missing here)
-  - [ ] 🍏 When a room opens, show where the scanning phone went (asked for earlier, was missing here)
+  - [x] 🍏 The same playback in Walkthrough (**Watch the plan**): you stand in the room, your view follows the worker until you look around, and you take dose from the carried source too. (iPhone simulator only: **not on the phone yet**)
+  - [ ] 🍏 **Present** in Walkthrough (PRD S7, part 1): the room shows itself, every tag note is a stop. Works in the simulator, look still to be judged. Next: questions to the trainee
+  - [x] 🍏 Walkthrough: alarm (buzz + red edge) on too hot floor and at the dose limit, and how long until the limit if you stay. (Simulator only: **the buzz itself can only be felt on the phone**)
+  - [x] 🍏 When a room opens, a drone flies the way the scan went, once. (iPhone simulator only: **not on the phone yet**)
 - [ ] Only if everything above is done: detector or map uncertainty
 
 ✅ **Checkpoint D:** the whole demo works on the phone with these in it. **Feature freeze Jan 2 in the evening**, then fallback video #2.
