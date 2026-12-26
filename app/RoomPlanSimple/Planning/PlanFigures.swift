@@ -20,11 +20,13 @@ import simd
     let root = Entity()
     /// See-through, so whoever shows it sets its draw order: after the floor colors
     let shadow: ModelEntity
-    private let float = Entity(), head = Entity(), hands: [ModelEntity]
-    private let body: ModelEntity, eyes: [ModelEntity], pole: ModelEntity
+    let float = Entity(), head = Entity(), hands: [ModelEntity]              // also moved by GuideIdles.swift
+    let body: ModelEntity
+    private let eyes: [ModelEntity], pole: ModelEntity
     private let color: EquipmentColor
     private var alarmed = false
-    private static let helmet = SIMD3<Float>(0.29, 0.275, 0.29), helmetY: Float = 1.37, glow = EquipmentModels.color(0.55, 0.93, 1)
+    static let helmetY: Float = 1.37
+    private static let helmet = SIMD3<Float>(0.29, 0.275, 0.29), glow = EquipmentModels.color(0.55, 0.93, 1)
 
     /// `stripe` = the color that tells people apart
     init(stripe: EquipmentColor) {
@@ -124,8 +126,13 @@ import simd
     }
 
     /// On the menu: small, upright on the screen and facing you. `spot` = where, turned so its +x points at you
-    func stand(on spot: Transform, time: Double, cheer: Float, wave: Float) {
-        inside(spot) { wait(at: .zero, look: [5, Self.helmetY, 0], time: time, cheer: cheer, wave: wave) }
+    /// `extra` = something laid over that (GuideIdles.swift)
+    func stand(on spot: Transform, time: Double, cheer: Float, wave: Float, extra: () -> Void = {}) {
+        inside(spot) {
+            wait(at: .zero, look: [5, Self.helmetY, 0], time: time, cheer: cheer, wave: wave)
+            whole()
+            extra()
+        }
     }
 
     /// Between the menu and the room. `ahead` = the way they face, in the room's frame
@@ -212,12 +219,20 @@ import simd
     /// The shadow stays on the floor and fades out as they go up
     private func groundShadow(_ height: Float) {
         root.scale = .one                                                   // on a floor they're always life size
+        whole()
         shadow.position.y = 0.045 - height
         shadow.isEnabled = height < 2
         shadow.scale = SIMD3(repeating: max(1 - height / 2, 0.01))
     }
 
-    private func openEyes(_ open: Float) { for e in eyes { e.scale = [0.25, 1.35 * open, 0.85] } }
+    /// An idle that was cut short may have left a part hidden, bigger or off its place
+    private func whole() {
+        head.position.y = Self.helmetY
+        for h in hands { h.scale = .one }
+        for part in [body, head] + hands where !part.isEnabled { part.isEnabled = true }
+    }
+
+    func openEyes(_ open: Float) { for e in eyes { e.scale = [0.25, 1.35 * open, 0.85] } }
 
     /// Over the limit: the body and the eyes turn red
     func alarm(_ on: Bool) {

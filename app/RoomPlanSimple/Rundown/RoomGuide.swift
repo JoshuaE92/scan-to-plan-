@@ -1,7 +1,8 @@
 /*
 Scan-to-Plan addition: the little robot who works with you.
 
- - They live on the SCREEN, standing on the menu, out of the room's way. Tap them to make a plan.
+ - They live on the SCREEN, standing on the menu, out of the room's way. Tap them to make a plan. Left alone, they pass the time
+   (GuideIdles.swift) and in the end nod off.
  - The Rundown: they fly into the room, act out what the card says, and fly back to the menu when it closes. They never say anything
    themselves: the words are the Rundown's (RoomFacts.swift, plain code from the scan), so nothing here can be made up.
  - A plan (PlanPlayer.swift): they fly to the way in and stay for the whole plan. One trip in, one trip out.
@@ -45,6 +46,11 @@ enum Flight {
     private var trip: (since: Double, seconds: Double, from: SIMD2<Float>, to: SIMD2<Float>, over: Float)?
     private var step: RundownStep?, place: SIMD2<Float>?, actingFrom: Double?
     private var firstSeen: Double?, cheerFrom = -10.0
+    // Passing the time
+    private lazy var props = IdleProps(on: figure.root)
+    private var idle: (kind: GuideIdle, since: Double)?, bag: [GuideIdle] = [], lastIdle: GuideIdle?, played = 0
+    private var nextIdle = 0.0, lastTouch = 0.0, asleepFrom: Double?, wokeAt = -10.0
+    private static let sleepsAfter = 60.0
 
     /// `floor` = the heat map, because it knows which floor was scanned
     init(floorY: Float, room: RoomLayout?, floor: HeatMapGrid?) {
@@ -57,7 +63,37 @@ enum Flight {
 
     var isBriefing: Bool { step != nil }
 
-    func cheer() { if !UIAccessibility.isReduceMotionEnabled { cheerFrom = CACurrentMediaTime() } }
+    /// You touched the screen, anywhere
+    func touched() {
+        let now = CACurrentMediaTime()
+        if asleepFrom != nil { asleepFrom = nil; wokeAt = now }
+        lastTouch = now
+        nextIdle = max(nextIdle, now + 6)
+    }
+
+    /// Between idles the pauses get longer, and the same one never comes twice in a row
+    private func passTime(_ now: Double, busy: Bool) {
+        #if DEBUG
+        // To look at them all, one after the other: set GUIDE_IDLES=1 in the scheme's environment
+        if ProcessInfo.processInfo.environment["GUIDE_IDLES"] != nil, asleepFrom == nil, now - wokeAt > 2 {
+            if let playing = idle, Float(now - playing.since) < playing.kind.seconds + 0.4 { return }
+            if played < GuideIdle.allCases.count { idle = (GuideIdle.allCases[played], now); played += 1 } else { idle = nil; asleepFrom = now; played = 0 }
+            return
+        }
+        #endif
+        if busy { idle = nil; asleepFrom = nil; nextIdle = now + 8; lastTouch = now; props.hide(); return }
+        if let playing = idle {
+            if Float(now - playing.since) >= playing.kind.seconds { idle = nil; props.hide(); nextIdle = now + 9 + 5 * Double(min(played, 4)) + .random(in: 0...3) }
+            return
+        }
+        if asleepFrom == nil, now - lastTouch > Self.sleepsAfter { asleepFrom = now }
+        guard asleepFrom == nil, now >= nextIdle, now - wokeAt > 2 else { return }
+        if bag.isEmpty { bag = GuideIdle.allCases.shuffled(); if bag.last == lastIdle { bag.swapAt(0, bag.count - 1) } }
+        let next = bag.removeLast()
+        idle = (next, now); lastIdle = next; played += 1
+    }
+
+    func cheer() { idle = nil; if !UIAccessibility.isReduceMotionEnabled { cheerFrom = CACurrentMediaTime() } }
 
     /// The Rundown moved to another point
     func explain(_ new: RundownStep, eye: SIMD3<Float>) {
@@ -74,11 +110,13 @@ enum Flight {
         at = spot; flight = nil; trip = nil
     }
 
-    /// Every frame while they're shown. `menu` = their place on the screen, `door` = the way in
-    func tick(menu: Transform, door: SIMD2<Float>, eye world: SIMD3<Float>) {
+    /// Every frame while they're shown. `menu` = their place on the screen, `door` = the way in, `busy` = you're doing something, so no idles
+    func tick(menu: Transform, door: SIMD2<Float>, eye world: SIMD3<Float>, busy: Bool) {
         let now = CACurrentMediaTime(), eye = root.convert(position: world, from: nil), still = UIAccessibility.isReduceMotionEnabled
         let goal = step == nil ? nil : place ?? trip?.to ?? at ?? flight?.to ?? door       // a point without its own spot: they stay where they are
         if still { at = goal; flight = nil; trip = nil }
+
+        if goal != nil || flight != nil || at != nil { idle = nil; asleepFrom = nil; props.hide(); lastTouch = now; nextIdle = now + 8 }
 
         // 1. Between the menu and the room
         if (goal == nil) != ((flight.map { $0.to } ?? at) == nil) {
@@ -97,11 +135,17 @@ enum Flight {
         }
         // 2. On the menu. The first time they come up from behind it and wave
         guard let goal, let here = at else {
-            if firstSeen == nil { firstSeen = now }
+            if firstSeen == nil { firstSeen = now; lastTouch = now; nextIdle = now + 9 }
             let since = Float(now - firstSeen!), wave = (since - 0.6) / 1.8, cheer = Float(now - cheerFrom)
             var spot = menu
             if !still { spot.translation -= menu.rotation.act([0, 1, 0]) * (PersonFigure.height * menu.scale.x * 1.1 * (1 - Flight.smooth(since / 0.6))) }
-            figure.stand(on: spot, time: now, cheer: cheer < 1 ? cheer : 0, wave: !still && wave > 0 && wave < 1 ? wave : 0)
+            figure.stand(on: spot, time: now, cheer: cheer < 1 ? cheer : 0, wave: !still && wave > 0 && wave < 1 ? wave : 0) {
+                guard !still, wave >= 1, cheer >= 1 else { props.hide(); return }
+                passTime(now, busy: busy)
+                if let idle { figure.play(idle.kind, Float(now - idle.since), props) }
+                else if let asleepFrom { figure.sleep(Float(now - asleepFrom), props) }
+                else if now - wokeAt < 1.2 { figure.wakeUp(Float(now - wokeAt), props) }
+            }
             return
         }
         // 3. From one place in the room to the next

@@ -224,6 +224,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         drawPan.addTarget(self, action: #selector(handleDrawPan(_:)))
         arView.addGestureRecognizer(drawPan)
 
+        let watcher = TouchWatcher { [weak self] in self?.guide?.touched() }
+        view.addGestureRecognizer(watcher)
+
         // Every frame: turn the tag labels to face the camera so they read from any side
         updateSubscription = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] _ in
             self?.faceLabels()
@@ -1101,7 +1104,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         guard let guide else { return }
         guard player == nil, let wayIn, let menu = menuSpot() else { guide.root.isEnabled = false; return }
         guide.root.isEnabled = true
-        guide.tick(menu: menu, door: wayIn, eye: eye)
+        guide.tick(menu: menu, door: wayIn, eye: eye, busy: dock.openPanel != nil || dock.mode != nil || equipment?.isWaitingForTap == true)
     }
 
     private func tappedCrew(at point: CGPoint) -> Bool {
@@ -2047,4 +2050,15 @@ extension UIFont {
     func withWeight(_ weight: UIFont.Weight) -> UIFont {
         UIFont.systemFont(ofSize: pointSize, weight: weight)
     }
+}
+
+/// Tells that a finger touched the screen, and leaves the touch to everyone else
+private final class TouchWatcher: UIGestureRecognizer {
+    private let onTouch: () -> Void
+    init(_ onTouch: @escaping () -> Void) {
+        self.onTouch = onTouch
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false; delaysTouchesEnded = false
+    }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { onTouch(); state = .failed }
 }
