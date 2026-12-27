@@ -70,7 +70,7 @@ In order:
   - [x] 🍏 The same playback in Walkthrough (**Watch the plan**): you stand in the room, your view follows the worker until you look around, and you take dose from the carried source too. (iPhone simulator only: **not on the phone yet**)
   - [ ] 🍏 **Present** in Walkthrough (PRD S7, part 1): the room shows itself, every tag note is a stop. Works in the simulator, look still to be judged. Next: questions to the trainee
   - [x] 🍏 Walkthrough: alarm (buzz + red edge) on too hot floor and at the dose limit, and how long until the limit if you stay. (Simulator only: **the buzz itself can only be felt on the phone**)
-  - [x] 🍏 When a room opens, a drone flies the way the scan went, once. (iPhone simulator only: **not on the phone yet**)
+  - [x] 🍏 The first time a room opens, Poppy turns into a drone and flies the way the scan went; the room builds up where the scan camera looked. Again from the ••• menu. (iPhone simulator only: **not on the phone yet**)
 - [ ] 🍏 **Stress test and fixes** (Dec 25): three testers (one breaks it, one questions it, one has never seen it) went through the app, and everything they found was fixed. Done in the simulator and in the self-tests. *Done when:* the same tour works on the phone in AR
 - [ ] Only if everything above is done: detector or map uncertainty
 
