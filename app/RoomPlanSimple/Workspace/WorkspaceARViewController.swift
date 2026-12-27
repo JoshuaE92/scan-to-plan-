@@ -104,7 +104,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var tableTransform: Transform?            // the model's place/turn/size before switching to life size
     /// The layer toggles. Defaults keep the view clean: the raw dots and the walk trail start OFF.
     private var lentTo: WalkthroughViewController?          // it draws in our 3D view right now (devices without AR)
-    private var replay: ScanReplay?, replayed = false       // the way the scan was made, once per opening
+    private var replay: ScanReplay?                         // the way the scan was made: by itself once per room, then from the menu
     private var layerOn: [String: Bool] = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Route": true, "Tags": true, "Equipment": true]
     private let layerNames = ["Room", "Heat map", "Readings", "Walk path", "Route", "Tags", "Equipment"]
     private static let surveyLayerNames: [String: String] = ["Heat map": "HeatMapLayer", "Readings": "ReadingsLayer",
@@ -339,14 +339,18 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         tellDamage()
     }
 
-    /// The first time the room is up: where the scan went, before you do anything with it
-    private func replayScan(then hint: String) {
-        guard !replayed, !UIAccessibility.isReduceMotionEnabled, let survey, let roomContent, let new = ScanReplay(survey.readings.map(\.position)) else { return }
-        replayed = true
+    /// The first time you open this room: how the scan was made, before you do anything with it. After that only when you ask (`again`)
+    private func replayScan(then hint: String, again: Bool = false) {
+        let seen = UserDefaults.standard.stringArray(forKey: "replayedScans") ?? []
+        let made = RoomInfo.load(from: scan.home).copiedFrom ?? scan.name          // a copy is the same scan
+        guard again || !seen.contains(made), isOn("Room"), !UIAccessibility.isReduceMotionEnabled, let survey, let roomContent, let new = ScanReplay(survey.readings, in: roomContent, floorY: RoomModelBuilder.floorY(of: room),
+              layout: try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json")), photos: (KeyframeLookup.load(scanFolder: scan.url) ?? KeyframeLookup.load(scanFolder: scan.home))?.frames ?? []) else { return }
+        if !seen.contains(made) { UserDefaults.standard.set(seen + [made], forKey: "replayedScans") }
         replay = new
+        guide?.fly(new)
         roomContent.addChild(new.root)
-        say("This is the way the scan was made. Real sites would send a drone or robot.")
-        new.onEnd = { [weak self] in self?.replay = nil; if self?.dock.hint?.hasPrefix("This is the way the scan was made") == true { self?.say(hint, fades: true) } }
+        say("This is the way the scan was made. Real sites would send a drone or robot." + (again ? "" : " To see it again, use the ••• menu."))
+        new.onEnd = { [weak self] in self?.replay = nil; self?.guide?.landed(); if self?.dock.hint?.hasPrefix("This is the way the scan was made") == true { self?.say(hint, fades: true) } }
     }
 
     /// Where a tap puts the model. Best answer first:
@@ -538,6 +542,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         dock.onTap(dock.replaceButton) { [weak self] in self?.replaceTapped() }
         for button in [dock.labelsButton, dock.earlyLabelsButton] { dock.onTap(button) { [weak self] in self?.labelsTapped() } }
         for button in [dock.walkButton, dock.earlyWalkButton] { dock.onTap(button) { [weak self] in self?.walkTapped() } }
+        dock.onAnyButton = { [weak self] in self?.replay?.end() }        // the room is all there before the button does its work
         dock.onCancelMode = { [weak self] in self?.leaveModes() }
 
         // Layers
@@ -884,8 +889,17 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             done([UIAction(title: live ? (LiveSession.shared.role == .host ? "Stop working together" : "Leave the live room") : "Work together",
                            image: UIImage(systemName: live ? "person.2.slash" : "person.2")) { [weak self] _ in live ? self?.leaveLive() : self?.startLive() }])
         }
+        let how = UIDeferredMenuElement.uncached { [weak self] done in
+            let can = self?.placedAnchor != nil && self?.survey != nil && self?.player == nil && self?.isOn("Room") == true && !UIAccessibility.isReduceMotionEnabled
+            done([UIAction(title: "Show how it was scanned", image: UIImage(systemName: "play.circle"), attributes: can ? [] : .disabled) { [weak self] _ in
+                guard let self else { return }
+                self.endRundown(); self.endAsk(); self.leaveModes(); self.dock.show(nil)
+                self.replayScan(then: Self.hasAR ? Self.moveHint : Self.orbitHint, again: true)
+            }])
+        }
         let menu = UIMenu(children: [
             together,
+            how,
             UIAction(title: "Who did what", image: UIImage(systemName: "person.crop.circle.badge.clock")) { [weak self] _ in self?.activityTapped() },
             UIAction(title: "Versions", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.showVersions() },
             UIAction(title: "Make a copy", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.copyTapped() },
@@ -1247,7 +1261,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             askHint = b
         }
         guard let askHint else { return }
-        askHint.isHidden = (askHintIsOver && !UIAccessibility.isVoiceOverRunning) || dock.isHidden || dock.openPanel != nil || dock.mode != nil
+        askHint.isHidden = replay != nil || (askHintIsOver && !UIAccessibility.isVoiceOverRunning) || dock.isHidden || dock.openPanel != nil || dock.mode != nil
         askHint.sizeToFit()
         askHint.center = CGPoint(x: view.bounds.maxX - 52, y: menuTop - 84)
     }

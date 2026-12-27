@@ -159,6 +159,7 @@ final class WorkspaceDock: UIStackView {
     var mode: Mode? { didSet { showMode(); refresh() } }
     var onCancelMode: (() -> Void)?
     private(set) var openPanel: Panel?
+    var onAnyButton: (() -> Void)?
 
     private let hintLabel = UILabel()
     private let routeRows = UIStackView()
@@ -217,6 +218,7 @@ final class WorkspaceDock: UIStackView {
         for (button, panel) in [(layersButton, Panel.layers), (routeButton, .route), (toolsButton, .tools)] {
             button.addAction(UIAction { [weak self] _ in
                 guard let self else { return }
+                self.onAnyButton?()
                 self.show(self.openPanel == panel ? nil : panel)
             }, for: .touchUpInside)
         }
@@ -243,6 +245,7 @@ final class WorkspaceDock: UIStackView {
     /// Every button except the panel openers: close the open panel (so the model is in view), then do its job
     func onTap(_ button: IconButton, _ action: @escaping () -> Void) {
         button.addAction(UIAction { [weak self] _ in
+            self?.onAnyButton?()
             self?.show(nil)
             action()
         }, for: .touchUpInside)

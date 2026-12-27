@@ -67,6 +67,32 @@ check("box corners follow the object's position and turn", bc.count == 8
       && abs(bc.map(\.x).min()! - 3) < 0.001 && abs(bc.map(\.x).max()! - 7) < 0.001
       && abs(bc.map(\.z).min()! + 1) < 0.001 && abs(bc.map(\.z).max()! - 1) < 0.001)
 
+// ScanGaze: when did the scan first see a spot? A walk along +x, one stop per meter and second
+let stops: [SIMD3<Float>] = (0..<8).map { [Float($0), 0, 0] }, seconds = (0..<8).map { Double($0) }
+let guessed = ScanGaze(points: stops, times: seconds, frames: [])
+check("gaze: no photos = it says the look is a guess, along the walk", guessed.isGuessed && guessed.looks.allSatisfy { $0.x > 0.99 })
+check("gaze: a spot far ahead is seen once it's in reach", guessed.firstSeen([7, 0, 0], room: nil).stop == 2)
+check("gaze: a spot behind the walk still gets its closest stop", guessed.firstSeen([-3, 0, 0], room: nil).stop == 0)
+check("gaze: a spot at the side isn't seen from ahead of it", guessed.firstSeen([6, 0, 4], room: nil).stop > 1)
+var wall = RoomLayout()
+wall.walls = [Segment2D(a: [4.5, -5], b: [4.5, 5])]
+check("gaze: a wall blocks the view until you're past it", guessed.firstSeen([6, 0, 0], room: wall).stop == 5)
+check("gaze: the wall itself is seen from this side", guessed.firstSeen([4.5, 0, 0], room: wall).stop == 0)
+wall.gaps = [Segment2D(a: [4.5, -1], b: [4.5, 1])]
+check("gaze: an open doorway doesn't block it", guessed.firstSeen([5, 0, 0], room: wall).stop == 0)
+// With photos: the camera looks down -x (backwards) the whole walk, and photo times start at another number
+func shot(_ t: Double, turn: Float) -> KeyframeLookup.Frame {
+    let c = cos(turn), s = sin(turn)
+    return try! JSONDecoder().decode(KeyframeLookup.Frame.self, from: Data("""
+    {"index":0,"t":\(t),"file":"k.jpg","transform":[\(c),0,\(-s),0, 0,1,0,0, \(s),0,\(c),0, 0,0,0,1],"fx":500,"fy":500,"cx":500,"cy":400}
+    """.utf8))
+}
+let back = ScanGaze(points: stops, times: seconds, frames: [shot(2, turn: .pi / 2)])
+check("gaze: the photos say where it looked, not the walk", !back.isGuessed && back.looks.allSatisfy { $0.x < -0.99 })
+check("gaze: walking backwards, a spot ahead is seen only when it's close", back.firstSeen([5, 0, 0], room: nil).stop == 5)
+let turning = ScanGaze(points: stops, times: seconds, frames: [shot(2, turn: .pi / 2), shot(6, turn: -.pi / 2)])
+check("gaze: each stop uses the photo nearest in time", turning.looks[1].x < -0.99 && turning.looks[4].x > 0.99)
+
 // Optional real-data check: tools/tests/run_keyframe_selftest.sh <scan> x y z
 let args = CommandLine.arguments
 if args.count >= 5, let x = Float(args[2]), let y = Float(args[3]), let z = Float(args[4]) {

@@ -54,6 +54,9 @@ enum Flight {
     private var idle: (kind: GuideIdle, since: Double)?, bag: [GuideIdle] = [], lastIdle: GuideIdle?, played = 0
     private var nextIdle = 0.0, lastTouch = 0.0, asleepFrom: Double?, wokeAt = -10.0
     private static let sleepsAfter = 60.0
+    // Showing how the scan was made (ScanReplay.swift): then they're a drone, and the replay says where they are
+    private lazy var form = DroneForm(figure)
+    private var scan: ScanReplay?, unfolds: Double?
 
     init(floorY: Float, spots: GuideSpots) {
         self.spots = spots
@@ -154,9 +157,28 @@ enum Flight {
         return resting?.spot
     }
 
+    func fly(_ replay: ScanReplay) { finish(); idle = nil; props.hide(); at = nil; flight = nil; trip = nil; unfolds = nil; scan = replay }
+
+    /// It's over. Cut short, they fly home from where they are and change back on the way
+    func landed() {
+        guard scan != nil else { return }
+        scan = nil
+        let now = CACurrentMediaTime()
+        firstSeen = now - 10; lastTouch = now; nextIdle = now + 9
+        if form.amount > 0.1 { unfolds = now; flight = (now, figure.root.transform, nil) } else { form.set(0, time: now); cheer() }
+    }
+
     /// Every frame while they're shown. `menu` = their place on the screen, `door` = the way in, `busy` = you're doing something, so no idles
     func tick(menu: Transform, door: SIMD2<Float>, eye world: SIMD3<Float>, busy: Bool) {
         let now = CACurrentMediaTime(), eye = root.convert(position: world, from: nil), still = UIAccessibility.isReduceMotionEnabled
+        if let scan { scan.pose(figure, form, menu: menu, eye: eye, comesUp: firstSeen == nil, time: now); return }
+        defer {
+            if let since = unfolds {
+                let left = 1 - Float((now - since) / 0.5)
+                form.set(max(left, 0), time: now)
+                if left <= 0 { unfolds = nil }
+            }
+        }
         let goal = step == nil ? nil : place ?? trip?.to ?? at ?? flight?.to ?? rest(by: door, eye: eye)       // a point without its own spot: they stay where they are
         if still { at = goal; flight = nil; trip = nil }
 

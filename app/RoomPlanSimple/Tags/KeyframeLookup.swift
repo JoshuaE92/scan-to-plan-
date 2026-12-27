@@ -133,3 +133,57 @@ struct KeyframeLookup {
         return best?.match
     }
 }
+
+/// "When did the scan first see this spot?" Used by ScanReplay, so the room builds up the way it was scanned.
+/// The scan is a list of stops, each with a place and the way the camera looked from there.
+struct ScanGaze {
+    let points: [SIMD3<Float>], looks: [SIMD3<Float>]     // same count; looks have length 1
+    let isGuessed: Bool                                    // no saved photos: we assume the camera looked where it was going
+    let reach: Float = 5                                   // meters: RoomPlan's own range
+    let near: Float = 0.8                                  // this close counts as seen whichever way the camera looked
+    private let minCos: Float
+
+    /// `times` and the photos' own times both start at the beginning of the scan, but not at the same number, so each counts from its first
+    init(points: [SIMD3<Float>], times: [Double], frames: [KeyframeLookup.Frame]) {
+        self.points = points
+        let usable = frames.filter { $0.transform.count == 16 && $0.transform.allSatisfy(\.isFinite) }
+        isGuessed = usable.isEmpty
+        if let first = usable.first, let start = times.first {
+            var k = 0
+            looks = times.map { t in
+                while k + 1 < usable.count, abs(usable[k + 1].t - first.t - (t - start)) <= abs(usable[k].t - first.t - (t - start)) { k += 1 }
+                let back = usable[k].cameraToWorld.columns.2                    // the camera looks down its own -z
+                return simd_normalize(-SIMD3(back.x, back.y, back.z))
+            }
+            minCos = cos(40 * .pi / 180)
+        } else {
+            var last = SIMD3<Float>(0, 0, 1)
+            looks = points.indices.map { i in
+                let way = points[min(i + 4, points.count - 1)] - points[max(i - 2, 0)], flat = SIMD3(way.x, 0, way.z)
+                if simd_length(flat) > 0.05 { last = simd_normalize(flat) }
+                return last
+            }
+            minCos = cos(50 * .pi / 180)
+        }
+    }
+
+    /// The first stop with `p` in view, and how far away it was. Walls block the view, open doorways don't.
+    /// A spot that was never in view gets the closest stop (on this side of the walls if there is one), so nothing stays missing.
+    func firstSeen(_ p: SIMD3<Float>, room: RoomLayout?) -> (stop: Int, distance: Float) {
+        func isClear(_ from: SIMD3<Float>, _ d: Float) -> Bool {
+            guard let room, d > 0.2 else { return true }
+            let q = p + (from - p) * min(0.2 / d, 0.5)                          // a little back, so a spot ON a wall doesn't count that wall
+            return room.wallsCrossed(from: SIMD2(from.x, from.z), to: SIMD2(q.x, q.z)) == 0
+        }
+        var closest = (stop: 0, distance: Float.greatestFiniteMagnitude), closestClear: (stop: Int, distance: Float)?
+        for i in points.indices {
+            let way = p - points[i], d = simd_length(way)
+            if d < closest.distance { closest = (i, d) }
+            let inView = d <= reach && (d < near || simd_dot(way, looks[i]) >= minCos * d)
+            guard inView || d < (closestClear?.distance ?? .greatestFiniteMagnitude), isClear(points[i], d) else { continue }
+            if inView { return (i, d) }
+            closestClear = (i, d)
+        }
+        return closestClear ?? closest
+    }
+}
