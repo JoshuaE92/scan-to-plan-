@@ -35,6 +35,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var openedAt = Date()
     private var lastPlaceCheck = 0.0
     private var surfaceSeen = false
+    private var waitingTap: (point: CGPoint, since: Double)?    // tapped before there was a surface: placed there as soon as there is one
+    private var heights: [Float] = []                           // the last estimated heights at that point: do they agree?
     private static let log = Logger(subsystem: "ScanToPlan", category: "Opening")
     private let dock = WorkspaceDock()                   // the bar, its panels, and everything that sits above it (WorkspaceBar.swift)
     private var hintFade: DispatchWorkItem?
@@ -306,9 +308,22 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
 
         let point = gesture.location(in: arView)
-        guard let spot = placeSpot(at: point) else { return }       // the hint above the bar already says why
+        waitingTap = (point, CACurrentMediaTime())
+        heights = []
+        placeIfReady()
+    }
 
-        place(at: spot.transform, hint: spot.isFloating ? "No surface there, so it's floating. Drag to move it, or use Tools, Place again near the floor or a table." : Self.moveHint)
+    /// Only ever on a real surface. From Dec 22 to 27 a tap without one put the model in the air, 1 m away: in front of or
+    /// behind the real table, it seemed to slide along when you walked. Now the tap is remembered until the surface is there.
+    private func placeIfReady() {
+        guard let tap = waitingTap, placedAnchor == nil, case .normal? = arView.session.currentFrame?.camera.trackingState,
+              let hit = surface(at: tap.point) else { return }
+        if hit.target != .existingPlaneGeometry {                     // only an estimate: wait until 3 in a row agree
+            heights = heights.suffix(2) + [hit.worldTransform.columns.3.y]
+            guard heights.count == 3, heights.max()! - heights.min()! < 0.02 else { return }
+        }
+        waitingTap = nil
+        place(at: hit.worldTransform, hint: Self.moveHint)      // a fixed point: ARKit keeps shifting its own surfaces a little
     }
 
     private func place(at transform: simd_float4x4, hint: String) {
@@ -349,27 +364,15 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         new.onEnd = { [weak self] in self?.replay = nil; if self?.dock.hint?.hasPrefix("This is the way the scan was made") == true { self?.say(hint, fades: true) } }
     }
 
-    /// Where a tap puts the model. Best answer first:
-    ///   1. a surface ARKit has confirmed   2. one it's guessing at   3. a confirmed surface, continued past its edge
-    ///   4. nothing found: in the air, 1 m away, so a tap still works
-    /// nil only while the phone doesn't know where it is yet (just started, too dark, moving too fast).
-    private func placeSpot(at point: CGPoint) -> (transform: simd_float4x4, isFloating: Bool)? {
-        guard case .normal? = arView.session.currentFrame?.camera.trackingState else { return nil }
-        if let surface = surface(at: point) { return (surface, false) }
-        guard let ray = arView.ray(through: point) else { return nil }
-        var place = matrix_identity_float4x4                          // level, whatever way the phone is tilted
-        let p = ray.origin + simd_normalize(ray.direction)
-        place.columns.3 = SIMD4(p.x, min(p.y, ray.origin.y - 0.35), p.z, 1)      // below eye level, to look down on it
-        return (place, true)
-    }
-
-    private func surface(at point: CGPoint) -> simd_float4x4? {
+    /// The real surface at a point on the screen: one ARKit has confirmed, else its estimate from what it sees right there.
+    /// Not a confirmed surface stretched past its edge: that could be the floor, seen "through" a table.
+    private func surface(at point: CGPoint) -> ARRaycastResult? {
         let camera = arView.cameraTransform.translation
-        for target in [ARRaycastQuery.Target.existingPlaneGeometry, .estimatedPlane, .existingPlaneInfinite] {
+        for target in [ARRaycastQuery.Target.existingPlaneGeometry, .estimatedPlane] {
             for hit in arView.raycast(from: point, allowing: target, alignment: .horizontal) {
                 let p = hit.worldTransform.columns.3
-                // Not the ceiling, and not a floor stretched to the horizon
-                if p.y < camera.y, simd_distance(SIMD3(p.x, p.y, p.z), camera) < 6 { return hit.worldTransform }
+                // Not the ceiling, and nothing across the room
+                if p.y < camera.y, simd_distance(SIMD3(p.x, p.y, p.z), camera) < 6 { return hit }
             }
         }
         return nil
@@ -387,6 +390,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         let now = CACurrentMediaTime()
         guard now - lastPlaceCheck > 0.25 else { return }
         lastPlaceCheck = now
+        placeIfReady()
+        guard placedAnchor == nil else { return }
         var text = Self.placeHint
         switch state {
         case .normal:
@@ -394,7 +399,12 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                 surfaceSeen = true
                 Self.log.info("first surface after \(Date().timeIntervalSince(self.openedAt), format: .fixed(precision: 2)) s")
             }
-            text = surfaceSeen ? "Surface found. Tap where you want the model." : "Point at the floor or a table and tap. No surface yet? Tap anyway."
+            if let waitingTap {
+                text = now - waitingTap.since < 6 ? "Finding the surface. Move the phone slowly from side to side."
+                    : "Still no surface there. Tap a spot with some pattern: paper, wood or a rug, not a shiny or plain one."
+            } else {
+                text = surfaceSeen ? "Surface found. Tap where you want the model." : "Point at the floor or a table and tap where you want the model."
+            }
         case .limited(.insufficientFeatures): text = "Hard to see here. Try more light, or point at something with a pattern or edges."
         case .limited(.excessiveMotion): text = "Move the phone a little slower."
         default: break
@@ -502,6 +512,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         chosenObjective = nil
         dock.isPlaced = false
         surfaceSeen = false
+        waitingTap = nil
         if Self.hasAR { say(Self.placeHint) } else { place(at: matrix_identity_float4x4, hint: Self.orbitHint) }
     }
 
