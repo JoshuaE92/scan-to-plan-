@@ -321,6 +321,34 @@ do {
     } else { check("a machine parked on their way: it says it can't be done", was) }
 }
 
+// Several plans in one room (SavedPlans)
+do {
+    func kept(_ people: Int, _ dose: Double, pole: Float = 2, at c: SIMD2<Float> = nearSpot) -> RetrievalFile {
+        var p = plan(c); p.poleLength = pole
+        return RetrievalFile(plan: p, limit: 1000, walkingSpeed: 0.5, people: people, highestDose: dose, saved: "")
+    }
+    // What the app wrote before a room could have more than one: no id, no name, no others
+    let old = "{\"note\":\"\",\"plan\":" + String(data: try! JSONEncoder().encode(plan(nearSpot)), encoding: .utf8)! + ",\"limit\":1000,\"walkingSpeed\":0.5,\"people\":1,\"highestDose\":800,\"saved\":\"2026-12-25T12:00:00Z\"}"
+    var s = SavedPlans(try! JSONDecoder().decode(RetrievalFile.self, from: Data(old.utf8)))
+    check("a plan saved by an older app is still there", s.all.count == 1 && s.all[0].name == "1 person" && s.all[0].plan == plan(nearSpot) && s.all[0].mostAnyone == 800)
+    s.add(kept(2, 500)); s.add(kept(1, 700, pole: 3)); s.add(kept(1, 900, at: cornerSpot)); s.add(kept(1, 901, at: cornerSpot))
+    check("names say what's different", s.all.map { $0.name! } == ["1 person", "2 people", "1 person, 3 m pole", "1 person, container moved", "1 person, container moved (2)"], "\(s.all.map { $0.name! })")
+    let back = SavedPlans(try! JSONDecoder().decode(RetrievalFile.self, from: JSONEncoder().encode(s.file!)))
+    check("all of them come back from the file, in order", back.all.map(\.id) == s.all.map(\.id) && back.all.map(\.name) == s.all.map(\.name) && zip(back.all, s.all).allSatisfy { $0.plan == $1.plan })
+    check("no two have the same id", Set(s.all.map(\.id)).count == 5)
+    s.makeTeams(s.all[1].id)
+    check("the team's plan is the one Finish and trainings read", s.file!.people == 2 && s.file!.others!.count == 4)
+    s.rename(s.all[0].id, "  "); check("an empty name changes nothing", s.all[0].name == "2 people")
+    s.rename(s.all[0].id, " Night crew "); check("rename", s.all[0].name == "Night crew")
+    for p in s.all { s.remove(p.id) }
+    check("the last one deleted: nothing left to write", s.file == nil)
+    s.add(kept(1, 1500)); s.add(kept(2, 1200)); s.add(kept(3, 800))
+    check("a plan that works takes over from one over the limit", s.all[0].people == 3 && s.all.count == 3 && !s.all[0].isOver)
+    s.update(s.all[0].id, kept(3, 1300))
+    check("new numbers keep the name", s.all[0].name == "3 people" && s.all[0].highestDose == 1300)
+    check("found again only when it's exactly the same plan", s.match(plan(nearSpot), limit: 1000, speed: 0.5) != nil && s.match(plan(nearSpot), limit: 2000, speed: 0.5) == nil)
+}
+
 // What if
 do {
     let mine = plan(nearSpot), now = try! RetrievalSimulator.run(mine, grid: grid, room: room)

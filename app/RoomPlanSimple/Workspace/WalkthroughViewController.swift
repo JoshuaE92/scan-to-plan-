@@ -307,9 +307,13 @@ final class WalkthroughViewController: UIViewController, UIGestureRecognizerDele
     private func openPlan() {
         guard player == nil, presenter == nil, trainer == nil else { return }
         let route = try? SurveyFiles.readJSON(RouteFile.self, from: scan.url.appendingPathComponent("route.json"))
-        let door = route.flatMap { $0.points.first.map { SIMD2($0[0], $0[2]) } } ?? doorIn ?? firstReading ?? position
-        guard let solidRoom, heatGrid != nil, let new = PlanPlayer.open(scan: scan.url, tags: TagStore.load(from: scan.url.appendingPathComponent("tags.json")), equipment: equipment?.items ?? [],
-                                                                       floorY: floorY, door: door, keeps: !scan.isClosed) else {
+        let tags = TagStore.load(from: scan.url.appendingPathComponent("tags.json"))
+        func job(_ door: SIMD2<Float>) -> PlanPlayer? {
+            PlanPlayer.open(scan: scan.url, tags: tags, equipment: equipment?.items ?? [], floorY: floorY, door: door, keeps: !scan.isClosed)
+        }
+        // A real door first, like in Workspace: a quick route can start anywhere
+        guard let solidRoom, heatGrid != nil,
+              let new = doorIn.flatMap(job) ?? job(route.flatMap { $0.points.first.map { SIMD2($0[0], $0[2]) } } ?? firstReading ?? position) else {
             showNote("The app can't plan this here: it needs radiation readings, and a way to walk to the hot spot."); return
         }
         measure?.setOn(false); equipment?.deselect()

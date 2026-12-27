@@ -27,7 +27,8 @@ Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (milestones; take th
 - Heat map and dose always labeled **SIMULATED**.
 - **Plan by milestones and checkpoints, not by day** (Dec 22). Fixed dates: freeze Jan 2, record Jan 3, demo Jan 7.
 - **Collab = a shared workspace, like Figma for a site** (Dec 22): the drone's scan opens for the team, they agree on the path, finish and close it, reopen it to re-examine or train. Build order: Finish + reopen → plan file + report → live workspace (each phone keeps its own view). See PRD S6.
-- **Rooms work like files in Figma/Drive (Dec 24):** autosave always; Finish keeps a version forever (route optional); Edit starts the next version; Restore never loses work; Make a copy = a different plan. One My rooms list, with pictures.
+- **Rooms work like files in Figma/Drive (Dec 24):** autosave always; Finish keeps a version forever (route optional); Edit starts the next version; Restore never loses work; One My rooms list, with pictures.
+- **A room holds several job plans (Dec 27, replaces "a copy = a different plan"):** the same job done in different ways, like 1 person or 2. One is the team's plan. Make a copy = the room itself changed a lot.
 - Free Apple ID limits: 3 devices, 3 apps/device, 10 App IDs; reuse App IDs.
 - Shared file formats in ARCHITECTURE.md; all units in meters; y is up.
 

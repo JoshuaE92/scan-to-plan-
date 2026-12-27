@@ -11,7 +11,7 @@ final class HelpViewController: UITableViewController {
         ("How to use it", [
             ("1.circle.fill", "Open a room", "Tap one on the home screen, then tap a table or the floor to place it. Pinch, twist and drag to look around."),
             ("2.circle.fill", "See what's dangerous", "Tap Rundown and the robot walks you through it. Tap the robot to ask it something."),
-            ("3.circle.fill", "Plan", "Tap Plan. Suggest route finds a way in with little dose. Get the source out plays a whole job and says if it breaks."),
+            ("3.circle.fill", "Plan", "Tap Plan. Route is a quick check: how much dose does this path give? Source is the whole job: plan how to get it out, play it, and save it."),
             ("4.circle.fill", "Look from inside", "Tap Tools, then Walk inside, to stand in the room at life size."),
             ("5.circle.fill", "Finish", "Finish keeps this version forever. Edit starts the next one."),
         ]),

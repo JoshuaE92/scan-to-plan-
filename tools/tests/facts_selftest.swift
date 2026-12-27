@@ -194,7 +194,7 @@ routed.route = try mine(best.totalDose * 2, stay: 0)
 check("best way: a worse route is told what the better one costs", ask(.bestRoute, routed)[0].text.contains("finds one with less: \(RoomFacts.number(Float(best.totalDose))) µSv"))
 check("how long: no time left is said plainly", ask(.howLong, routed)[0].text.hasPrefix("No time at all"))
 var unplanned = fresh; unplanned.start = entry; unplanned.route = nil
-check("no route yet: it suggests one, says so, and shows it", ask(.bestRoute, unplanned)[0].text.contains("Suggest route") && ask(.bestRoute, unplanned)[0].way.count > 5)
+check("no route yet: it suggests one, says so, and shows it", ask(.bestRoute, unplanned)[0].text.contains("tap Plan, then Route") && ask(.bestRoute, unplanned)[0].way.count > 5)
 check("no route yet: how long is told for the closest you can stand", ask(.howLong, unplanned)[0].text.hasPrefix("As close to the highest estimate"))
 check("no readings at all: it says so", [.bestRoute, .howLong].allSatisfy { ask($0, FactInputs())[0].text.hasPrefix("The scan doesn't tell us") })
 // A machine parked on the route: the next route goes around it

@@ -131,15 +131,15 @@ enum RoomAnswers {
         guard let r = f.route, r.entry.count == 2, r.objective.count == 2 else {
             // Nothing planned yet: the app's own pick
             guard let p = suggestion(f, grid) else { return [noWay] }
-            return [RundownStep(text: "The app would go this way: \(RoomFacts.number(Float(p.plan.totalDose))) µSv in and out, SIMULATED. It's the least dose it found from the \(p.fromDoor ? "nearest way in" : "place where the scan started") to the highest estimate. To keep it, tap Plan, then Suggest route.",
+            return [RundownStep(text: "The app would go this way: \(RoomFacts.number(Float(p.plan.totalDose))) µSv in and out, SIMULATED. It's the least dose it found from the \(p.fromDoor ? "nearest way in" : "place where the scan started") to the highest estimate. To make your own, tap Plan, then Route.",
                                 target: .none, act: .walk, way: Array(p.plan.points[...p.plan.objectiveIndex]))]
         }
         let other = grid.planMission(entry: SIMD2(r.entry[0], r.entry[1]), objective: SIMD2(r.objective[0], r.objective[1]))
         func dose(_ v: Double) -> String { "\(RoomFacts.number(Float(v))) µSv" }
         var text = "This is your route: \(dose(r.totalDose)) in and out, SIMULATED. "
         if RoomFacts.routeIsStale(f) { text += "The areas to avoid changed since it was planned, so plan it again first." }
-        else if let other, other.totalDose < r.totalDose * 0.95 { text += "The app finds one with less: \(dose(other.totalDose)). Tap Plan, then New route, to see it." }
-        else if other != nil { text += "The app tried the other ways between the same start and work spot, and found none with clearly less." }
+        else if let other, other.totalDose < r.totalDose * 0.95 { text += "The app finds one with less: \(dose(other.totalDose)). To see it, tap Plan, Route, and pick the same start and end." }
+        else if other != nil { text += "The app tried the other ways between the same start and end, and found none with clearly less." }
         else { text += "The app can't find another way between the same two points." }
         return [RundownStep(text: text, target: .route, part: .plan, act: .walk)]
     }
@@ -158,7 +158,7 @@ enum RoomAnswers {
     }
 
     private static func howLong(_ f: FactInputs) -> RundownStep {
-        var limit = RouterSettings().doseLimitMicroSv, minutes: Double?, at = SIMD2<Float>(0, 0), place = "At the work spot"
+        var limit = RouterSettings().doseLimitMicroSv, minutes: Double?, at = SIMD2<Float>(0, 0), place = "At the end of the route"
         if let r = f.route, r.objective.count == 2 { (limit, minutes, at) = (r.doseLimit, r.stayLimitMin, SIMD2(r.objective[0], r.objective[1])) }
         else {                                                              // nothing planned yet: as close to the highest estimate as you can stand
             guard let heat = f.heat else { return noReadings }
@@ -214,7 +214,7 @@ enum RoomAnswers {
     /// The shortest walk around walls and furniture, measured from where the work is
     static func nearestWayOut(_ f: FactInputs) -> (door: Segment2D, way: [SIMD2<Float>], meters: Float, from: String)? {
         var from = "the middle of the room", start = middle(f)
-        if let r = f.route, r.objective.count == 2 { (from, start) = ("the work spot", SIMD2(r.objective[0], r.objective[1])) }
+        if let r = f.route, r.objective.count == 2 { (from, start) = ("the end of the route", SIMD2(r.objective[0], r.objective[1])) }
         else if let peak = RoomFacts.highestEstimate(f) { (from, start) = ("the highest estimate", peak.spot) }
         guard let start, let grid = plainFloor(f), let a = grid.nearestFreeCell(to: start) else { return nil }
         let walls = f.layout.wallSegmentsWithDoorways()

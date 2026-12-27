@@ -3,7 +3,7 @@ Scan-to-Plan addition: everything at the bottom of the Workspace screen.
 
     [ cards: measure, equipment ]  [ route result ]  [ hint ]
     [ the mode that is on, with its Cancel button ]
-    [ one open panel: Layers, Route or Tools ]
+    [ one open panel: Layers, Plan (Route | Source) or Tools ]
     [ Rundown | Layers | Plan | Tools ]
 
 It's all ONE vertical stack, so nothing can overlap: when a panel opens, what's above it moves up or steps aside.
@@ -15,9 +15,10 @@ import UIKit
 // MARK: - One button (a bar item or a panel tile): a symbol over a short label
 
 final class IconButton: UIButton {
-    enum Look { case bar, tile, wide }                      // wide = the main button of a panel, symbol beside the label
+    enum Look { case bar, tile, wide, choice }              // wide = the main button of a panel, symbol beside the label. choice = opens a part of the panel
 
     var label: String { didSet { setNeedsUpdateConfiguration() } }
+    var detail: String? { didSet { setNeedsUpdateConfiguration() } }     // a small line under the label
     var tint = UIColor.white { didSet { setNeedsUpdateConfiguration() } }
     var isOn = false { didSet { setNeedsUpdateConfiguration() } }        // its panel is open, or its mode is running
     var isBusy = false { didSet { setNeedsUpdateConfiguration() } }      // a spinner instead of the symbol
@@ -63,6 +64,7 @@ final class IconButton: UIButton {
     override func updateConfiguration() {
         var c = UIButton.Configuration.plain()
         c.title = label
+        c.subtitle = detail
         c.image = UIImage(systemName: symbol)
         c.imagePlacement = look == .wide ? .leading : .top
         c.imagePadding = look == .wide ? 8 : 4
@@ -76,13 +78,20 @@ final class IconButton: UIButton {
             let tint = tint
             c.imageColorTransformer = UIConfigurationColorTransformer { _ in tint }
         }
-        let traits = traitCollection, size: CGFloat = look == .wide ? 16 : 12
-        let style: UIFont.TextStyle = look == .wide ? .headline : .caption1
+        let traits = traitCollection, big = look == .wide || look == .choice, size: CGFloat = big ? 16 : 12
+        let style: UIFont.TextStyle = big ? .headline : .caption1
         let centered = NSMutableParagraphStyle()            // for labels that wrap onto a second line
         centered.alignment = .center
         c.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
             var a = $0
             a.font = UIFontMetrics(forTextStyle: style).scaledFont(for: .systemFont(ofSize: size, weight: .semibold), compatibleWith: traits)
+            a.merge(AttributeContainer([.paragraphStyle: centered]))
+            return a
+        }
+        c.subtitleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+            var a = $0
+            a.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 12), compatibleWith: traits)
+            a.foregroundColor = UIColor.lightGray
             a.merge(AttributeContainer([.paragraphStyle: centered]))
             return a
         }
@@ -118,13 +127,15 @@ final class WorkspaceDock: UIStackView {
     // Before the model is placed: only the two things that don't need it
     let earlyLabelsButton = IconButton("Labels", "checklist", .bar)
     let earlyWalkButton = IconButton("Walk inside", "figure.walk", .bar)
-    // Route panel
-    let suggestButton = IconButton("Suggest route", "point.topleft.down.to.point.bottomright.curvepath", .wide)
-    let newRouteButton = IconButton("New route", "arrow.triangle.branch")      // only once there's a route
-    let drawButton = IconButton("Draw route", "hand.draw")
-    let startButton = IconButton("Set start", "flag")
-    let objectiveButton = IconButton("Set work spot", "scope")
-    let sourceButton = IconButton("Get the source out", "shippingbox", .wide)                 // PlanPlayer.swift
+    // Plan panel: two parts. Route = a quick check of one path. Source = planning the whole job
+    private let routeChoice = IconButton("Route", "point.topleft.down.to.point.bottomright.curvepath", .choice)
+    let sourceButton = IconButton("Source", "shippingbox", .choice)
+    // ...Route
+    let pickButton = IconButton("Pick start and end", "flag", .wide)
+    let drawButton = IconButton("Draw it myself", "hand.draw")
+    let replayButton = IconButton("Show saved route", "play")                   // only once there's a route
+    // ...Source. Only for a finished room with a job to learn from: otherwise Source opens the plans right away (PlanPlayer.swift)
+    let plansButton = IconButton("Saved plans", "list.bullet", .wide)
     let lessonButton = IconButton("Turn into a training", "graduationcap", .wide)              // TrainingLibrary.swift
     // Tools panel
     let tagButton = IconButton("Add tag", "mappin.and.ellipse")
@@ -143,14 +154,16 @@ final class WorkspaceDock: UIStackView {
     // What to show. Change any of these and the stack works out the rest (refresh).
     var isPlaced = false { didSet { refresh() } }
     var hasSurvey = false { didSet { routeButton.isEnabled = hasSurvey } }
-    /// There's a route already: the big button shows it again, and a second one finds a new way
+    /// There's a route already: a button shows it again
     var hasRoute = false { didSet { refresh() } }
     /// Off while a route is drawing itself
-    var canSuggest = true { didSet { for b in [suggestButton, newRouteButton] { b.isEnabled = canSuggest } } }
+    var canReplay = true { didSet { replayButton.isEnabled = canReplay } }
     /// A finished plan: every button that would change it is gone
     var isClosed = false { didSet { toolsButton.setBadge(nil); refresh() } }
     /// A finished room with a saved job can be turned into a training
     var hasLesson = false { didSet { refresh() } }
+    /// Saved job plans, so a finished room without a route still shows them
+    var hasPlans = false { didSet { refresh() } }
     /// In a training there's only the training: no menus, just the words that say what to do
     var isTraining = false { didSet { refresh() } }
     var hasLegend = false { didSet { refresh() } }
@@ -160,6 +173,9 @@ final class WorkspaceDock: UIStackView {
     var onCancelMode: (() -> Void)?
     private(set) var openPanel: Panel?
     var onAnyButton: (() -> Void)?
+    var onSource: (() -> Void)?
+    private enum Part { case route, source }
+    private var openPart: Part?             // nil = the two buttons. Otherwise a card with only that part
 
     private let hintLabel = UILabel()
     private let routeRows = UIStackView()
@@ -179,8 +195,14 @@ final class WorkspaceDock: UIStackView {
     private let layerRows = UIStackView()
     private lazy var layersPanel = PanelBox(content: layerRows)
     private lazy var routePanel = PanelBox(content: WorkspaceDock.column([
-        suggestButton, shapeRow, sourceButton, lessonButton]))
-    private lazy var shapeRow = WorkspaceDock.row([newRouteButton, drawButton, startButton, objectiveButton])
+        choiceRow, routeHeader, sourceHeader, pickButton, shapeRow, plansButton, lessonButton]))
+    private lazy var routeHeader = PlanCard.header("Route") { [weak self] in
+        if self?.mode != nil { self?.onCancelMode?() }       // closed halfway through picking or drawing
+        self?.show(nil)
+    }
+    private lazy var sourceHeader = PlanCard.header("Source") { [weak self] in self?.show(nil) }
+    private lazy var choiceRow = WorkspaceDock.row([routeChoice, sourceButton])
+    private lazy var shapeRow = WorkspaceDock.row([drawButton, replayButton])
     private lazy var toolsPanel = PanelBox(content: WorkspaceDock.column([
         WorkspaceDock.row([tagButton, equipmentButton, measureButton, lifeSizeButton]),
         WorkspaceDock.row([labelsButton, walkButton, replaceButton, UIView()])]))
@@ -222,6 +244,13 @@ final class WorkspaceDock: UIStackView {
                 self.show(self.openPanel == panel ? nil : panel)
             }, for: .touchUpInside)
         }
+        routeChoice.detail = "Quick dose check"
+        sourceButton.detail = "Plan the job"
+        routeChoice.addAction(UIAction { [weak self] _ in self?.open(.route) }, for: .touchUpInside)
+        sourceButton.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            if self.hasLesson { self.open(.source) } else { self.onAnyButton?(); self.show(nil); self.onSource?() }
+        }, for: .touchUpInside)
         routeButton.isEnabled = false
         refresh()
     }
@@ -243,10 +272,11 @@ final class WorkspaceDock: UIStackView {
     }
 
     /// Every button except the panel openers: close the open panel (so the model is in view), then do its job
-    func onTap(_ button: IconButton, _ action: @escaping () -> Void) {
+    /// `stays`: the panel stays open, to try something else right after (the Route card)
+    func onTap(_ button: IconButton, stays: Bool = false, _ action: @escaping () -> Void) {
         button.addAction(UIAction { [weak self] _ in
             self?.onAnyButton?()
-            self?.show(nil)
+            if !stays { self?.show(nil) }
             action()
         }, for: .touchUpInside)
     }
@@ -254,11 +284,19 @@ final class WorkspaceDock: UIStackView {
     func show(_ panel: Panel?) {
         guard panel != openPanel else { return }
         openPanel = panel
+        openPart = nil
         refresh()
         for box in [layersPanel, routePanel, toolsPanel] where !box.isHidden {
             box.alpha = 0
             UIView.animate(withDuration: 0.2, delay: 0, options: .allowUserInteraction) { box.alpha = 1 }
         }
+        UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    }
+
+    /// The two buttons and the bar step aside, like when the saved plans open. The X or a tap on the model closes it
+    private func open(_ part: Part) {
+        openPart = part
+        refresh()
         UIAccessibility.post(notification: .layoutChanged, argument: nil)
     }
 
@@ -270,20 +308,29 @@ final class WorkspaceDock: UIStackView {
         layersButton.isOn = panel == .layers
         routeButton.isOn = panel == .route
         toolsButton.isOn = panel == .tools
-        bar.isHidden = !isPlaced || isTraining
+        bar.isHidden = !isPlaced || isTraining || (panel == .route && openPart != nil)
         earlyBar.isHidden = isPlaced || isTraining
         modeBox.isHidden = mode == nil                      // stays up even with a panel open: you can always see it and cancel it
-        status.isHidden = panel != nil
-        hintBox.isHidden = hint == nil || mode != nil
+        let onRoute = panel == .route && openPart == .route // the dose shows right above the Route card
+        status.isHidden = panel != nil && !onRoute
+        hintBox.isHidden = hint == nil || mode != nil || onRoute
         routeBox.isHidden = routeResult == nil || mode != nil
         keyButton.isHidden = !hasLegend
         keyStrip.isHidden = !hasLegend
         legendBox.isHidden = !(hasLegend && keyOpen)
-        newRouteButton.isHidden = !hasRoute || isClosed
-        lessonButton.isHidden = !hasLesson
-        suggestButton.isHidden = isClosed && !hasRoute
-        routeButton.isHidden = isClosed && !hasRoute && !hasLesson         // finished without one: nothing to show
-        for view in [shapeRow, tagButton, equipmentButton, labelsButton, earlyLabelsButton] { view.isHidden = isClosed }
+        let route = openPart == .route, source = openPart == .source && hasLesson
+        choiceRow.isHidden = route || source
+        routeHeader.isHidden = !route
+        sourceHeader.isHidden = !source
+        routeChoice.isHidden = isClosed && !hasRoute
+        pickButton.isHidden = !route || isClosed
+        drawButton.isHidden = isClosed
+        replayButton.isHidden = !hasRoute
+        shapeRow.isHidden = !route || (isClosed && !hasRoute)
+        plansButton.isHidden = !source
+        lessonButton.isHidden = !source
+        routeButton.isHidden = isClosed && !hasRoute && !hasPlans         // finished without one: nothing to show
+        for view in [tagButton, equipmentButton, labelsButton, earlyLabelsButton] { view.isHidden = isClosed }
     }
 
     /// Dose, walk, how long they can stay. Where the numbers come from is one tap away.
@@ -304,7 +351,7 @@ final class WorkspaceDock: UIStackView {
         numbers.spacing = 8
         routeRows.addArrangedSubview(numbers)
         if let warning = r.warning { routeRows.addArrangedSubview(PlanCard.text("⚠︎ " + warning, .footnote, color: .systemOrange)) }
-        routeRows.addArrangedSubview(PlanCard.more("SIMULATED", [PlanCard.text(r.details, .footnote, color: .lightGray)]))
+        routeRows.addArrangedSubview(PlanCard.more("SIMULATED: there and back, 1 min at the end", [PlanCard.text(r.details, .footnote, color: .lightGray)]))
     }
 
     // MARK: Labels progress

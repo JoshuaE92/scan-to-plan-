@@ -452,19 +452,22 @@ extension UIFont {
         }
         // The way in and the hot spot are the route's, so both plans talk about the same room
         guard let hot = objective ?? RouteGrid(heat: heat, room: safe).planMission(entry: door, objective: nil)?.objective else { return nil }
-        let new = PlanPlayer(heat: heat, room: safe, floorY: floorY, door: door, source: hot, saved: saved)
-        new.machines = equipment; new.bare = bare
-        if keeps {
-            new.onSave = { kept in
-                do { try SurveyFiles.writeJSON(kept, to: file); return true } catch { print("⚠️ Could not save job.json: \(error)"); return false }
-            }
+        let save = { (kept: RetrievalFile?) -> Bool in
+            do {
+                if let kept { try SurveyFiles.writeJSON(kept, to: file) } else { try FileManager.default.removeItem(at: file) }
+                return true
+            } catch { print("⚠️ Could not save job.json: \(error)"); return false }
         }
+        let new = PlanPlayer(heat: heat, room: safe, floorY: floorY, door: door, source: hot, saved: saved, onSave: keeps ? save : nil)
+        new.machines = equipment; new.bare = bare
         return new
     }
     var onClose: (() -> Void)?
-    /// Keeps the plan with the room; false = it couldn't. nil = a finished room, nothing in it changes
-    var onSave: ((RetrievalFile) -> Bool)?
-    private var saved: RetrievalFile?
+    /// Writes the room's plans (nil = none left); false = it couldn't. Not set = a finished room, nothing in it changes
+    private let onSave: ((RetrievalFile?) -> Bool)?
+    private var plans: SavedPlans
+    private enum Check { case same, changed(Double, over: Bool), broken }    // a saved plan, played again in the room as it is now
+    private var checks: [String: Check] = [:]
     private var machines: [EquipmentPlacement] = [], bare: RoomLayout?       // to say which machine is in the way
     private var needsThickWalls: Bool?                                      // true = with thin walls this plan breaks. nil = still being worked out
     private let heat: HeatMapGrid, room: RoomLayout
@@ -483,19 +486,22 @@ extension UIFont {
     private var tries = 0
     private var theirs: RetrievalRun?, theirsFails = false                  // the saved plan, played in this room. nil = still being worked out
     private var minesBack: (plan: RetrievalPlan, run: RetrievalRun)?        // set = the saved plan is on the floor, and this is yours
+    private var working: Task<Void, Never>?                                 // stopped when a newer one starts, or by Cancel
+    private static let searchSeconds = 5.0                                  // how long to look for a better spot around a tap
     private var job = 0                                                     // counts up, so an old answer that comes in late is ignored
     // What changes while it plays
     private let stepLabel = PlanCard.text("", .headline), clock = PlanCard.text("0:00"), slider = UISlider()
     private var doseLabels: [UILabel] = [], doseBars: [UIProgressView] = []
     private var playButton: UIButton?
 
-    init(heat: HeatMapGrid, room: RoomLayout, floorY: Float, door: SIMD2<Float>, source: SIMD2<Float>, saved: RetrievalFile? = nil, lesson: Lesson? = nil) {
-        self.heat = heat; self.room = room; self.saved = saved; self.lesson = lesson
+    init(heat: HeatMapGrid, room: RoomLayout, floorY: Float, door: SIMD2<Float>, source: SIMD2<Float>, saved: RetrievalFile? = nil, lesson: Lesson? = nil,
+         onSave: ((RetrievalFile?) -> Bool)? = nil) {
+        self.heat = heat; self.room = room; self.lesson = lesson; self.onSave = onSave; plans = SavedPlans(lesson == nil ? saved : nil)
         settings.doseLimitMicroSv = 1000                                    // an example
         plan = RetrievalPlan(door: door, source: source, sourceRateAt1m: Self.curies * Self.ratePerCurie, container: source)
         if let saved {
             curies = saved.plan.sourceRateAt1m / Self.ratePerCurie
-            plan = saved.plan; hasContainer = true
+            plan = saved.plan
             settings.doseLimitMicroSv = saved.limit; settings.walkingSpeed = saved.walkingSpeed
         }
         if let lesson {
@@ -509,12 +515,175 @@ extension UIFont {
         slider.accessibilityLabel = "Time"
         slider.addAction(UIAction { [weak self] _ in self?.scrub() }, for: .valueChanged)
         clock.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium)
-        if lesson != nil { brief(); playTheirs() } else if hasContainer { work() } else { askWhere() }
+        if lesson != nil { brief(); playTheirs() } else if plans.all.isEmpty { askWhere() } else { list() }
     }
 
     // MARK: Before Play
 
-    private var header: UIView { PlanCard.header(lesson == nil ? "Get the source out" : "Your plan") { [weak self] in self?.onClose?() } }
+    private var header: UIView {
+        if let kept { return savedHeader(kept) }
+        return PlanCard.header(lesson == nil ? "Get the source out" : "Your plan") { [weak self] in self?.onClose?() }
+    }
+
+    // MARK: Saved plans
+
+    /// The saved plan that's open and not changed. nil = it's a new one, a "what if" or a lesson
+    private var kept: RetrievalFile? {
+        lesson == nil && mine == nil && hasContainer ? plans.match(plan, limit: settings.doseLimitMicroSv, speed: settings.walkingSpeed) : nil
+    }
+
+    private var allPlans: UIButton { PlanCard.button("All plans", "list.bullet") { [weak self] in self?.list() } }
+
+    /// Every plan of this room: its name, and the most anyone gets. A second line only if there's something to know about it
+    private func list(problem: String? = nil) {
+        guard !plans.all.isEmpty else { startNew(); return }
+        job += 1; working?.cancel()
+        setPlaying(false); takesTaps = false; showsBreak = false
+        mine = nil; run = nil; played = nil; time = 0; hasContainer = false
+        stage.place(plan, hasContainer: false)
+        var rows = [PlanCard.header("Saved plans") { [weak self] in self?.onClose?() }]
+        if let problem { rows.append(PlanCard.text(problem, color: .systemOrange)) }
+        rows.append(PlanCard.pair(PlanCard.text("Get the source out", .footnote, color: .lightGray), PlanCard.text("Highest dose, µSv", .footnote, color: .lightGray)))
+        rows += plans.all.enumerated().map { row($1, isTeams: $0 == 0 && plans.all.count > 1) }
+        if onSave != nil { rows.append(PlanCard.button("New plan", "plus", main: true) { [weak self] in self?.startNew() }) }
+        card.fill(rows)
+        if plans.all.contains(where: { checks[$0.id ?? ""] == nil }) { checkPlans() }
+    }
+
+    private func row(_ p: RetrievalFile, isTeams: Bool) -> UIView {
+        var dose = sv(p.mostAnyone), over = p.isOver, notes: [String] = isTeams ? ["Team's plan"] : [], color = UIColor.lightGray
+        switch checks[p.id ?? ""] {
+        case .changed(let now, let isOver)?: dose = sv(now); over = isOver; notes.append("the room changed"); color = .systemOrange
+        case .broken?: dose = "–"; over = false; notes.append("doesn't work in this room anymore"); color = .systemOrange
+        default: break
+        }
+        if over { notes.append("over the limit"); color = .systemRed }
+        let b = PlanCard.button(p.name ?? "Plan") { [weak self] in self?.show(p) }
+        let note = notes.joined(separator: " · ")
+        b.contentHorizontalAlignment = .leading
+        b.configuration?.titleAlignment = .leading
+        b.configuration?.contentInsets.trailing = 84                        // the dose stands there
+        if !notes.isEmpty { b.configuration?.subtitle = note.prefix(1).uppercased() + note.dropFirst() }
+        b.configuration?.subtitleTextAttributesTransformer = .init { var a = $0; a.font = .capped(.footnote); a.foregroundColor = color; return a }
+        let n = PlanCard.text(dose, .headline, color: over ? .systemRed : .white)
+        n.translatesAutoresizingMaskIntoConstraints = false
+        n.isUserInteractionEnabled = false
+        b.addSubview(n)
+        NSLayoutConstraint.activate([n.trailingAnchor.constraint(equalTo: b.trailingAnchor, constant: -14), n.centerYAnchor.constraint(equalTo: b.centerYAnchor)])
+        b.accessibilityValue = ["highest dose \(dose) microsieverts", note].filter { !$0.isEmpty }.joined(separator: ", ")
+        return b
+    }
+
+    /// Plays every saved plan again in the room as it is now, so the list never shows an old number as if it still holds
+    private func checkPlans() {
+        let id = job, all = plans.all, heat = heat, room = room, base = settings
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var found: [String: Check] = [:]
+            for p in all {
+                var s = base
+                s.doseLimitMicroSv = p.limit; s.walkingSpeed = p.walkingSpeed
+                if let x = try? RetrievalSimulator.run(p.plan, grid: RouteGrid(heat: heat, room: room, settings: s), room: room) {
+                    found[p.id ?? ""] = p.differs(from: x) ? .changed(x.mostAnyone, over: x.problem != nil) : .same
+                } else { found[p.id ?? ""] = .broken }
+            }
+            let done = found
+            await MainActor.run {
+                guard let self, id == self.job else { return }              // the list isn't on screen anymore
+                self.checks = done
+                if done.values.contains(where: { if case .same = $0 { return false } else { return true } }) { self.list() }
+            }
+        }
+    }
+
+    private func use(_ p: RetrievalFile) {
+        curies = p.plan.sourceRateAt1m / Self.ratePerCurie
+        settings.doseLimitMicroSv = p.limit; settings.walkingSpeed = p.walkingSpeed
+        target = .container
+    }
+
+    private func show(_ p: RetrievalFile) {
+        use(p)
+        plan = p.plan; hasContainer = true
+        work()
+    }
+
+    /// Another way to do the same job: the source, the way in and the limit stay, the choices are open again
+    private func startNew() {
+        if let first = plans.all.first { use(first); plan = Lesson(saved: first).start(door: first.plan.door) }
+        hasContainer = false; run = nil; played = nil
+        stage.place(plan, hasContainer: false)
+        askWhere()
+    }
+
+    private func save(_ run: RetrievalRun, then: (String?) -> Void) {
+        let new = RetrievalFile(plan: plan, limit: settings.doseLimitMicroSv, walkingSpeed: settings.walkingSpeed, people: run.people.count,
+                                highestDose: run.highestDose, saved: ISO8601DateFormatter().string(from: Date()), most: run.mostAnyone)
+        let old = kept
+        let worked = change { if let old { $0.update(old.id, new) } else { $0.add(new) } }
+        if worked, let id = kept?.id { checks[id] = .same }
+        then(worked ? nil : "It couldn't be saved. Try again.")
+    }
+
+    /// Changes the list and writes it. If it can't be written, the list stays as it was
+    private func change(_ how: (inout SavedPlans) -> Void) -> Bool {
+        var new = plans
+        how(&new)
+        guard onSave?(new.file) == true else { return false }
+        plans = new
+        return true
+    }
+
+    private func savedHeader(_ p: RetrievalFile) -> UIView {
+        let row = UIStackView(arrangedSubviews: [PlanCard.text(p.name ?? "Plan", .headline)])
+        row.alignment = .center
+        if onSave != nil {
+            let more = PlanCard.symbol("ellipsis.circle", "Plan menu") { }
+            var items = [UIAction(title: "Rename", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.rename(p) }]
+            if plans.all.first?.id != p.id, !p.isOver {
+                items.append(UIAction(title: "Make it the team's plan", image: UIImage(systemName: "checkmark.seal")) { [weak self] _ in
+                    guard let self else { return }
+                    let worked = self.change { $0.makeTeams(p.id) }
+                    self.list(problem: worked ? nil : "It couldn't be saved. Try again.")
+                })
+            }
+            items.append(UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.delete(p) })
+            more.menu = UIMenu(children: items)
+            more.showsMenuAsPrimaryAction = true
+            row.addArrangedSubview(more)
+        }
+        row.addArrangedSubview(PlanCard.symbol("xmark", "Close") { [weak self] in self?.onClose?() })
+        return row
+    }
+
+    private func rename(_ p: RetrievalFile) {
+        let alert = UIAlertController(title: "Rename plan", message: nil, preferredStyle: .alert)
+        alert.addTextField { $0.text = p.name; $0.clearButtonMode = .always; $0.autocapitalizationType = .sentences }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Rename", style: .default) { [weak self, weak alert] _ in
+            guard let self else { return }
+            let worked = self.change { $0.rename(p.id, alert?.textFields?.first?.text ?? "") }
+            self.list(problem: worked ? nil : "It couldn't be saved. Try again.")
+        })
+        present(alert)
+    }
+
+    private func delete(_ p: RetrievalFile) {
+        let alert = UIAlertController(title: "Delete \"\(p.name ?? "this plan")\"?", message: "This can't be undone. Finished versions of this room keep their own copy.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            let worked = self.change { $0.remove(p.id) }
+            self.list(problem: worked ? nil : "It couldn't be deleted. Try again.")
+        })
+        present(alert)
+    }
+
+    /// From whichever screen the card is on
+    private func present(_ alert: UIAlertController) {
+        var next: UIResponder? = card
+        while let r = next, !(r is UIViewController) { next = r.next }
+        (next as? UIViewController)?.present(alert, animated: true)
+    }
 
     private func askWhere(problem: String? = nil) {
         playing = false; takesTaps = true
@@ -524,6 +693,7 @@ extension UIFont {
         rows.append(PlanCard.text(problem ?? "Tap the floor.", color: problem == nil ? .lightGray : .systemOrange))
         rows.append(targets())
         if hasContainer { rows.append(PlanCard.button(numbersTitle) { [weak self] in self?.numbers() }) }
+        if !plans.all.isEmpty { rows.append(allPlans) }
         card.fill(rows)
     }
 
@@ -553,10 +723,8 @@ extension UIFont {
         showsBreak = false
         let people = plan.crew == 1 ? "1 person" : "Up to \(plan.crew) people"
         var rows = [header]
-        if let saved, let run, saved.plan == plan, saved.limit == settings.doseLimitMicroSv, saved.walkingSpeed == settings.walkingSpeed {
-            let changed = saved.differs(from: run)
-            rows.append(PlanCard.text(changed ? "Your saved plan. The room changed since then, so play it again." : "Your saved plan", .footnote, color: changed ? .systemOrange : .lightGray))
-        }
+        let kept = kept, changed = run.map { kept?.differs(from: $0) == true } ?? false
+        if changed { rows.append(PlanCard.text("The room changed since this was saved, so the numbers are new. Play it again.", .footnote, color: .systemOrange)) }
         if let mine {                                                       // never mistaken for your own plan
             rows.append(PlanCard.text("What if: \(mine.asked.words(mine.plan).lowercasedFirst)?", bold: true, color: .systemOrange))
             rows += [PlanCard.button("Play it", "play.fill", main: true) { [weak self] in self?.play(from: 0) },
@@ -577,7 +745,14 @@ extension UIFont {
             if !spots.isEmpty, run.map({ $0.people.count > 1 || $0.problem != nil }) == true { rows.append(PlanCard.side(spots)) }
         }
         rows += [  PlanCard.button("Play the plan", "play.fill", main: true) { [weak self] in self?.play(from: 0) }]
-        if run != nil, lesson == nil { rows.append(PlanCard.button("What if…", "questionmark.circle") { [weak self] in self?.whatIfs() }) }
+        if let run, lesson == nil {
+            var more = [PlanCard.button("What if…", "questionmark.circle") { [weak self] in self?.whatIfs() }]
+            if onSave != nil, kept == nil || changed {
+                more.append(PlanCard.button(kept == nil ? "Save plan" : "Update", "square.and.arrow.down") { [weak self] in self?.save(run) { self?.ready(note: $0) } })
+            } else if !plans.all.isEmpty { more.append(allPlans) }
+            rows.append(PlanCard.side(more))
+            if target != .waiting, let note { rows.append(PlanCard.text(note, .footnote, color: .systemOrange)) }
+        }
         rows += [  PlanCard.more("\(people), limit \(sv(settings.doseLimitMicroSv)) µSv", [
                        PlanCard.pair(PlanCard.text("Made-up source", .footnote, color: .lightGray), PlanCard.text("\(String(format: "%.0f", plan.sourceRateAt1m / Self.ratePerCurie)) Ci Cs-137", .footnote)),
                        PlanCard.pair(PlanCard.text("Pole", .footnote, color: .lightGray), PlanCard.text("\(String(format: "%g", plan.poleLength)) m", .footnote)),
@@ -808,10 +983,17 @@ extension UIFont {
         job += 1
         setPlaying(false); takesTaps = false; time = 0
         stage.place(plan, hasContainer: true)                               // you see your tap at once
-        card.fill([header, PlanCard.text("Working it out…", color: .lightGray)])
+        card.fill([header, PlanCard.text("Working it out…", color: .lightGray),
+                   PlanCard.button("Cancel") { [weak self] in
+                       guard let self else { return }
+                       self.working?.cancel()
+                       self.worked(self.job, nil, "Stopped. Tap the floor to try again.", before, false)
+                       self.job += 1                                        // an answer that still comes in is ignored
+                   }])
         needsThickWalls = nil
+        working?.cancel()
         let id = job, wanted = plan, heat = heat, room = room, settings = settings, machines = machines, bare = bare, practicing = lesson != nil
-        Task.detached(priority: .userInitiated) { [weak self] in
+        working = Task.detached(priority: .userInitiated) { [weak self] in
             let grid = RouteGrid(heat: heat, room: room, settings: settings)
             var spots = [wanted.container]
             if near {
@@ -819,7 +1001,9 @@ extension UIFont {
                 spots += all.filter { simd_distance($0, wanted.container) < 0.8 }.sorted { simd_distance($0, wanted.container) < simd_distance($1, wanted.container) }
             }
             var found: (RetrievalPlan, RetrievalRun)?, problem: RetrievalError?
+            let started = Date()
             for spot in spots {
+                if Task.isCancelled || Date().timeIntervalSince(started) > Self.searchSeconds { break }
                 var p = wanted; p.container = spot
                 do { found = (p, try RetrievalSimulator.run(p, grid: grid, room: room)); break } catch {
                     problem = problem ?? error as? RetrievalError
@@ -827,6 +1011,7 @@ extension UIFont {
                     if practicing, error as? RetrievalError == .containerSpotTooHot { break }
                 }
             }
+            if Task.isCancelled { return }
             let result = found, why = problem
             let words = result == nil ? Self.inTheWay(wanted, why, machines: machines, bare: bare, heat: heat, settings: settings) ?? why?.rawValue : nil
             await MainActor.run { self?.worked(id, result, words, before, thenPlay) }
@@ -1061,14 +1246,6 @@ extension UIFont {
         work(thenPlay: true)
     }
 
-    private func keep(_ run: RetrievalRun) {
-        let file = RetrievalFile(plan: plan, limit: settings.doseLimitMicroSv, walkingSpeed: settings.walkingSpeed, people: run.people.count,
-                                 highestDose: run.highestDose, saved: ISO8601DateFormatter().string(from: Date()))
-        guard onSave?(file) == true else { finished(run, problem: "It couldn't be saved. Try again."); return }
-        saved = file
-        finished(run)
-    }
-
     private func finished(_ run: RetrievalRun, problem: String? = nil) {
         if minesBack != nil { compare(); return }
         let over = run.problem != nil
@@ -1096,10 +1273,10 @@ extension UIFont {
         if !over, needsThickWalls == false { details.append(PlanCard.text("It also holds if the walls stop nothing.", .footnote, color: .lightGray)) }
         let leak = plan.sourceRateAt1m * LeadShield.transmission(thickness: plan.containerLead)
         details.append(PlanCard.text("The closed container still gives about \(sv(leak)) µSv/h at 1 m.", .footnote, color: .lightGray))
-        let isKept = saved.map { $0.plan == plan && $0.limit == settings.doseLimitMicroSv && $0.walkingSpeed == settings.walkingSpeed && !$0.differs(from: run) } ?? false
-        let canKeep = !over && !isKept && onSave != nil && mine == nil      // a "what if" isn't your plan
-        if isKept { rows.append(PlanCard.text("✓ Saved with this room", .subheadline)) }
-        if canKeep { rows.append(PlanCard.button("Use this plan", "checkmark", main: true) { [weak self] in self?.keep(run) }) }
+        let isKept = kept.map { !$0.differs(from: run) } ?? false
+        let canKeep = !isKept && onSave != nil && mine == nil && lesson == nil      // a "what if" isn't your plan
+        if isKept, let name = kept?.name { rows.append(PlanCard.text("✓ Saved as \"\(name)\"", .subheadline)) }
+        if canKeep { rows.append(PlanCard.button(kept == nil ? "Save plan" : "Update", "square.and.arrow.down", main: true) { [weak self] in self?.save(run) { self?.finished(run, problem: $0) } }) }
         if lesson != nil {
             rows.append(PlanCard.button("Compare with the saved plan", main: true) { [weak self] in self?.compare() })
             rows.append(PlanCard.side([PlanCard.button("Play again") { [weak self] in self?.play(from: 0) }, PlanCard.button("Change my plan") { [weak self] in self?.stopPlaying() }]))

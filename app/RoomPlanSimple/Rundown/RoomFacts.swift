@@ -155,13 +155,13 @@ enum RoomFacts {
 
         // 2. The plan
         if let r = f.route {
-            let stay = r.stayLimitMin.map { "stay limit at the work spot \(duration($0))" } ?? "no stay limit (no dose at the work spot)"
+            let stay = r.stayLimitMin.map { "stay limit at the end of the route \(duration($0))" } ?? "no stay limit (no dose there)"
             facts.append(RoomFact(id: "plan", question: "What will the plan cost us?",
                 answer: "SIMULATED: \(number(Float(r.totalDose))) of an example limit of \(DoseWords.limit(r.doseLimit)), with 1 min of work. Walking takes \(duration(r.walkTimeMin)), \(stay).",
                 why: "Dose is rate times time, so a team needs both. Permits include stay time controls where they apply, and OSHA asks how long the activity will take before anyone enters.",
                 source: "DOE-STD-1098-2017 Art. 321.1g; 29 CFR 1910.120(c)(4)(iii)"))
             if r.totalDose > r.doseLimit {
-                checks.append(EntryCheck(text: "The route goes over the dose budget (SIMULATED)", why: "Change the route, the time at the work spot, or the budget."))
+                checks.append(EntryCheck(text: "The route goes over the dose budget (SIMULATED)", why: "Change the route, the time at the end of it, or the budget."))
             }
             if routeIsStale(f) {
                 checks.append(EntryCheck(text: "The \"route avoids this\" areas changed after the route was planned", why: "Its dose and path may be out of date. Plan the route again."))
@@ -171,7 +171,7 @@ enum RoomFacts {
                 why: "Dose is rate times time, so a team needs a route to know either one.",
                 source: "DOE-STD-1098-2017 Art. 321.1g; 29 CFR 1910.120(c)(4)(iii)"))
             checks.append(EntryCheck(text: f.isFinished ? "Finished without a route" : "No route planned yet",
-                                     why: "Without one there is no dose or time estimate." + (f.isFinished ? "" : " Tap Suggest route in Workspace.")))
+                                     why: "Without one there is no dose or time estimate." + (f.isFinished ? "" : " In Workspace, tap Plan, then Route.")))
         }
 
         // 3. Access

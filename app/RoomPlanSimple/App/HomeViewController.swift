@@ -235,7 +235,7 @@ class HomeViewController: UIViewController {
 
     private func noTraining() -> UIView {
         let label = UILabel()
-        label.text = "None yet. In a room, tap Plan, then Get the source out. Keep the plan, tap Finish, and turn it into a training."
+        label.text = "None yet. In a room, tap Plan, then Source. Save the plan, tap Finish, and turn it into a training."
         label.font = .preferredFont(forTextStyle: .subheadline)
         label.adjustsFontForContentSizeCategory = true
         label.textColor = .secondaryLabel

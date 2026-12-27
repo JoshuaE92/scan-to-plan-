@@ -1,7 +1,7 @@
 /*
 Scan-to-Plan addition (not part of the original sample).
 
-The suggested route in AR. Nothing is drawn until the Suggest route button is tapped.
+The suggested route in AR. Nothing is drawn until you pick a start and an end.
 The route DRAWS ITSELF as a trail (a marker walks it and leaves the trail behind), PULSES where it crosses the
 hottest zone, then continues to the exit. Violet, so it can't be confused with the cyan survey trail.
 Always shown with the SIMULATED label (WorkspaceARViewController).
@@ -70,7 +70,7 @@ enum RouteLayer {
     }
     private static func result(_ total: Double, _ minutes: Double, _ stay: Double?, limit: Double, _ about: String) -> RouteResult {
         RouteResult(numbers: [("Dose of \(DoseWords.whole(limit))", dose(total) + " µSv"), ("Walk", time(minutes)), ("Stay limit", stay.map(time) ?? "None")],
-                    details: about + " \"Stay limit\" is the time at the work spot before one person reaches \(DoseWords.limit(limit)), an example limit.")
+                    details: about + " \"Stay limit\" is the time at the end of the route before one person reaches \(DoseWords.limit(limit)), an example limit.")
     }
 
     /// Flat-color material, visible from every side (iOS 17: the meshes have both windings instead)

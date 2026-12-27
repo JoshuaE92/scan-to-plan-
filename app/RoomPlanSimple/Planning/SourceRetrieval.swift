@@ -65,7 +65,7 @@ struct RetrievalPlan: Codable, Equatable {
     var thinWalls: Bool?                    // true = the walls stop nothing, instead of the assumed concrete (WallAssumption)
 }
 
-/// job.json: the plan you kept, saved next to the scan's own files (docs/ARCHITECTURE.md). It holds what goes IN; it's played through the
+/// job.json: the plans you saved (the team's plan, and the others inside it), next to the scan's own files (docs/ARCHITECTURE.md). It holds what goes IN; it's played through the
 /// engine again when it opens, so it can't show an old answer for a room that has changed since.
 struct RetrievalFile: Codable {
     static let name = "job.json"
@@ -76,10 +76,90 @@ struct RetrievalFile: Codable {
     var people: Int                         // what the simulation said when it was kept
     var highestDose: Double
     var saved: String                       // ISO-8601
+    var id: String? = nil                   // nil = saved before a room could have more than one
+    var name: String? = nil
+    var most: Double? = nil                 // uSv, the most anyone gets, also whoever puts the container there
+    var others: [RetrievalFile]? = nil      // only in the first one, see SavedPlans
+
+    var isOver: Bool { highestDose > limit + 1e-6 }
+    var mostAnyone: Double { most ?? highestDose }
 
     /// The room (an avoided area, equipment) or the app changed enough that the kept answer isn't true anymore
     func differs(from run: RetrievalRun) -> Bool {
         run.people.count != people || abs(run.highestDose - highestDose) > max(1, highestDose * 0.01)
+    }
+}
+
+/// All the plans of a room, for the same job done in different ways. The first one is the team's plan: Finish and trainings use that one.
+/// It's also what is written as job.json, with the others inside it. So one file holds them all, and copies, versions and shared rooms have them too.
+struct SavedPlans {
+    private(set) var all: [RetrievalFile] = []
+
+    init(_ file: RetrievalFile?) {
+        guard var first = file else { return }
+        let rest = first.others ?? []
+        first.others = nil
+        for var p in [first] + rest {
+            p.id = p.id ?? "first"
+            p.name = p.name ?? Self.name(for: p, among: all)
+            all.append(p)
+        }
+    }
+
+    /// What goes into job.json. nil = no plans left
+    var file: RetrievalFile? {
+        guard var first = all.first else { return nil }
+        if all.count > 1 { first.others = Array(all.dropFirst()) }
+        return first
+    }
+
+    /// The saved plan that is exactly this one
+    func match(_ plan: RetrievalPlan, limit: Double, speed: Double) -> RetrievalFile? {
+        all.first { $0.plan == plan && $0.limit == limit && $0.walkingSpeed == speed }
+    }
+
+    /// A plan over the limit doesn't stay the team's plan once there's one that works
+    mutating func add(_ new: RetrievalFile) {
+        var new = new
+        new.id = UUID().uuidString; new.others = nil
+        new.name = Self.name(for: new, among: all)
+        if let first = all.first, first.isOver, !new.isOver { all.insert(new, at: 0) } else { all.append(new) }
+    }
+
+    /// The same plan with new numbers, because the room changed
+    mutating func update(_ id: String?, _ new: RetrievalFile) {
+        guard let i = all.firstIndex(where: { $0.id == id }) else { return }
+        var new = new
+        new.id = id; new.name = all[i].name; new.others = nil
+        all[i] = new
+        putWorkingFirst()
+    }
+
+    mutating func rename(_ id: String?, _ name: String) {
+        let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        guard !name.isEmpty, let i = all.firstIndex(where: { $0.id == id }) else { return }
+        all[i].name = name
+    }
+
+    mutating func makeTeams(_ id: String?) {
+        guard let i = all.firstIndex(where: { $0.id == id }) else { return }
+        all.insert(all.remove(at: i), at: 0)
+    }
+
+    mutating func remove(_ id: String?) { all.removeAll { $0.id == id }; putWorkingFirst() }
+
+    private mutating func putWorkingFirst() {
+        if all.first?.isOver == true, let works = all.first(where: { !$0.isOver }) { makeTeams(works.id) }
+    }
+
+    /// "2 people". If that's taken, with what makes it different: "2 people, 3 m pole"
+    static func name(for p: RetrievalFile, among others: [RetrievalFile]) -> String {
+        let taken = Set(others.compactMap(\.name)), base = p.people == 1 ? "1 person" : "\(p.people) people"
+        guard taken.contains(base), let same = others.first(where: { $0.name == base }) else { return base }
+        var better = base
+        if p.plan.poleLength != same.plan.poleLength { better = "\(base), \(String(format: "%g", p.plan.poleLength)) m pole" }
+        else if simd_distance(p.plan.container, same.plan.container) > 0.3 { better = "\(base), container moved" }
+        return taken.contains(better) ? (2...).lazy.map { "\(better) (\($0))" }.first { !taken.contains($0) }! : better
     }
 }
 
@@ -254,6 +334,9 @@ struct RetrievalSimulator {
             let r = max(Double(simd_distance(from, at)), RadiationPhysics.minDistance)
             return strength * room.transmission(from: SIMD3(from.x, 1, from.y), to: SIMD3(at.x, 1, at.y)) / (r * r) / 3600
         }
+        let whereFound = { (p: SIMD2<Float>) in perSecond(plan.source, p, plan.sourceRateAt1m) }
+        let standing = whereFound(plan.container) * plan.placeContainerSeconds
+        if standing > grid.settings.doseLimitMicroSv { throw RetrievalError.containerSpotTooHot }
         // The pole can't go through furniture either. Tall things (shelves) block it; over low ones (a bed) they lift it, see `carryHeight`.
         // Picking up and setting down happen at the floor, so there everything blocks it. What the source lies on (a table) doesn't count
         let things = room.objects.dropLast().filter { !$0.contains(plan.source, margin: 0) }
@@ -283,9 +366,7 @@ struct RetrievalSimulator {
             return out
         }
 
-        let whereFound = { (p: SIMD2<Float>) in perSecond(plan.source, p, plan.sourceRateAt1m) }
-        let lying = floor(whereFound), standing = whereFound(plan.container) * plan.placeContainerSeconds
-        if standing > grid.settings.doseLimitMicroSv { throw RetrievalError.containerSpotTooHot }
+        let lying = floor(whereFound)
         guard let door = lying.nearestFreeCell(to: plan.door), let straight = RetrievalSimulator.approach(plan.source, from: door, on: openWalk ? floor({ p in 1 / pow(max(Double(simd_distance(plan.source, p)), RadiationPhysics.minDistance), 2) }) : lying, walls: all, reach: reach) else { throw RetrievalError.cantReachSource }
         let stand = straight.last!
         // Whoever puts the container there also walks in and out past the bare source
@@ -344,6 +425,8 @@ struct RetrievalSimulator {
     static func best(_ plan: RetrievalPlan, grid: RouteGrid, room: RoomLayout) throws -> RetrievalSimulator {
         let one = Result { try RetrievalSimulator(plan, grid: grid, room: room) }
         guard plan.thinWalls != true else { return try one.get() }
+        // These two don't depend on where they stand to pick up, so the second try would fail the same way
+        if case .failure(let e as RetrievalError) = one, e == .containerDoesNotFit || e == .containerSpotTooHot { throw e }
         guard let other = try? RetrievalSimulator(plan, grid: grid, room: room, openWalk: true) else { return try one.get() }
         guard let first = try? one.get() else { return other }
         if first.carryPath[0] == other.carryPath[0] { return first }

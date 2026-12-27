@@ -1,7 +1,7 @@
 /*
 Scan-to-Plan addition: "Plan it yourself" (Training, PRD S7).
 
-Someone with experience plans the job, taps Use this plan, and finishes the room. That saved plan (job.json) is the lesson: a new person gets the
+Someone with experience plans the job, taps Save plan, and finishes the room. The team's plan (the first in job.json) is the lesson: a new person gets the
 same source, the same limit and the same step times, makes the choices again without seeing the saved ones, and then the two plans are compared.
 
 The saved plan is a comparison, not the answer key: a different plan can be better. Both are played through the same engine in the same room.
