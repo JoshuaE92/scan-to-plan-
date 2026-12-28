@@ -4,8 +4,8 @@ Scan-to-Plan addition: questions you can ask about the room (PRD S2).
     a question  ->  RoomAnswers.answer  ->  the same steps the Rundown is made of  ->  card, voice, glow and robot
 
 The list of questions is fixed, and plain code answers each one from the saved scan, so the same scan always gives the same answer.
-Today you tap a question. Later, typed or spoken words can be matched to one of these. That matching is the only part an AI would do:
-it picks a question from the list, it never writes the answer or works out a number.
+You tap a question, type it or say it. Qwen on the Mac matches typed and spoken words to one of these (or to `find` and `whatIs`).
+That matching is the only part an AI does: it picks a question from the list, it never writes the answer or works out a number.
 Radiation is SIMULATED. An answer never says "safe" and never says which object is the source.
 Pure Foundation + simd, so the Mac self-test runs it.
 */
@@ -15,7 +15,7 @@ import simd
 
 enum RoomQuestion: String, CaseIterable, Codable {
     // The first ones are shown right away. The ones about the room itself need no radiation at all
-    case whatsHere, wayOut, highest, checkFirst, watchOut, unidentified, bestRoute, howLong, waysIn, howBig, cannotTell
+    case whatsHere, wayOut, highest, checkFirst, watchOut, nearestHazard, unidentified, bestRoute, howLong, waysIn, howBig, cannotTell
 
     var words: String {
         switch self {
@@ -24,6 +24,7 @@ enum RoomQuestion: String, CaseIterable, Codable {
         case .howBig: return "How big is this room?"
         case .highest: return "Where is the radiation highest?"
         case .watchOut: return "What should we watch out for?"
+        case .nearestHazard: return "Where's the nearest hazard?"
         case .unidentified: return "What hasn't been identified?"
         case .checkFirst: return "What should we check first?"
         case .bestRoute: return "What's the best way in?"
@@ -32,6 +33,12 @@ enum RoomQuestion: String, CaseIterable, Codable {
         case .cannotTell: return "What can't the scan tell us?"
         }
     }
+}
+
+/// Which of the app's answers fits a question someone typed or said. The Mac never writes the answer itself
+struct MacChoice: Decodable, Equatable {
+    let tool: String                    // a RoomQuestion, or "findThing", "whatIsThis", "nothing"
+    let thing: String?                  // what to find, in the person's own word
 }
 
 enum RoomAnswers {
@@ -45,6 +52,7 @@ enum RoomAnswers {
         case .howBig: return [howBig(f)]
         case .highest: return highest(f)
         case .watchOut: return watchOut(f)
+        case .nearestHazard: return nearestHazard(f)
         case .unidentified: return unidentified(f)
         case .checkFirst: return [checkFirst(f)]
         case .bestRoute: return bestRoute(f)
@@ -80,6 +88,87 @@ enum RoomAnswers {
             return RundownStep(text: (h.confirmed ? "\(h.title). " : "This may be \(h.title), but nobody has confirmed it. ") + h.advice + more,
                                target: place(h), asksAbout: h.confirmed ? nil : h.objectId, act: .hazard)
         }
+    }
+
+    /// Measured from where people come in. A straight line, so walking there can be further
+    private static func nearestHazard(_ f: FactInputs) -> [RundownStep] {
+        var from = "the middle of the room", start = middle(f)
+        if let r = f.route, r.entry.count == 2 { (from, start) = ("the start of your route", SIMD2(r.entry[0], r.entry[1])) }
+        else if let s = f.start { (from, start) = ("where the scan started", s) }
+        guard let start else { return watchOut(f) }
+        func away(_ h: Hazard) -> Float { simd_distance(SIMD2(h.position.x, h.position.z), start) }
+        guard let h = Hazards.find(f).min(by: { away($0) < away($1) }) else { return watchOut(f) }
+        return [RundownStep(text: (h.confirmed ? "This one: \(h.title)." : "This one. It may be \(h.title), but nobody has confirmed it.")
+                                + " It's \(RoomFacts.meters(away(h))) from \(from), in a straight line. \(h.advice) There can be others the scan missed.",
+                            target: place(h), asksAbout: h.confirmed ? nil : h.objectId, act: .hazard)]
+    }
+
+    // MARK: - Asked in your own words
+
+    static let noAnswer = [RundownStep(text: "I don't know. This scan can't answer that. Check it in person, or ask someone who knows the site.", target: .none, act: .dontKnow)]
+
+    /// Words for the same thing. The first is what the scanner or the AI calls it
+    private static let same = [["refrigerator", "fridge"], ["sofa", "couch"], ["television", "tv", "telly"], ["drum", "barrel"], ["cylinder", "tank"], ["shelf", "bookshelf", "shelves"], ["stove", "cooker"]]
+
+    private static func words(_ s: String) -> Set<String> {
+        Set(s.lowercased().split { !$0.isLetter && !$0.isNumber }.map { w in
+            var w = String(w)
+            if let group = same.first(where: { $0.contains(w) }) { return group[0] }
+            if w.count > 3, w.hasSuffix("s"), !w.hasSuffix("ss") { w.removeLast() }
+            return same.first { $0.contains(w) }?[0] ?? w
+        })
+    }
+
+    static func isCalled(_ name: String, _ thing: String) -> Bool {
+        let wanted = words(thing)
+        func joined(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+        return !wanted.isEmpty && (wanted.isSubset(of: words(name)) || joined(name) == joined(thing))      // "glove box" is a glovebox
+    }
+
+    /// "Where's the drum?" Found, maybe found, or not found, and never "there is none"
+    static func find(_ thing: String, _ f: FactInputs) -> [RundownStep] {
+        let thing = String(thing.prefix(40))
+        let hits = f.objects.compactMap { o -> (id: String, name: String, confirmed: Bool)? in
+            let who = RoomFacts.identity(of: o, tags: f.tags), name = who.name ?? o.category
+            return isCalled(name, thing) ? (o.id, name, who.confirmed) : nil
+        }
+        if hits.count == 1, let hit = hits.first {
+            let advice = Hazards.advice(for: hit.name, on: f.tags).map { " " + $0 } ?? ""
+            return [RundownStep(text: (hit.confirmed ? "Here: \(hit.name). A person confirmed it." : "This may be it: \(hit.name). Nobody has confirmed it.") + advice,
+                                target: .objects([hit.id]), asksAbout: hit.confirmed ? nil : hit.id, act: advice.isEmpty ? .show : .hazard)]
+        }
+        if hits.count > 1 {
+            let open = hits.filter { !$0.confirmed }.count
+            return [RundownStep(text: "The scan has \(hits.count) that match \"\(thing)\"." + (open == 0 ? " A person confirmed all of them." : " Nobody has confirmed \(open == hits.count ? "them" : "\(open) of them").") + " There can be more it missed.",
+                                target: .objects(hits.map(\.id)), act: .show)]
+        }
+        if let tag = f.tags.first(where: { $0.anchorObjectId == nil && !$0.isRejected && isCalled($0.label, thing) }) {      // a pin on the floor or a wall
+            return [RundownStep(text: "Here: someone put a pin called \(tag.label).", target: .spot(SIMD2(tag.position.x, tag.position.z)), act: .show)]
+        }
+        let unknown = f.objects.filter { RoomFacts.identity(of: $0, tags: f.tags).name == nil }
+        return [RundownStep(text: "I didn't find \"\(thing)\" in this scan. That doesn't mean it isn't there: the scan misses small things"
+                                + (unknown.isEmpty ? "." : ", and \(unknown.count) \(unknown.count == 1 ? "object has" : "objects have") no name yet. Those are lit up, so check them first."),
+                            target: unknown.isEmpty ? .none : .objects(unknown.map(\.id)), act: .dontKnow)]
+    }
+
+    /// "What's this?" `id` = the object in the middle of the screen
+    static func whatIs(_ id: String?, _ f: FactInputs) -> [RundownStep] {
+        guard let o = f.objects.first(where: { $0.id == id }) else {
+            return [RundownStep(text: "I can't tell which one you mean. Put it in the middle of the screen, then ask again.", target: .none, act: .dontKnow)]
+        }
+        let who = RoomFacts.identity(of: o, tags: f.tags)
+        var text = "I don't know what this is. The scanner guessed \(o.category) from its shape. Check it in person."
+        if let name = who.name { text = who.confirmed ? "This is \(name). A person confirmed it." : "This looks like \(name), but nobody has confirmed it." }
+        let advice = who.name.flatMap { Hazards.advice(for: $0, on: f.tags.filter { $0.anchorObjectId == o.id }) }
+        return [RundownStep(text: text + (advice.map { " " + $0 } ?? ""), target: .objects([o.id]), asksAbout: who.confirmed ? nil : o.id,
+                            act: advice != nil ? .hazard : who.confirmed ? .show : .unidentified)]
+    }
+
+    /// What Qwen picked -> the app's own answer
+    static func answer(_ choice: MacChoice, pointingAt id: String?, _ f: FactInputs) -> [RundownStep] {
+        if choice.tool == "findThing", let thing = choice.thing { return find(thing, f) }
+        if choice.tool == "whatIsThis" { return whatIs(id, f) }
+        return RoomQuestion(rawValue: choice.tool).map { answer($0, f) } ?? noAnswer
     }
 
     /// Counted first, then the ones closest to the highest estimate one by one, with what the scan does know about each

@@ -16,11 +16,12 @@ Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (milestones; take th
 
 ## Current decisions (Joshua can reopen any of these; don't treat them as reasons to resist a change he asks about. Weigh his idea on its merits, then update this list when he decides)
 - Native iOS: Swift + SwiftUI + RealityKit + ARKit + RoomPlan. **No Unity, no web app.**
-- **Everything runs inside the app** (simulation, heat map, route, dose in Swift). Python on the Mac is a dev tool only, never in the demo.
+- **Everything runs inside the app** (simulation, heat map, route, dose in Swift). Python on the Mac is a dev tool only, never in the demo. **One exception being tried (Dec 27): the AI model may run on Joshua's Mac**, asked by the phone over the same Wi-Fi.
 - Views: **Workspace** (AR, the planning view) and **Walkthrough** (life-size, experiment). No separate Tabletop mode (dropped Dec 17): briefing/training = reopen a saved scan in either view. Printed-card AR = stretch.
 - Radiation is **simulated** with real constants; the phone stands in for a drone/robot.
 - The scan happens **inside our own app** (RoomPlan), not KIRI. KIRI is only a backup if Developer Mode on dad's phone isn't possible.
 - AI = one image-capable LLM API: **tap-to-identify objects (from saved scan keyframes) with DOE context** + **Ask** (questions about the scan; the answer lights up what it mentions). The Rundown is plain code, never AI. AI output is always a suggestion for human review. Hot spot → nearest object is a rule, not AI. Manual tag button as backup. Tags are **parented to the room root**: on the tapped box, or on the floor/wall if the scan missed the object. Never pitch "AI found the source."
+- **Smart Identify, being tried (Dec 27):** Qwen on the Mac names everything, flags possible hazards, and picks which tool answers a typed question (our code works out the answer). Tested first in `~/Projects/scan-to-plan-lab` (rules and passing scores in its `LAB.md`). If it fails: CLIP for hazards plus the question buttons. This replaces the Groq plan below unless the test fails.
 - **Smart Identify (decided Dec 22):** Groq free plan (`qwen/qwen3.8-27b`) behind a swappable interface, Apple's text reader as the offline helper, no training our own model. Plan: `docs/SMART_IDENTIFY_PLAN.md`.
 - Layer toggles are a must-have.
 - The room is drawn from room.json under ONE root entity; every layer is its child.

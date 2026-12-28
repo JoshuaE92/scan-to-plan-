@@ -1,0 +1,4 @@
+A room scanner drew a box around one object, and this photo is cut out around that box. From the shape alone the scanner guessed: {guess}.
+Name the object in the box, not the things lying on it, hanging on it or standing in front of it.
+If the photo fits the guess, give the object its exact everyday name, such as coffee table or bookcase.
+The scanner knows only furniture and appliances, so it also calls drums, gas cylinders, machines and bins furniture. If you can see that the main object is something else, ignore the guess and name what you see. The guess never changes which hazards you report.

@@ -260,8 +260,9 @@ enum RoomFacts {
         if let r = f.route, r.totalDose > r.doseLimit { lines.append("⚠︎ The path goes over the dose budget.") }
         let crossed = Hazards.crossed(by: path, tags)
         if !crossed.isEmpty { lines.append("⚠︎ The path goes through a red area: \(tally(crossed.map(\.label))).") }
-        let open = tags.filter(\.isPending).count
-        if open > 0 { lines.append("⚠︎ \(count(open, "suggested name hasn't", "suggested names haven't")) been confirmed by anyone.") }
+        let look = tags.filter(\.needsLook), unknown = look.filter(\.isOpenQuestion).count, hazards = look.count - unknown
+        if hazards > 0 { lines.append("⚠︎ \(count(hazards, "possible hazard hasn't", "possible hazards haven't")) been checked by anyone.") }
+        if unknown > 0 { lines.append("⚠︎ \(count(unknown, "thing", "things")) nobody could make out.") }
         return lines.joined(separator: "\n")
     }
 
@@ -396,6 +397,12 @@ enum Hazards {
         return rules.first { !$0.words.isDisjoint(with: words) }?.advice
     }
 
+    /// The same, and it also counts if the AI saw a possible hazard in the photo of the thing with this name ("Tank", flagged as a gas cylinder)
+    static func advice(for name: String, on tags: [Tag]) -> String? {
+        advice(for: name) ?? tags.first { !$0.isRejected && $0.label == name && $0.flaggedAs != nil }
+            .map { "The photo may show a hazard (\($0.flaggedAs!)). Don't touch it until someone has checked it." }
+    }
+
     /// Marks everything with a hazardous name for the route to avoid, and unmarks what it marked earlier if the name changed.
     /// A suggested name counts too: going around something that turns out harmless costs little, and rejecting it unmarks it.
     /// Whatever a person chose, on or off, stays.
@@ -409,12 +416,12 @@ enum Hazards {
             tag.avoidSetBy = nil
             tag.avoidCenter = nil
             guard let object = objects.first(where: { $0.id == old.anchorObjectId }) else {      // a spot on the floor or a wall
-                if advice(for: old.label) != nil { tag.blocksRoute = true; tag.avoidSetBy = "app"; tag.avoidSize = 1.6 }
+                if advice(for: old.label, on: [old]) != nil { tag.blocksRoute = true; tag.avoidSetBy = "app"; tag.avoidSize = 1.6 }
                 return tag
             }
             // One mark per object, on the tag that gives it its name
             guard !tags.contains(where: { $0.anchorObjectId == object.id && !$0.isRejected && chosen($0) }),
-                  let name = RoomFacts.identity(of: object, tags: tags).name, name == old.label, advice(for: name) != nil,
+                  let name = RoomFacts.identity(of: object, tags: tags).name, name == old.label, advice(for: name, on: [old]) != nil,
                   done.insert(object.id).inserted else { return tag }
             // A square that covers the whole object, whichever way it's turned
             let x = object.transform.columns.0, z = object.transform.columns.2
@@ -456,7 +463,7 @@ enum Hazards {
                 name = who.name ?? ""
                 confirmed = who.confirmed
             }
-            let known = advice(for: name)
+            let known = advice(for: name, on: object == nil ? [tag] : f.tags.filter { $0.anchorObjectId == object!.id })
             let marked = f.tags.contains { $0.blocksRoute && !$0.isRejected && ($0.id == tag.id || (object != nil && $0.anchorObjectId == object?.id)) }
             guard known != nil || marked else { continue }
             if let object, !used.insert(object.id).inserted { continue }

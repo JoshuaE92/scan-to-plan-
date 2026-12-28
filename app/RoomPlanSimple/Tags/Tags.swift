@@ -22,7 +22,9 @@ struct TagNote: Codable, Equatable, Identifiable {
 struct Tag: Codable, Equatable, Identifiable {
     static let longestLabel = 60, longestNote = 1000            // characters; a pasted page would push the buttons off the screen
     var id: String
-    var label: String
+    var label: String { didSet { if label != oldValue { flaggedAs = nil; isUnsure = false } } }       // renamed: the person's name decides
+    var flaggedAs: String?              // "gas cylinder": the AI thinks the photo may show this hazard
+    var isUnsure = false                // the AI couldn't see what it is; the name, if any, is the scanner's guess
     var notes: [TagNote] = []
     var position: SIMD3<Float>          // meters, scan frame (on the object's surface, or the floor)
     var anchorObjectId: String?         // RoomPlan object it sits on; nil = floor/wall
@@ -66,7 +68,7 @@ struct Tag: Codable, Equatable, Identifiable {
 
     // Matches tags.json in docs/ARCHITECTURE.md: "pos" is [x,y,z]
     enum CodingKeys: String, CodingKey {
-        case id, label, note, notes, source, status, author, updatedAt, changedBy, blocksRoute, avoidSize, avoidSetBy, avoidCenter
+        case id, label, note, notes, source, status, author, updatedAt, changedBy, blocksRoute, avoidSize, avoidSetBy, avoidCenter, flaggedAs, isUnsure
         case position = "pos"
         case anchorObjectId
     }
@@ -94,6 +96,8 @@ struct Tag: Codable, Equatable, Identifiable {
         avoidSetBy = try c.decodeIfPresent(String.self, forKey: .avoidSetBy)
         avoidCenter = try c.decodeIfPresent(SIMD2<Float>.self, forKey: .avoidCenter)
         changedBy = try c.decodeIfPresent(String.self, forKey: .changedBy)
+        flaggedAs = try c.decodeIfPresent(String.self, forKey: .flaggedAs)
+        isUnsure = try c.decodeIfPresent(Bool.self, forKey: .isUnsure) ?? false
         // Files from before notes had authors: the one note belongs to whoever made the tag
         if let list = try c.decodeIfPresent([TagNote].self, forKey: .notes) { notes = list } else { note = try c.decodeIfPresent(String.self, forKey: .note) ?? "" }
     }
@@ -115,6 +119,8 @@ struct Tag: Codable, Equatable, Identifiable {
         try c.encode(avoidSize, forKey: .avoidSize)
         try c.encodeIfPresent(avoidSetBy, forKey: .avoidSetBy)
         try c.encodeIfPresent(avoidCenter, forKey: .avoidCenter)
+        try c.encodeIfPresent(flaggedAs, forKey: .flaggedAs)
+        if isUnsure { try c.encode(true, forKey: .isUnsure) }
     }
 }
 

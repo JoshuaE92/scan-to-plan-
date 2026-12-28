@@ -66,6 +66,10 @@
 		CC000001DEADBEEF00000055 /* WalkthroughViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000055 /* WalkthroughViewController.swift */; };
 		CC000001DEADBEEF00000056 /* KeyframeLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000056 /* KeyframeLookup.swift */; };
 		CC000001DEADBEEF00000062 /* AutoLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000062 /* AutoLabel.swift */; };
+		CC000001DEADBEEF000000F4 /* AskBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF000000F4 /* AskBox.swift */; };
+		CC000001DEADBEEF000000F3 /* SurfaceFinder.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF000000F3 /* SurfaceFinder.swift */; };
+		CC000001DEADBEEF000000F2 /* SurfaceHint.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF000000F2 /* SurfaceHint.swift */; };
+		CC000001DEADBEEF000000F1 /* MacLabeler.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF000000F1 /* MacLabeler.swift */; };
 		CC000001DEADBEEF00000063 /* LabelReviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000063 /* LabelReviewViewController.swift */; };
 		CC000001DEADBEEF00000065 /* FactSheetViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEF00000065 /* FactSheetViewController.swift */; };
 		CC000001DEADBEEFC0000001 /* PlanPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000001 /* PlanPlayer.swift */; };
@@ -200,6 +204,10 @@
 		CC000002DEADBEEF00000055 /* WalkthroughViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkthroughViewController.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000056 /* KeyframeLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyframeLookup.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000062 /* AutoLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoLabel.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF000000F4 /* AskBox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskBox.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF000000F3 /* SurfaceFinder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceFinder.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF000000F2 /* SurfaceHint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceHint.swift; sourceTree = "<group>"; };
+		CC000002DEADBEEF000000F1 /* MacLabeler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLabeler.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000063 /* LabelReviewViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabelReviewViewController.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEF00000065 /* FactSheetViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactSheetViewController.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000001 /* PlanPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanPlayer.swift; sourceTree = "<group>"; };
@@ -413,6 +421,8 @@
 				CC000002DEADBEEF00000055 /* WalkthroughViewController.swift */,
 				CC000002DEADBEEF00000044 /* WorkspaceARViewController.swift */,
 				CC000002DEADBEEF00000067 /* WorkspaceBar.swift */,
+				CC000002DEADBEEF000000F3 /* SurfaceFinder.swift */,
+				CC000002DEADBEEF000000F2 /* SurfaceHint.swift */,
 				CC000002DEADBEEF00000041 /* WorkspaceViewController.swift */,
 			);
 			path = Workspace;
@@ -431,6 +441,7 @@
 				CC000002DEADBEEFC0000021 /* Training.swift */,
 				CC000002DEADBEEFC000000E /* PresentationPlayer.swift */,
 				CC000002DEADBEEFC000000A /* RoomQuestions.swift */,
+				CC000002DEADBEEF000000F4 /* AskBox.swift */,
 				CC000002DEADBEEFC0000009 /* GuideIdles.swift */,
 			);
 			path = Rundown;
@@ -482,6 +493,7 @@
 			isa = PBXGroup;
 			children = (
 				CC000002DEADBEEF00000062 /* AutoLabel.swift */,
+				CC000002DEADBEEF000000F1 /* MacLabeler.swift */,
 				CC000002DEADBEEF00000056 /* KeyframeLookup.swift */,
 				CC000002DEADBEEF00000063 /* LabelReviewViewController.swift */,
 				CC000002DEADBEEF0000006D /* TagCard.swift */,
@@ -719,6 +731,10 @@
 				CC000001DEADBEEF00000055 /* WalkthroughViewController.swift in Sources */,
 				CC000001DEADBEEF00000056 /* KeyframeLookup.swift in Sources */,
 				CC000001DEADBEEF00000062 /* AutoLabel.swift in Sources */,
+				CC000001DEADBEEF000000F4 /* AskBox.swift in Sources */,
+				CC000001DEADBEEF000000F3 /* SurfaceFinder.swift in Sources */,
+				CC000001DEADBEEF000000F2 /* SurfaceHint.swift in Sources */,
+				CC000001DEADBEEF000000F1 /* MacLabeler.swift in Sources */,
 				CC000001DEADBEEF00000063 /* LabelReviewViewController.swift in Sources */,
 				CC000001DEADBEEF00000065 /* FactSheetViewController.swift in Sources */,
 				CC000001DEADBEEFC0000001 /* PlanPlayer.swift in Sources */,

@@ -3,8 +3,8 @@ Scan-to-Plan addition.
 
 Smart labels: goes through the scanned objects and SUGGESTS a label for each. A person confirms every one.
 
-`ObjectLabeler` is the swappable part. Today it's StandInLabeler (made-up answers, no AI), so everything around the
-AI can be built and tested first. The Groq version will conform to the same protocol and the screens stay the same.
+`ObjectLabeler` is the swappable part. MacLabeler asks Qwen on your Mac, once Settings knows where it is.
+Until then it's StandInLabeler (made-up answers, no AI). The screens are the same for both.
 
 How it runs: objects without a tag are sent in groups. Each group's labels are saved as soon as they arrive, so if
 it stops halfway (no internet, daily limit) the finished ones stay and the rest are tried next time.
@@ -31,6 +31,8 @@ struct ObjectToLabel {
 struct LabelSuggestion: Equatable {
     let label: String
     let reason: String                  // shown to the person who confirms it
+    var flaggedAs: String? = nil        // "gas cylinder": the AI thinks the photo may show this hazard, whatever it called it
+    var isUnsure = false                // the AI couldn't see what it is, even if there's a name
 }
 
 protocol ObjectLabeler {
@@ -44,7 +46,8 @@ protocol ObjectLabeler {
 
 /// Pretends to be the AI: answers for every object, a group at a time, with a short wait like a real request.
 struct StandInLabeler: ObjectLabeler {
-    let name = "stand-in labeler"
+    static let author = "stand-in labeler"
+    let name = StandInLabeler.author
     let groupSize = 6
     var secondsPerGroup = 1.5
     static let unknown = "Unknown object"
@@ -72,6 +75,16 @@ enum AutoLabel {
         return objects.filter { !done.contains($0.id) }
     }
 
+    /// A made-up label nobody answered. The real AI goes over these again.
+    static func isTestLabel(_ tag: Tag) -> Bool { tag.isPending && tag.author == StandInLabeler.author }
+
+    /// Adds new suggestions. Anything that got a real tag while the labeler was working stays; a test label makes room.
+    static func adding(_ new: [Tag], to tags: [Tag]) -> [Tag] {
+        let tagged = Set(tags.filter { !isTestLabel($0) }.compactMap(\.anchorObjectId))
+        let fresh = new.filter { !tagged.contains($0.anchorObjectId ?? "") }, ids = Set(fresh.compactMap(\.anchorObjectId))
+        return tags.filter { !(isTestLabel($0) && ids.contains($0.anchorObjectId ?? "")) } + fresh
+    }
+
     /// Labels `objects` group by group. `onGroup` gets each group's new pending tags right away, to save and show.
     /// Stops at the first group that fails, so a daily limit isn't hit over and over. Returns that error, or nil.
     static func run(objects: [ObjectToLabel], labeler: ObjectLabeler, onGroup: @MainActor ([Tag]) -> Void) async -> Error? {
@@ -92,6 +105,8 @@ enum AutoLabel {
     private static func pendingTag(for object: ObjectToLabel, suggestion: LabelSuggestion, author: String) -> Tag {
         var tag = TagStore.newTag(at: object.pinPosition, anchorObjectId: object.id)
         tag.label = suggestion.label
+        tag.flaggedAs = suggestion.flaggedAs         // after the label: a new label clears it
+        tag.isUnsure = suggestion.isUnsure
         tag.source = "ai"
         tag.status = "pending"
         tag.author = author
@@ -122,4 +137,8 @@ enum AutoLabel {
 extension Tag {
     var isPending: Bool { status == "pending" }
     var isRejected: Bool { status == "rejected" }
+    /// Nobody could say what this is yet
+    var isOpenQuestion: Bool { isPending && !AutoLabel.isTestLabel(self) && !blocksRoute && flaggedAs == nil && (isUnsure || label == StandInLabeler.unknown) }
+    /// A suggestion a person should look at: a possible hazard, or something the AI couldn't make out. The ordinary rest can stay as it is
+    var needsLook: Bool { isPending && !AutoLabel.isTestLabel(self) && (blocksRoute || flaggedAs != nil || isOpenQuestion) }
 }

@@ -25,6 +25,7 @@ import simd
     private var line: [ModelEntity] = [], since: Double?, readySince: Double?, now: (point: SIMD3<Float>, look: SIMD3<Float>)
     private weak var content: Entity?
     private var pieces: [Piece] = [], lastBuild = -1.0, isReady = false
+    private var hidden: [Entity] = []                     // iOS 17 only, see hideLayers
     private let fresh = ModelEntity()                     // the tiles that are growing right now, all in one mesh
 
     init?(_ readings: [Reading], in content: Entity, floorY: Float, layout: RoomLayout?, photos: [KeyframeLookup.Frame]) {
@@ -225,8 +226,14 @@ import simd
         guard let content else { return }
         let boxes = Set(pieces.map { ObjectIdentifier($0.box) })
         for child in content.children where child !== root && child.name != RoomGuide.name && !boxes.contains(ObjectIdentifier(child)) {
-            if opacity < 1 { child.components.set(OpacityComponent(opacity: opacity)) } else { child.components.remove(OpacityComponent.self) }
+            if #available(iOS 18.0, *) {
+                if opacity < 1 { child.components.set(OpacityComponent(opacity: opacity)) } else { child.components.remove(OpacityComponent.self) }
+            } else if opacity < 0.5, child.isEnabled {        // iOS 17 can't fade them: hidden, then there
+                child.isEnabled = false
+                hidden.append(child)
+            }
         }
+        if opacity >= 0.5 { hidden.forEach { $0.isEnabled = true }; hidden = [] }      // only what we hid: a layer that was off stays off
     }
 
     // MARK: - Small helpers

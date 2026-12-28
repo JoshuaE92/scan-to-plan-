@@ -1,0 +1,19 @@
+You help plan entry into a work area that may contain hazards. Look at the main object in this photo.
+Reply with JSON only, filling in the fields in this order:
+{"sees": [...], "view": ..., "first": {"name": ..., "kind": ...}, "second": {"name": ..., "kind": ...} or null}
+sees: up to 4 short facts you can actually see (shape, material, parts, symbols, readable words). No conclusions. Never list a part you cannot point to in the photo, even if your answer would normally have it.
+view: exactly one of clear, blurry, dark, blocked, too_small. Use clear only if you can see enough of the object to identify it.
+first: your best answer. Decide name before kind.
+name: the everyday name of the whole object, 1 to 3 words, ending with the noun that says what it is. No brand, colour list or extra description after it.
+kind: exactly one of:
+- drum: any steel or plastic barrel or drum of the industrial kind, whether full, empty, damaged, stacked or reused for something else. A steel or plastic barrel is a drum, not other_container. Only wooden barrels and beer kegs are not drums
+- gas_cylinder: any cylinder or bottle made to hold gas under pressure, of any size, including one with a valve, regulator or hose fitted, or several in a rack. Not a fire extinguisher
+- hazard_sign: a warning symbol or label for radiation, chemical, fire or biological danger. Also use it for any object that clearly carries such a symbol or wording, such as a bag, door or cabinet, unless the object is a drum, gas cylinder, glovebox or X-ray device
+- glovebox: a sealed laboratory chamber that a person reaches into only through gloves built into its wall. Choose it only if the gloves or their round openings are plainly visible. An enclosure, cabinet or machine with just a window, door or control panel is not a glovebox
+- xray_equipment: a device that produces X-rays
+- other_container: any other container, such as a keg, wooden barrel, tank or bin
+- other_sign: any other sign, such as wet floor, exit, electrical or general caution
+- other_object: anything else you can identify, including machines, appliances and furniture
+- unknown: you cannot tell what it is
+second: only if the photo could realistically be a different object, given what you can see. Otherwise null.
+Never say that something is safe or that it is radioactive.

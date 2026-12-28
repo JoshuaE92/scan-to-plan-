@@ -37,6 +37,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var surfaceSeen = false
     private var waitingTap: (point: CGPoint, since: Double)?    // tapped before there was a surface: placed there as soon as there is one
     private var heights: [Float] = []                           // the last estimated heights at that point: do they agree?
+    private var finder: SurfaceFinder?                          // draws what the phone sees while it looks for a surface
+    private var aimHeights: [Float] = []                        // the same, where you aim
+    private var aimLostAt = 0.0                                 // since when there's no surface where you aim
+    private var hintSince = 0.0
     private static let log = Logger(subsystem: "ScanToPlan", category: "Opening")
     private let dock = WorkspaceDock()                   // the bar, its panels, and everything that sits above it (WorkspaceBar.swift)
     private var hintFade: DispatchWorkItem?
@@ -48,6 +52,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var rundownCard: RundownCard?
     private var rundownLoading = false
     private var askCard: PlanCard?                       // the questions you can ask (RoomQuestions.swift)
+    private var askBox: AskBox?                          // type or say your own question (AskBox.swift)
+    private var askTask: Task<Void, Never>?
     private var askHintIsOver = false
     private var answerWay: RouteLayer.Animation?
     private var askHint: UIButton?                       // "Ask me", over the robot for a moment
@@ -96,7 +102,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var lastRoute: RouteFile?                       // what route.json says now
     private var routeSent = Date.distantPast
     private var handlesLater: DispatchWorkItem?
-    private let labeler: ObjectLabeler = StandInLabeler()   // the swappable part: Groq goes here later
+    private var labeler: ObjectLabeler = StandInLabeler()   // the swappable part. Your Mac, once Settings knows where it is (MacLabeler.swift)
     private var labelTask: Task<Void, Never>?               // set while labels are being made
     private var labelError: Error?                          // why the last run stopped early
     // Equipment (shared editor; the same one Walkthrough uses)
@@ -107,9 +113,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var tableTransform: Transform?            // the model's place/turn/size before switching to life size
     /// The layer toggles. Defaults keep the view clean: the raw dots and the walk trail start OFF.
     private var lentTo: WalkthroughViewController?          // it draws in our 3D view right now (devices without AR)
+    private var namesLinger = false                         // all names are in, and stay up for a moment
     private var replay: ScanReplay?                         // the way the scan was made: by itself once per room, then from the menu
-    private var layerOn: [String: Bool] = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Route": true, "Tags": true, "Equipment": true]
-    private let layerNames = ["Room", "Heat map", "Readings", "Walk path", "Route", "Tags", "Equipment"]
+    private var layerOn: [String: Bool] = ["Room": true, "Heat map": true, "Readings": false, "Walk path": false, "Route": true, "Tags": true, "Names": false, "Equipment": true]
+    private let layerNames = ["Room", "Heat map", "Readings", "Walk path", "Route", "Tags", "Names", "Equipment"]
     private static let surveyLayerNames: [String: String] = ["Heat map": "HeatMapLayer", "Readings": "ReadingsLayer",
                                                               "Walk path": "SurveyTrail", "Route": "RouteLayer", "Tags": TagLayer.layerName,
                                                               "Equipment": EquipmentLayer.layerName]
@@ -336,6 +343,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         orbit?.look(at: roomBounds)
 
         placedAnchor = anchor
+        finder?.remove()
+        finder = nil
         simulatedLabel.isHidden = false
         refreshStepButton()
         dock.hasSurvey = survey != nil
@@ -350,7 +359,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             return
         }
         if scan.isClosed { showAgreedRoute(animate: false) }          // the agreed path is what a finished plan is about
-        say(hint, fades: true)
+        say(labelProblem ?? hint, fades: true)
         replayScan(then: hint)
         tellDamage()
     }
@@ -366,7 +375,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         guide?.fly(new)
         roomContent.addChild(new.root)
         say("This is the way the scan was made. Real sites would send a drone or robot." + (again ? "" : " To see it again, use the ••• menu."))
-        new.onEnd = { [weak self] in self?.replay = nil; self?.guide?.landed(); if self?.dock.hint?.hasPrefix("This is the way the scan was made") == true { self?.say(hint, fades: true) } }
+        new.onEnd = { [weak self] in self?.replay = nil; self?.guide?.landed(); if self?.dock.hint?.hasPrefix("This is the way the scan was made") == true { self?.say(self?.labelProblem ?? hint, fades: true) } }
     }
 
     /// The real surface at a point on the screen: one ARKit has confirmed, else its estimate from what it sees right there.
@@ -393,28 +402,48 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             Narrator.shared.prepare()                                 // after the camera, so they don't slow each other down
         }
         let now = CACurrentMediaTime()
+        if finder == nil { finder = SurfaceFinder(in: arView); aimLostAt = now; aimHeights = [] }
+        // The ring follows the phone every frame. After a tap it stays where you tapped
+        let aim = waitingTap?.point ?? CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)
+        var isTracking = false
+        if case .normal = state { isTracking = true }
+        let hit = isTracking ? surface(at: aim) : nil, confirmed = hit?.target == .existingPlaneGeometry
+        let steady = aimHeights.count == 3 && aimHeights.max()! - aimHeights.min()! < 0.02
+        let found: SurfaceState = hit == nil ? .nothing : confirmed || steady ? .ready : .almost
+        let eye = arView.cameraTransform
+        finder?.aim(at: aim, spot: hit.map { SIMD3($0.worldTransform.columns.3.x, $0.worldTransform.columns.3.y, $0.worldTransform.columns.3.z) },
+                    state: found, camera: eye.translation)
+
         guard now - lastPlaceCheck > 0.25 else { return }
         lastPlaceCheck = now
+        aimHeights = hit.map { aimHeights.suffix(2) + [$0.worldTransform.columns.3.y] } ?? []
+        if found != .nothing { aimLostAt = now }
+        if found == .ready, !surfaceSeen {
+            surfaceSeen = true
+            Self.log.info("first surface after \(Date().timeIntervalSince(self.openedAt), format: .fixed(precision: 2)) s")
+        }
         placeIfReady()
-        guard placedAnchor == nil else { return }
-        var text = Self.placeHint
+        guard placedAnchor == nil, let frame = arView.session.currentFrame else { return }
+
+        // Only what the model could go on: not the ceiling, nothing across the room
+        let patches = frame.anchors.compactMap { $0 as? ARPlaneAnchor }.filter {
+            let middle = $0.transform * SIMD4($0.center, 1)
+            return $0.alignment == .horizontal && middle.y < eye.translation.y && simd_distance(SIMD3(middle.x, middle.y, middle.z), eye.translation) < 6
+        }
+        let spots = (frame.rawFeaturePoints?.points ?? []).filter { simd_distance($0, eye.translation) < 6 }
+        finder?.show(patches.map(SurfaceFinder.Patch.init))
+
+        let text: String
         switch state {
-        case .normal:
-            if !surfaceSeen, surface(at: CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)) != nil {
-                surfaceSeen = true
-                Self.log.info("first surface after \(Date().timeIntervalSince(self.openedAt), format: .fixed(precision: 2)) s")
-            }
-            if let waitingTap {
-                text = now - waitingTap.since < 6 ? "Finding the surface. Move the phone slowly from side to side."
-                    : "Still no surface there. Tap a spot with some pattern: paper, wood or a rug, not a shiny or plain one."
-            } else {
-                text = surfaceSeen ? "Surface found. Tap where you want the model." : "Point at the floor or a table and tap where you want the model."
-            }
         case .limited(.insufficientFeatures): text = "Hard to see here. Try more light, or point at something with a pattern or edges."
         case .limited(.excessiveMotion): text = "Move the phone a little slower."
-        default: break
+        case .normal:
+            let near = spots.filter { arView.project($0).map { hypot($0.x - aim.x, $0.y - aim.y) < 130 } ?? false }.count
+            text = SurfaceHint(state: found, pointsNear: near, searching: now - aimLostAt, foundElsewhere: found != .ready && !patches.isEmpty, tapped: waitingTap != nil).text
+        default: text = Self.placeHint
         }
-        if dock.hint != text { say(text) }
+        // Long enough to read, except the good news
+        if dock.hint != text, now - hintSince > 1.5 || found == .ready { say(text); hintSince = now }
     }
 
     private func makeRoot() -> ModelEntity {
@@ -561,6 +590,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         dock.setLayers(layerNames.map { ($0, layerOn[$0] ?? true) }) { [weak self] name, on in
             guard let self else { return }
             self.layerOn[name] = on
+            if name == "Names" { self.rebuildTagLayer() }
             self.applyLayers()
             self.savePlanFile()
         }
@@ -769,7 +799,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         var updated: String
     }
     private static let planKeys = ["Room": "room", "Heat map": "heatmap", "Readings": "readings",
-                                   "Walk path": "walk_path", "Route": "route", "Tags": "tags", "Equipment": "equipment"]
+                                   "Walk path": "walk_path", "Route": "route", "Tags": "tags", "Names": "names", "Equipment": "equipment"]
     private var planCreated: String?
 
     private func loadPlanFile() {
@@ -977,8 +1007,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                                         + "\n\nThis version is kept forever. If something turns out wrong, Edit starts the next version.",
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Keep editing", style: .cancel))
-        let pending = tags.filter(\.isPending)
-        if !pending.isEmpty { alert.addAction(UIAlertAction(title: "Check names first", style: .default) { [weak self] _ in self?.review(pending) }) }
+        let pending = tags.filter(\.needsLook)
+        if !pending.isEmpty { alert.addAction(UIAlertAction(title: "Check them first", style: .default) { [weak self] _ in self?.review(pending) }) }
         if routeFits { alert.addAction(UIAlertAction(title: "Finish without the route", style: .default) { [weak self] _ in self?.finishPlan(withRoute: false) }) }
         let finish = UIAlertAction(title: blocked ? "Finish without the route" : "Finish", style: .default) { [weak self] _ in self?.finishPlan(withRoute: routeFits) }
         alert.addAction(finish)
@@ -1133,6 +1163,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         tags = Hazards.marked(saved, objects: scannedObjects)          // hazards named before the app marked them by itself
         if tags != saved { saveTags() }
         labelError = nil
+        labeler = MacLink.saved.map { MacLabeler(link: $0) } ?? StandInLabeler()
         let keyframes = KeyframeLookup.load(scanFolder: scan.url)
         let layout = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json"))
         let all = room.objects.map { [scan] object -> ObjectToLabel in
@@ -1143,51 +1174,85 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                 return ObjectPhoto.jpeg(image)
             }
         }
-        let todo = AutoLabel.unlabeled(all, existing: tags)
+        let todo = AutoLabel.unlabeled(all, existing: doneTags)
         guard !todo.isEmpty else { showLabelsProgress(); return }
         labelTask = Task { [weak self, labeler] in
             let error = await AutoLabel.run(objects: todo, labeler: labeler) { new in
                 guard let self else { return }
-                // Skip anything that got a tag by hand while the labeler was working
-                let tagged = Set(self.tags.compactMap(\.anchorObjectId))
-                self.tags += new.filter { !tagged.contains($0.anchorObjectId ?? "") }
+                let before = Set(self.tags.map(\.id))
+                self.tags = AutoLabel.adding(new, to: self.tags)
                 self.saveTags()
+                if let layer = self.roomContent?.findEntity(named: TagLayer.layerName) { TagLayer.pop(self.tags.map(\.id).filter { !before.contains($0) }, in: layer) }
             }
             self?.labelingEnded(error)
         }
         showLabelsProgress()
     }
 
+    /// Why the names stopped coming, in words
+    private var labelProblem: String? {
+        labelError.flatMap { $0 is CancellationError ? nil : "Labeling stopped. \($0.localizedDescription)" }
+    }
+
     private func labelingEnded(_ error: Error?) {
         labelTask = nil
         labelError = error
-        if let error { print("⚠️ \(labeler.name) stopped: \(error)") }
+        if error == nil, !doneTags.isEmpty { namesDone() }
+        if let error {
+            print("⚠️ \(labeler.name) stopped: \(error)")
+            if let labelProblem, placedAnchor != nil, replay == nil { say(labelProblem, fades: true) }       // else the opening hints say it
+        }
         showLabelsProgress()
     }
 
+    /// The whole room has its names: after a moment they shrink back to dots, and only what needs a person is left
+    private func namesDone() {
+        namesLinger = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self else { return }
+            if !self.isOn("Names"), let layer = self.roomContent?.findEntity(named: TagLayer.layerName) { TagLayer.hideNames(in: layer, seconds: 0.6) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
+                guard let self else { return }
+                self.namesLinger = false
+                self.rebuildTagLayer()
+            }
+            guard self.placedAnchor != nil, !(self.labeler is StandInLabeler) else { return }
+            let look = self.tags.filter(\.needsLook), unsure = look.filter(\.isOpenQuestion).count, hazards = look.count - unsure
+            let found = [hazards == 0 ? nil : "\(hazards) possible hazard\(hazards == 1 ? "" : "s")", unsure == 0 ? nil : "\(unsure) I'm not sure about"].compactMap { $0 }
+            self.say("I looked at \(self.room.objects.count) things. " + (found.isEmpty ? "Nothing flagged" : found.joined(separator: ", ")) + ". I can miss things.", fades: true)
+        }
+    }
+
+    private var tagLook: TagLayer.Look {
+        isOn("Names") || labelTask != nil || namesLinger ? .names : .dots
+    }
+
+    /// With a real AI, unanswered test labels don't count: it goes over those objects too
+    private var doneTags: [Tag] { labeler is StandInLabeler ? tags : tags.filter { !AutoLabel.isTestLabel($0) } }
+
     private var unlabeledCount: Int {
-        let tagged = Set(tags.compactMap(\.anchorObjectId))
+        let tagged = Set(doneTags.compactMap(\.anchorObjectId))
         return room.objects.filter { !tagged.contains($0.identifier.uuidString) }.count
     }
 
     private func showLabelsProgress() {
         guard !scan.isClosed else { return }
-        let count = tags.filter(\.isPending).count
+        let count = tags.filter(\.needsLook).count
         if labelTask != nil {
             let done = "\(room.objects.count - unlabeledCount)/\(room.objects.count)"
             dock.showLabels("Labeling \(done)", badge: done, color: .systemBlue)
         }
-        else if count > 0 { dock.showLabels("Labels (\(count))", badge: "\(count)", color: .systemOrange) }      // waiting for your answer
+        else if count > 0 { dock.showLabels("Check (\(count))", badge: "\(count)", color: .systemOrange) }       // possible hazards and open questions
         else if unlabeledCount > 0 { dock.showLabels("Labels !", badge: "!", color: .systemRed) }                // some objects have no label
         else { dock.showLabels("Labels ✓", badge: nil, color: .clear) }
     }
 
     private func labelsTapped() {
-        let pending = tags.filter(\.isPending)
+        let open = tags.filter(\.needsLook), pending = open.filter { $0.flaggedAs != nil } + open.filter { $0.flaggedAs == nil }     // possible hazards first
         if !pending.isEmpty { review(pending); return }         // works while more are still loading
         guard labelTask == nil else { return }
         let missing = unlabeledCount
-        let alert = UIAlertController(title: missing > 0 ? "\(missing) of \(room.objects.count) objects have no label" : "All labels checked",
+        let alert = UIAlertController(title: missing > 0 ? "\(missing) of \(room.objects.count) objects have no label" : "Nothing left to check",
                                       message: (labelError.map { "Labeling stopped: \($0.localizedDescription)\n\n" } ?? "")
                                         + "Start over removes every suggested label, including ones you kept or renamed, and suggests them again. Tags you placed yourself stay.",
                                       preferredStyle: .alert)
@@ -1287,6 +1352,9 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         dock.show(nil)
         dock.isHidden = true
         let card = PlanCard()
+        let box = AskBox { [weak self] in self?.askInWords($0) }
+        box.names = { [weak self] in Array(Set(self?.tags.map(\.label) ?? [])) }
+        askBox = box
         func ask(_ q: RoomQuestion) -> UIView {
             let b = PlanCard.button(q.words) { [weak self] in self?.ask(q) }
             b.contentHorizontalAlignment = .leading
@@ -1297,7 +1365,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             let shown = first ? RoomQuestion.allCases.prefix(4) : RoomQuestion.allCases.dropFirst(4)
             let other = PlanCard.button(first ? "More questions" : "Back") { [weak card] in if card != nil { list(!first) } }
             other.configuration?.background.backgroundColor = .clear
-            card.fill([PlanCard.header("Ask about this room") { [weak self] in self?.endAsk() }] + shown.map(ask) + [other])
+            card.fill([PlanCard.header("Ask about this room") { [weak self] in self?.endAsk() }, box] + shown.map(ask) + [other])
         }
         list(true)
         card.translatesAutoresizingMaskIntoConstraints = false
@@ -1306,25 +1374,55 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         width.priority = .init(999)
         NSLayoutConstraint.activate([
             card.centerXAnchor.constraint(equalTo: g.centerXAnchor), width, card.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
-            card.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -8), card.topAnchor.constraint(greaterThanOrEqualTo: g.topAnchor, constant: 8),
+            card.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -8), card.topAnchor.constraint(greaterThanOrEqualTo: g.topAnchor, constant: 8),
         ])
         askCard = card
         refreshStepButton()
     }
 
+    /// Typed or said. The Mac picks which answer fits, the app works it out
+    private func askInWords(_ question: String) {
+        guard let link = MacLink.saved else { askBox?.tell("To ask in your own words, connect your Mac in Settings. The questions below work without it."); return }
+        askBox?.think()
+        // What's in the middle now, before the answer comes: the phone moves on
+        let pointedAt = object(at: CGPoint(x: arView.bounds.midX, y: arView.bounds.midY))
+        askTask = Task { [weak self] in
+            do {
+                let choice = try await link.choose(for: question)
+                guard let self, !Task.isCancelled, self.askCard != nil else { return }
+                self.showAnswer(to: question) { RoomAnswers.answer(choice, pointingAt: pointedAt, $0) }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.askBox?.tell(error.localizedDescription + " The questions below still work.")
+            }
+        }
+    }
+
+    private func object(at point: CGPoint) -> String? {
+        guard let (o, d) = roomRay(at: point) else { return nil }
+        return room.objects.compactMap { thing in RayMath.hitBox(origin: o, direction: d, boxToWorld: thing.transform, size: thing.dimensions).map { (t: $0, id: thing.identifier.uuidString) } }
+            .min { $0.t < $1.t }?.id
+    }
+
     private func endAsk() {
+        askTask?.cancel()
+        askTask = nil
+        askBox?.stop()
+        askBox = nil
         askCard?.removeFromSuperview()
         askCard = nil
         dock.isHidden = false
         refreshStepButton()
     }
 
-    private func ask(_ q: RoomQuestion) {
+    private func ask(_ q: RoomQuestion) { showAnswer(to: q.words) { RoomAnswers.answer(q, $0) } }
+
+    private func showAnswer(to question: String, _ answer: @escaping @Sendable (FactInputs) -> [RundownStep]) {
         guard !rundownLoading else { return }
-        loadFacts { inputs in RoomAnswers.answer(q, inputs) } then: { [weak self] steps in
+        loadFacts(answer) { [weak self] steps in
             guard let self, self.askCard != nil else { return }                       // closed meanwhile
             self.endAsk()
-            if let steps { self.startRundown(steps, question: q.words) } else { self.say("Couldn't read this scan's files.", fades: true) }
+            if let steps { self.startRundown(steps, question: question) } else { self.say("Couldn't read this scan's files.", fades: true) }
         }
     }
 
@@ -1561,7 +1659,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func confirmed(_ name: String, _ objectId: String) -> String {
-        guard let advice = Hazards.advice(for: name) else { return "Confirmed: \(name)." }
+        guard let advice = Hazards.advice(for: name, on: tags.filter { $0.anchorObjectId == objectId }) else { return "Confirmed: \(name)." }
         let avoided = tags.contains { $0.anchorObjectId == objectId && $0.blocksRoute }
         return "Confirmed: \(name). Watch out: \(advice)" + (avoided ? " It's marked red for the route to avoid." : "")
     }
@@ -1977,7 +2075,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private func rebuildTagLayer() {
         guard let roomContent else { return }
         roomContent.findEntity(named: TagLayer.layerName)?.removeFromParent()
-        let layer = TagLayer.make(tags, floorY: RoomModelBuilder.floorY(of: room), team: team.colors)
+        let layer = TagLayer.make(tags, floorY: RoomModelBuilder.floorY(of: room), team: team.colors, look: tagLook)
         layer.isEnabled = isOn("Tags")
         roomContent.addChild(layer)
     }

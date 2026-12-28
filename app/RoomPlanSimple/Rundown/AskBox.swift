@@ -1,0 +1,190 @@
+/*
+AskBox.swift
+Ask Poppy in your own words: a text field and a microphone, at the top of the question card.
+  VoiceListener = your voice -> text, on this iPhone only. If the iPhone can't do that by itself, there's no voice: the sound never leaves the phone
+  AskBox        = shows the words as you say them, and sends the question when you stop talking
+What happens with the question: WorkspaceARViewController.askInWords.
+*/
+import AVFoundation
+import Speech
+import UIKit
+
+final class VoiceListener {
+    enum Problem: LocalizedError {
+        case notAllowed, notHere, failed, nothingHeard
+        var errorDescription: String? {
+            switch self {
+            case .notAllowed: return "To ask out loud, allow Microphone and Speech Recognition for this app in the iPhone's Settings."
+            case .notHere: return "This iPhone can't turn speech into text by itself. Type your question."
+            case .failed: return "The microphone didn't work. Try again, or type your question."
+            case .nothingHeard: return "I didn't hear anything. Tap the microphone and try again."
+            }
+        }
+    }
+
+    private let engine = AVAudioEngine()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var quiet: Timer?
+    private var text = ""
+    private var done: ((Result<String, Problem>) -> Void)?
+
+    static func isAllowed() async -> Bool {
+        let speech = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) } }
+        guard speech else { return false }
+        return await AVAudioApplication.requestRecordPermission()
+    }
+
+    /// On the main thread. `heard` gets the words so far. It's done after a short silence, or when you call `finish`
+    func start(names: [String], heard: @escaping (String) -> Void, done: @escaping (Result<String, Problem>) -> Void) {
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")), recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else { done(.failure(.notHere)); return }
+        self.done = done
+        text = ""
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.requiresOnDeviceRecognition = true
+        request.shouldReportPartialResults = true
+        request.contextualStrings = Array(names.prefix(60)) + ["glovebox", "gas cylinder", "microsieverts", "hazard", "dose"]
+        self.request = request
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
+            try AVAudioSession.sharedInstance().setActive(true)
+            let input = engine.inputNode, format = input.outputFormat(forBus: 0)
+            guard format.sampleRate > 0, format.channelCount > 0 else { end(.failure(.failed)); return }       // no microphone: installTap would crash
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in request.append(buffer) }
+            engine.prepare()
+            try engine.start()
+        } catch { end(.failure(.failed)); return }
+        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            DispatchQueue.main.async {
+                guard let self, self.request === request else { return }                    // an old one
+                if let result {
+                    self.text = result.bestTranscription.formattedString
+                    heard(self.text)
+                    self.wait(1.4)
+                    if result.isFinal { self.finish() }
+                } else if error != nil { self.finish() }
+            }
+        }
+        wait(6)                                             // nobody says anything
+    }
+
+    private func wait(_ seconds: TimeInterval) {
+        quiet?.invalidate()
+        quiet = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in self?.finish() }
+    }
+
+    func finish() { end(text.isEmpty ? .failure(.nothingHeard) : .success(text)) }
+
+    func cancel() { done = nil; end(.failure(.nothingHeard)) }
+
+    private func end(_ result: Result<String, Problem>) {
+        guard request != nil else { return }
+        quiet?.invalidate()
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        request?.endAudio()
+        request = nil
+        task?.cancel()
+        task = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        let tell = done
+        done = nil
+        tell?(result)
+    }
+}
+
+final class AskBox: UIStackView {
+    var names: () -> [String] = { [] }                      // words it's likely to hear
+
+    private let field = UITextField()
+    private let status = PlanCard.text("", .footnote, color: .lightGray)
+    private var mic: UIButton!
+    private let listener = VoiceListener()
+    private let ask: (String) -> Void
+    private var isListening = false { didSet { showMic() } }
+    private var isClosed = false
+
+    init(ask: @escaping (String) -> Void) {
+        self.ask = ask
+        super.init(frame: .zero)
+        axis = .vertical
+        spacing = 6
+        field.attributedPlaceholder = NSAttributedString(string: "Ask in your own words", attributes: [.foregroundColor: UIColor.lightGray])
+        field.textColor = .white
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.backgroundColor = UIColor.white.withAlphaComponent(0.16)
+        field.layer.cornerRadius = 12
+        field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1))
+        field.leftViewMode = .always
+        field.returnKeyType = .send
+        field.enablesReturnKeyAutomatically = true
+        field.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+        field.addAction(UIAction { [weak self] _ in self?.send() }, for: .primaryActionTriggered)
+        mic = PlanCard.symbol("mic.fill", "Ask out loud") { [weak self] in self?.micTapped() }
+        let row = UIStackView(arrangedSubviews: [field, mic])
+        row.spacing = 6
+        row.alignment = .center
+        addArrangedSubview(row)
+        addArrangedSubview(status)
+        status.isHidden = true
+    }
+
+    required init(coder: NSCoder) { fatalError("not used") }
+
+    func tell(_ text: String) {
+        status.text = text
+        status.isHidden = false
+        field.isEnabled = true
+        mic.isEnabled = true
+        UIAccessibility.post(notification: .announcement, argument: text)
+    }
+
+    func think() {
+        tell("Thinking…")
+        field.isEnabled = false
+        mic.isEnabled = false
+    }
+
+    func stop() {
+        isClosed = true
+        listener.cancel()
+        field.resignFirstResponder()
+    }
+
+    private func send() {
+        let question = (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else { return }
+        field.resignFirstResponder()
+        ask(question)
+    }
+
+    private func micTapped() {
+        if isListening { listener.finish(); return }
+        field.resignFirstResponder()
+        mic.isEnabled = false
+        Task { @MainActor [weak self] in
+            let allowed = await VoiceListener.isAllowed()
+            guard let self, !self.isClosed else { return }
+            self.mic.isEnabled = true
+            guard allowed else { self.tell(VoiceListener.Problem.notAllowed.localizedDescription); return }
+            self.field.text = ""
+            self.tell("Listening…")
+            self.isListening = true
+            self.listener.start(names: self.names(), heard: { [weak self] in self?.field.text = $0 }) { [weak self] result in
+                guard let self else { return }
+                self.isListening = false
+                switch result {
+                case .success: self.send()
+                case .failure(let problem): self.tell(problem.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func showMic() {
+        mic.configuration?.image = UIImage(systemName: isListening ? "stop.circle.fill" : "mic.fill")
+        mic.configuration?.baseForegroundColor = isListening ? .systemRed : .white
+        mic.accessibilityLabel = isListening ? "Stop listening" : "Ask out loud"
+    }
+}

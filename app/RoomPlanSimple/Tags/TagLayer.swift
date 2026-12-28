@@ -27,15 +27,54 @@ enum TagLayer {
     static let pendingColor = UIColor.systemGray                                      // gray pin with a "?" = suggested, nobody confirmed it yet
     static let layerName = "TagsLayer"
     static let labelName = "tagLabel"
+    private static let captionName = "tagCaption"            // the small name of a suggestion
+    private static let alarmName = "tagAlarm"                // the name of a possible hazard, or the "?" of something nobody could make out
 
-    static func make(_ tags: [Tag], floorY: Float, team: [String: Int] = [:]) -> Entity {
+    /// What the ordinary suggestions look like. Possible hazards and open questions always show
+    enum Look { case names, dots }
+
+    static func make(_ tags: [Tag], floorY: Float, team: [String: Int] = [:], look: Look = .dots) -> Entity {
         let layer = Entity()
         layer.name = layerName
+        var alarms = 0
         for (i, tag) in tags.enumerated() where !tag.isRejected {
-            layer.addChild(pin(for: tag, team))
+            layer.addChild(pin(for: tag, team, look, lift: 0.5 * Float(alarms % 3)))
+            if tag.isPending, tag.blocksRoute { alarms += 1 }
             if tag.blocksRoute { layer.addChild(avoidZone(for: tag, floorY: floorY, index: i)) }
         }
         return layer
+    }
+
+    /// A suggestion's name keeps about the same size on the screen, so you can read it from far away and it isn't in the way up close.
+    /// `away`: how far the camera is, in the room's meters
+    private static func resize(_ caption: Entity, away: Float) {
+        let isAlarm = caption.name == alarmName
+        let size = min(max(away * 0.1, isAlarm ? 0.5 : 0.35), 1.5)
+        caption.scale = SIMD3(repeating: size)
+        caption.position = SIMD3(0, (isAlarm ? 0.65 : 0.22) + 0.14 * size, 0)      // its lower edge stays just above the dot or ball
+    }
+
+    /// Names that just came in grow out of their object, one after the other. `layer` has to be in the scene already
+    static func pop(_ ids: [String], in layer: Entity) {
+        for (i, id) in ids.enumerated() {
+            guard let pin = layer.children.first(where: { $0.name == "tag-" + id }) else { continue }
+            let full = pin.transform
+            pin.scale = SIMD3(repeating: 0.01)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35 * Double(i)) { [weak pin] in       // gone if the pins were drawn again meanwhile
+                pin?.move(to: full, relativeTo: pin?.parent, duration: 0.35, timingFunction: .easeOut)
+            }
+        }
+    }
+
+    /// The names of the ordinary things shrink away, before the pins are drawn again without them
+    static func hideNames(in layer: Entity, seconds: Double) {
+        for pin in layer.children {
+            guard let name = pin.children.first(where: { $0.name == captionName }) else { continue }
+            name.name = ""                                     // so `face` leaves its size alone
+            var small = name.transform
+            small.scale = SIMD3(repeating: 0.01); small.translation = SIMD3(0, 0.12, 0)
+            name.move(to: small, relativeTo: pin, duration: seconds, timingFunction: .easeIn)
+        }
     }
 
     /// The area the route must stay out of: a flat red square on the floor, tag.blockedWidth wide (the marked area plus clearance)
@@ -64,35 +103,59 @@ enum TagLayer {
         return zone
     }
 
-    private static func pin(for tag: Tag, _ team: [String: Int]) -> Entity {
+    private static func pin(for tag: Tag, _ team: [String: Int], _ look: Look, lift: Float) -> Entity {
         let pin = Entity()
         pin.name = "tag-" + tag.id
         pin.position = tag.position
         // The ball has the color of whoever made it. The stem says what it means: red = the route avoids this.
         let meaning = tag.blocksRoute ? blockerColor : tag.isPending ? pendingColor : pinColor
         let person = TeamColor.of(tag.owner, team)
-        // Suggested and not confirmed: a small dot, no words. A room full of "Unknown object?" signs hid what matters. Tap it for the name.
+        // Nobody could make out what it is: a white "?". Not red (that means: the route avoids it) and no color of the heat map
+        if tag.isOpenQuestion {
+            let stem = ModelEntity(mesh: .generateBox(size: SIMD3(0.03, 0.5, 0.03)), materials: [UnlitMaterial(color: .white)])
+            stem.position = SIMD3(0, 0.25, 0)
+            let mark = sign(" ? ", "", .white, ink: .black)
+            mark.name = alarmName
+            resize(mark, away: 6)
+            pin.addChild(stem); pin.addChild(mark)
+            return pin
+        }
+        // Suggested, ordinary, not confirmed: a small dot, with a small name and a "?" while names are shown
         if tag.isPending, !tag.blocksRoute {
             let dot = ModelEntity(mesh: .generateSphere(radius: 0.08), materials: [UnlitMaterial(color: pendingColor)])
             dot.position = SIMD3(0, 0.12, 0)
             pin.addChild(dot)
+            if look == .names, !tag.label.isEmpty, tag.label != StandInLabeler.unknown, !AutoLabel.isTestLabel(tag) {
+                let name = sign(tag.label + "?", "", UIColor(white: 0.3, alpha: 1))
+                name.name = captionName                       // `face` gives it its size
+                resize(name, away: 6)
+                pin.addChild(name)
+            }
             return pin
         }
         let material = UnlitMaterial(color: person ?? meaning)
 
-        let stem = ModelEntity(mesh: .generateBox(size: SIMD3(0.03, 0.4, 0.03)), materials: [UnlitMaterial(color: tag.blocksRoute ? blockerColor : person ?? meaning)])
-        stem.position = SIMD3(0, 0.2, 0)
+        // Signs of possible hazards stand at three heights (`lift`), so neighbors don't cover each other
+        let lift = tag.isPending ? lift : 0, top = Entity()
+        top.position = SIMD3(0, lift, 0)
+        let stem = ModelEntity(mesh: .generateBox(size: SIMD3(0.03, 0.4 + lift, 0.03)), materials: [UnlitMaterial(color: tag.blocksRoute ? blockerColor : person ?? meaning)])
+        stem.position = SIMD3(0, (0.4 + lift) / 2, 0)
         let ball = ModelEntity(mesh: .generateSphere(radius: 0.13), materials: [material])
-        ball.position = SIMD3(0, 0.45, 0)
+        ball.position = SIMD3(0, 0.45 + lift, 0)
         pin.addChild(stem)
         pin.addChild(ball)
 
         if !tag.label.isEmpty {
             let notes = tag.isPending ? 0 : tag.shownNotes.count
             let small = [tag.owner, notes == 0 ? nil : notes == 1 ? "1 note" : "\(notes) notes"].compactMap { $0 }.joined(separator: " · ")
-            let sign = sign(tag.isPending ? tag.label + "?" : tag.label, small, person ?? UIColor.black.withAlphaComponent(0.75))
+            let sign = sign(tag.isPending ? tag.label + "?" : tag.label, small, tag.isPending ? blockerColor : person ?? UIColor.black.withAlphaComponent(0.75))
             sign.position = SIMD3(0, 0.72, 0)
-            pin.addChild(sign)
+            if tag.isPending {
+                sign.name = alarmName
+                resize(sign, away: 6)
+                top.addChild(sign)
+                pin.addChild(top)
+            } else { pin.addChild(sign) }
         }
         return pin
     }
@@ -138,14 +201,14 @@ enum TagLayer {
     }
 
     /// Text on a plate, with a smaller second line. Turns to face you: see `face`.
-    static func sign(_ title: String, _ small: String, _ color: UIColor) -> Entity {
+    static func sign(_ title: String, _ small: String, _ color: UIColor, ink: UIColor = .white) -> Entity {
         let holder = Entity()
         holder.name = labelName
         var lines: [(ModelEntity, SIMD3<Float>)] = []
         for (text, size) in [(title, CGFloat(0.2)), (small, 0.12)] where !text.isEmpty {
             let mesh = MeshResource.generateText(text, extrusionDepth: 0.01, font: .systemFont(ofSize: size, weight: .bold),
                                                  containerFrame: .zero, alignment: .center, lineBreakMode: .byTruncatingTail)
-            let line = ModelEntity(mesh: mesh, materials: [UnlitMaterial(color: .white)])
+            let line = ModelEntity(mesh: mesh, materials: [UnlitMaterial(color: ink)])
             line.position = SIMD3(-mesh.bounds.center.x, -mesh.bounds.center.y, 0.02)
             lines.append((line, mesh.bounds.extents))
         }
@@ -166,8 +229,10 @@ enum TagLayer {
     static func face(in room: Entity, camera: SIMD3<Float>) {
         for name in [layerName, EquipmentLayer.layerName] {
             guard let layer = room.findEntity(named: name), layer.isEnabled else { continue }
+            let eye = layer.convert(position: camera, from: nil)
             for thing in layer.children {
-                guard let sign = thing.children.first(where: { $0.name == labelName }) else { continue }
+                guard let sign = (Array(thing.children) + thing.children.flatMap(\.children)).first(where: { [labelName, captionName, alarmName].contains($0.name) }) else { continue }
+                if sign.name != labelName { resize(sign, away: simd_distance(eye, thing.position)) }
                 let to = camera - sign.position(relativeTo: nil)
                 guard simd_length(SIMD2(to.x, to.z)) > 1e-5 else { continue }
                 sign.setOrientation(simd_quatf(angle: atan2(to.x, to.z), axis: SIMD3(0, 1, 0)), relativeTo: nil)

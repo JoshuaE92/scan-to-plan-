@@ -81,8 +81,10 @@ Tags are read one by one. If some can't be read, the whole old file is kept once
 [{"id":"t1","label":"Drum","note":"likely source","pos":[x,y,z],
   "anchorObjectId":"roomplan-object-uuid-or-null","source":"ai|human",
   "status":"pending|kept|edited|rejected","author":"Josh","updatedAt":"ISO-8601",
-  "blocksRoute":true,"avoidSize":1.6,"avoidSetBy":"app|person (optional)","avoidCenter":[x,z]}]
+  "blocksRoute":true,"avoidSize":1.6,"avoidSetBy":"app|person (optional)","avoidCenter":[x,z],"flaggedAs":"gas cylinder (optional)","isUnsure":true (optional)}]
 ```
+`flaggedAs` = the AI thinks the photo may show this hazard, whatever it named it. A new name clears it.
+`isUnsure` = the AI couldn't see what it is, so the name (if any) is only the scanner's guess. A new name clears it.
 `blocksRoute` = a red area the route avoids, `avoidSize` m wide around `avoidCenter` (or `pos` without one). `avoidSetBy: "app"` = marked because of its name; the app never changes one a person set.
 
 **plan.json** (a saved plan; written when a layer toggle changes. The route's start/objective/shape live in route.json and come back on reopen)

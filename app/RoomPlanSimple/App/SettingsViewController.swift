@@ -13,6 +13,7 @@ class SettingsViewController: UITableViewController {
 
     private enum Section: Int, CaseIterable {
         case scanning
+        case smartLabels                // Scan-to-Plan: the Mac that names objects
         case saving
         case language
         case about
@@ -20,6 +21,7 @@ class SettingsViewController: UITableViewController {
         var title: String {
             switch self {
             case .scanning: return L10n.Settings.scanning.localized
+            case .smartLabels: return "Smart labels"
             case .saving: return L10n.Settings.saving.localized
             case .language: return L10n.Settings.language.localized
             case .about: return L10n.Settings.about.localized
@@ -82,6 +84,7 @@ class SettingsViewController: UITableViewController {
         guard let sectionType = Section(rawValue: section) else { return 0 }
         switch sectionType {
         case .scanning: return ScanningRow.allCases.count
+        case .smartLabels: return 1
         case .saving: return SavingRow.allCases.count
         case .language: return LanguageRow.allCases.count
         case .about: return AboutRow.allCases.count
@@ -101,6 +104,8 @@ class SettingsViewController: UITableViewController {
         case .scanning:
             guard let row = ScanningRow(rawValue: indexPath.row) else { return UITableViewCell() }
             return configureScanningCell(for: row, at: indexPath)
+
+        case .smartLabels: return smartLabelsCell(at: indexPath)
 
         case .saving:
             guard let row = SavingRow(rawValue: indexPath.row) else { return UITableViewCell() }
@@ -232,6 +237,7 @@ class SettingsViewController: UITableViewController {
         guard let section = Section(rawValue: indexPath.section) else { return }
 
         switch section {
+        case .smartLabels: askForMac()
         case .saving:
             if let row = SavingRow(rawValue: indexPath.row), row == .exportToiCloudDrive {
                 exportAllToiCloudDrive()
@@ -248,6 +254,58 @@ class SettingsViewController: UITableViewController {
             }
         default:
             break
+        }
+    }
+
+    // MARK: - Smart labels (Tags/MacLabeler.swift)
+
+    private func smartLabelsCell(at indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "Cell", for: indexPath)
+        var content = cell.defaultContentConfiguration()
+        content.text = "Your Mac"
+        content.secondaryText = MacLink.saved?.address ?? "Not connected: labels are only test labels"
+        cell.contentConfiguration = content
+        cell.accessoryType = .disclosureIndicator
+        return cell
+    }
+
+    private func askForMac(address: String? = nil, code: String? = nil, problem: String? = nil) {
+        let saved = MacLink.saved
+        let alert = UIAlertController(title: "Your Mac", message: problem ?? "Type what the Mac shows after you start tools/identify/start_server.sh. Photos of the objects go to that Mac over Wi-Fi, nowhere else.", preferredStyle: .alert)
+        alert.addTextField {
+            $0.placeholder = "Address (MacBook.local:8791)"; $0.text = address ?? saved?.address
+            $0.keyboardType = .URL; $0.autocapitalizationType = .none; $0.autocorrectionType = .no; $0.clearButtonMode = .whileEditing
+        }
+        alert.addTextField { $0.placeholder = "6-digit code"; $0.text = code ?? saved?.code; $0.keyboardType = .numberPad }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        if saved != nil {
+            alert.addAction(UIAlertAction(title: "Disconnect", style: .destructive) { [weak self] _ in MacLink.saved = nil; self?.tableView.reloadData() })
+        }
+        alert.addAction(UIAlertAction(title: "Connect", style: .default) { [weak self, weak alert] _ in
+            self?.connect(address: alert?.textFields?.first?.text ?? "", code: alert?.textFields?.last?.text ?? "")
+        })
+        present(alert, animated: true)
+    }
+
+    /// Saved only if the Mac answers and takes the code
+    private func connect(address: String, code: String) {
+        guard let link = MacLink(address: address, code: code) else {
+            askForMac(address: address, code: code, problem: "That doesn't look right. The address is like MacBook.local:8791, and the code has 6 digits.")
+            return
+        }
+        let wait = UIAlertController(title: "Looking for your Mac...", message: nil, preferredStyle: .alert)
+        present(wait, animated: true)
+        Task { @MainActor [weak self] in
+            var problem: String?
+            do { try await link.check(); MacLink.saved = link } catch { problem = error.localizedDescription }
+            wait.dismiss(animated: true) {
+                guard let self else { return }
+                if let problem { self.askForMac(address: address, code: code, problem: problem); return }
+                self.tableView.reloadData()
+                let done = UIAlertController(title: "Connected", message: "The next room you open gets its labels from your Mac, about 3 seconds per object. You confirm every one.", preferredStyle: .alert)
+                done.addAction(UIAlertAction(title: L10n.Common.ok.localized, style: .default))
+                self.present(done, animated: true)
+            }
         }
     }
 

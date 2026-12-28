@@ -195,6 +195,7 @@ final class AppSettings {
         showPhotosInFloorPlan = false
         iCloudSyncEnabled = false
         appLanguage = .system
+        MacLink.saved = nil
     }
 }
 

@@ -42,8 +42,17 @@
 	</dict>
 	<key>UISupportsDocumentBrowser</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>So you can ask questions about a room out loud. The app only listens after you tap the microphone.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Turns your spoken question into text, on this iPhone. The sound isn't sent anywhere.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Used to work on a room together with people nearby: it goes straight from device to device.</string>
+	<string>Used to work on a room together with people nearby, and to get smart labels from your own Mac: it goes straight from device to device.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_scan2plan._tcp</string>

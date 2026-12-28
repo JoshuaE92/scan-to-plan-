@@ -102,3 +102,88 @@ Nobody has tested real scan crops yet. Main reasons: a phone model that lacks th
 4. CLIP on the phone only if 1 and 2 work on the phone by Dec 30, 3-5 h at most. Apple's MobileCLIP license is research-only, so it would be the LAION model, which still has to be converted.
 
 **What would flip it:** on 20 new prop photos, with the word list and cutoff fixed beforehand, CLIP is within 2 right names of the LLM and calls no more hazards ordinary.
+
+## New direction (Dec 27, Joshua): Qwen on the Mac, tested first
+- **Why:** free, no daily limit, photos stay on our Wi-Fi, and no memory problem on the phone. The names are saved with the room, so they work later without the Mac.
+- **One model, three jobs:** name everything, flag possible hazards, pick the tool that answers a typed question. It never works out a number.
+- **Test:** `~/Projects/scan-to-plan-lab` (outside git). Model: Qwen3.5-9B, 4-bit. Passing scores are in `LAB.md`, written before the first run.
+- **If it fails:** CLIP for hazards, a person names the rest, and the question buttons stay.
+- **Found on the way:** RoomPlan only boxes furniture and appliances, so a drum or cylinder may have no box. Search the whole scan photos too, not only the crops.
+
+CLIP as a hazard spotter only (Dec 27, same 74 photos, flag at 30%, cutoff set before the run):
+| | Clear hazards | Ordinary flagged by mistake (clear) | Unclear hazards |
+|---|---|---|---|
+| MobileCLIP-S2 | 43 of 43 | 3 of 21 | 4 of 9 |
+| CLIP ViT-B/32 (LAION) | 42 of 43 | 4 of 21 | 5 of 9 |
+
+With words like "trash can" missing from its list, MobileCLIP flagged 19 of 22 ordinary things. Most of these photos had been used before, so this is a hint, not a final score.
+
+### Lab results (Dec 27)
+Fresh photos, scored once, answers and instructions locked before the run. Full report: `~/Projects/scan-to-plan-lab/results/REPORT.md`.
+
+| | Round 1 (first instructions) | Round 2 (new instructions + word check) | Needed in round 2 |
+|---|---|---|---|
+| Clear hazards flagged | 24 of 25 | 27 of 27 | 26 |
+| Unclear hazards caught | 12 of 13 | 14 of 15 | 12 |
+| Ordinary flagged by mistake | 8 of 32 (fail) | 3 of 25 | 3 at most |
+| Named right | 51 of 64 (fail) | 45 of 57 (**fail by one**) | 46 |
+
+- Right tool for a typed question: 30 of 30 (tidy questions; the prompt must keep "if no tool fits, pick cannotTell").
+- **The word check is needed:** without it, round 2 flags 21 of 27. Qwen can write "biohazard" and still pick an ordinary kind.
+- It was added after seeing the practice misses, before the fresh run. Naming in round 2 used a slightly looser rule (strict: 42 of 57).
+- Fire extinguishers are ordinary (Joshua, before any new photo was scored).
+- Not tested yet: photos from a real room or from the app. Only one clear glovebox was in the round 2 set.
+
+### Mac server (Dec 27)
+`tools/identify/start_server.sh` loads Qwen and answers the app on the same Wi-Fi: one JPEG in, name + hazard + reason out. It prints the address and a code to type into the app. Checked on the Mac: same answer as the lab on 8 of 8 photos, about 5 s each. Works from the iPhone 15 Plus too (below).
+
+### In the app (Dec 27)
+`Tags/MacLabeler.swift` is the real `ObjectLabeler`. Settings, Smart labels, Your Mac: type the address and code once. From then on, opening a room names its objects one by one, and unanswered test labels are replaced. A flagged object gets a red area by itself, also when its name sounds ordinary (`flaggedAs` in tags.json), and comes first in the review. Renaming it clears the flag.
+
+Tried in the iPhone simulator on the real house scan (24 objects, 253 photos): all 24 answered, 4 to 8 s each, 0 false hazards, **about 14 of 24 named right** (judged by eye, by the assistant). A gas cylinder photo put into the scan was flagged and marked red. With the Mac off, the app says so.
+- **Why names miss:** the crop is often cluttered and Qwen names the wrong thing in it: a table became "Plastic bag", a chair "Jacket". Fixed below.
+
+### Better names: the scanner's guess (Dec 27)
+RoomPlan already has a guess for each object ("table"). Qwen now gets it too (`tools/identify/qwen_hint.txt`), so it names the table and not the bag on it.
+
+The right names were written down before any run. Tuned on the 24 photos the app sends, then scored once on 40 other photos of the same objects. In 6 of those the object can't really be seen, so 34 count.
+
+| | Without the guess | With it |
+|---|---|---|
+| Tuning photos (21 count) | 12 | 20 |
+| **New photos (34 count)** | **24** | **30** |
+
+**A wrong guess can hide a hazard.** On the lab's photos, each given a made-up furniture guess, Qwen missed 1 of 52 clear hazards (a biohazard sign on a door; 0 without a guess) and flagged 8 of 57 ordinary things (4 without). So the server looks twice: hazards are decided without the guess, exactly as tested in the lab, and the guess only names ordinary things. Worked out from the saved answers, that keeps the lab's hazard scores (52 of 52, 4 of 57).
+- **Cost:** about 10 s per object, not 5. Fixed below.
+- **Limits:** one house, the assistant wrote the right names, and new photos show the same 24 objects. The lab photos had been used before.
+- **Still wrong:** 4 photos of a kitchen cabinet with a microwave in front say "Microwave oven".
+
+### Faster, same instructions (Dec 27)
+From about 9 to 10 s per object to **about 3 s**. The model and its instructions are unchanged, only how our code runs it: 4 photos are done together (`TOGETHER` in the server, `groupSize` in the app), the second look continues from the first one's reading of the photo, and it stops once the name is written.
+
+All 181 test photos again through the real server code, against the saved slow answers:
+
+| | Slow | Fast |
+|---|---|---|
+| Clear hazards flagged | 52 of 52 | 52 of 52 |
+| Unclear hazards caught | 25 of 28 | 26 of 28 |
+| Ordinary flagged by mistake | 4 of 57 | 4 of 57 |
+| Named right, house photos | 30 of 34 | 29 of 34 |
+| Named right, lab photos | 105 of 121 | 105 of 121 |
+
+- Doing photos together changes a few names slightly (Table, Side table). 8 together was hardly faster and needed 2 GB more memory.
+- It uses the inside of mlx-vlm 0.8.6: check the answers again after updating it.
+- A name-only prompt was faster still, but got 2 of 4 names right where the full one got 4, so it isn't used.
+
+### On the iPhone 15 Plus (Dec 27)
+Settings, Smart labels connected over Wi-Fi. Joshua's house scan: 23 names (1 object already had a kept label), the same as in the simulator, about 71 s of work on the Mac, 0 false hazards. A real hazard hasn't been tried on the phone.
+- The phone has iOS 17.1. The drone scan used `OpacityComponent` (iOS 18), so the app couldn't be built for it. Fixed: on iOS 17 the layers appear instead of fading in. **The simulator is newer and doesn't show this: build for the phone before calling something done.**
+
+## Asking in your own words (Dec 28)
+Typed or spoken question -> Qwen picks which of the app's own answers fits -> plain code works the answer out (`RoomQuestions.swift`). Qwen never writes an answer or a number.
+- **Two small questions to Qwen**, about 1 second together: is the person looking for a thing (`qwen_find.txt`), and if not, which tool fits (`qwen_ask.txt`). In one prompt that listed the room's names, it ignored things that aren't in the room ("is there a ladder?").
+- **Names are matched on the phone** (fridge = Refrigerator, barrel = Drum). The Mac doesn't get the room's names.
+- **Not found is never "there is none"**: it says the scan can miss things and lights up what has no name yet.
+- **Voice** is turned into text on the iPhone only (`requiresOnDeviceRecognition`). If it can't, there's no voice.
+- **Test:** 168 questions, of which the last 34 were written after the prompts were tuned. All but those 34 were used for tuning, so only the last 34 count as a fair score: 32 of 34.
+- **Not tested:** real spoken questions, and two questions in one.

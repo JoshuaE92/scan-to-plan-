@@ -120,7 +120,10 @@ check("a drawn route through a new hazard is moved around it", Hazards.crossed(b
 // What the team agrees to when it finishes a plan
 let deal = RoomFacts.agreement(f, equipment: 1)
 check("agreement: path, SIMULATED dose, counts", deal.hasPrefix("Path: 6.0 m in and out, walking 2 min\nSIMULATED dose: 12 µSv per person, example limit 100 µSv (10 mrem)\nSIMULATED radiation: highest estimate 8.0 µSv/h (low)\n1 named hazard, 3 tags, 1 piece of equipment"))
-check("agreement: warns about names nobody confirmed", deal.contains("1 suggested name hasn't been confirmed") && !RoomFacts.agreement(fresh0(), equipment: 0).contains("⚠︎"))
+func deal(_ tags: [Tag]) -> String { var d = fresh0(); d.tags = tags; return RoomFacts.agreement(d, equipment: 0) }
+check("agreement: an ordinary name nobody confirmed is no warning", !deal([tag("near", "Chair", "pending")]).contains("⚠︎"))
+check("agreement: warns about an unchecked possible hazard", deal(Hazards.marked([tag("near", "Drum", "pending")], objects: f.objects)).contains("1 possible hazard hasn't been checked"))
+check("agreement: warns about what nobody could make out", deal([tag("near", "Unknown object", "pending")]).contains("1 thing nobody could make out"))
 var bare = f; bare.route = nil
 check("agreement: works without a route", RoomFacts.agreement(bare, equipment: 0).hasPrefix("No route in this plan.\nSIMULATED radiation: highest estimate 8.0 µSv/h (low)\n1 named hazard, 3 tags") && !RoomFacts.agreement(bare, equipment: 0).contains("dose") && RoomFacts.agreement(bare, equipment: 0, job: "A job").contains("\nA job\n"))
 var through = f; through.tags = [spill]; through.tags[0].position.z = 9; through.route = try route(dose: 150)
@@ -170,6 +173,23 @@ check("answers only point at objects that exist, and only ask about ones nobody 
 let said = rooms7.flatMap { r in RoomQuestion.allCases.flatMap { ask($0, r) } }.map(\.text)
 check("a radiation number is always called SIMULATED, nothing is called safe", said.allSatisfy { (!$0.contains("µSv") || $0.contains("SIMULATED")) && $0.range(of: #"\bsafe\b"#, options: .regularExpression) == nil })
 check("highest: the spot, then the closest object, which isn't called the source", ask(.highest, fresh)[0].target == .spot(RoomFacts.highestEstimate(fresh)!.spot) && ask(.highest, fresh)[1].text.contains("doesn't make it the source"))
+// Asked in your own words
+func told(_ tool: String, _ thing: String?, _ f: FactInputs) -> RundownStep { RoomAnswers.answer(MacChoice(tool: tool, thing: thing), pointingAt: nil, f)[0] }
+func told(_ tool: String, at id: String? = nil, _ f: FactInputs) -> RundownStep { RoomAnswers.answer(MacChoice(tool: tool, thing: nil), pointingAt: id, f)[0] }
+check("every tool the Mac can pick has an answer here", { () -> Bool in
+    let list = try! String(contentsOfFile: "tools/identify/qwen_ask.txt", encoding: .utf8).split(separator: "\n").filter { $0.hasPrefix("- ") }.map { String($0.dropFirst(2).prefix { $0 != ":" }) }
+    return list.count > 10 && list.allSatisfy { ["whatIsThis", "nothing"].contains($0) || RoomQuestion(rawValue: $0) != nil } && RoomQuestion.allCases.allSatisfy { list.contains($0.rawValue) } }())
+check("find: words that mean the same", RoomAnswers.isCalled("Refrigerator", "fridge") && RoomAnswers.isCalled("Dining table", "tables") && RoomAnswers.isCalled("Glovebox", "glove box") && RoomAnswers.isCalled("Steel drum", "barrels") && !RoomAnswers.isCalled("Table", "dining table") && !RoomAnswers.isCalled("Chair", "?"))
+var things = fresh; things.tags = [tag("near", "Drum", "pending"), tag("wall", "Chair", "kept"), tag("route", "Chair", "pending")]
+check("find: a suggested drum is only maybe one, and asks", told("findThing", "barrel", things).asksAbout == "near" && told("findThing", "barrel", things).text.contains("Nobody has confirmed it. Don't move or open it"))
+check("find: two chairs, one confirmed", told("findThing", "chairs", things).target == .objects(["wall", "route"]) && told("findThing", "chairs", things).text.contains("has 2") && told("findThing", "chairs", things).text.contains("confirmed 1 of them"))
+check("find: not found isn't the same as not there", told("findThing", "ladder", things).text.contains("doesn't mean it isn't there") && told("findThing", "ladder", things).act == .dontKnow)
+check("find: lights up what still has no name", told("findThing", "ladder", fresh).target == .objects(fresh.objects.map(\.id)))
+check("what's this: confirmed, suggested, unknown, nothing there", told("whatIsThis", at: "wall", things).text == "This is Chair. A person confirmed it." && told("whatIsThis", at: "near", things).asksAbout == "near"
+    && told("whatIsThis", at: "near", fresh).text.contains("don't know what this is") && told("whatIsThis", things).text.contains("middle of the screen"))
+check("no tool fits, or one this app doesn't have: it says it doesn't know", told("nothing", fresh).text.hasPrefix("I don't know") && told("openDoor", fresh).text.hasPrefix("I don't know") && told("findThing", fresh).text.hasPrefix("I don't know"))
+check("nearest hazard: says from where, and that nobody confirmed it", told("nearestHazard", maybe).text.contains("nobody has confirmed it") && told("nearestHazard", maybe).text.contains("straight line"))
+check("nearest hazard, none named: never says there are none", told("nearestHazard", fresh).text.contains("doesn't mean there isn't one"))
 check("no readings: it says so, no number", ask(.highest, FactInputs())[0].text.hasPrefix("The scan doesn't tell us"))
 let u0 = ask(.unidentified, fresh)
 check("unidentified: counts all 4, tells the closest 3 in order", u0[0].text.hasPrefix("4 of 4") && u0.dropFirst().map(\.asksAbout) == ["near", "wall", "route"])

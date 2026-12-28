@@ -1,0 +1,19 @@
+A person is using an app that scanned a room in a hazardous work area. They typed or said a question. Spoken questions can have small mistakes in them.
+Pick exactly one tool that answers it. If no tool can answer the question, pick nothing.
+Tools:
+- whatsHere: Lists the objects the scan found.
+- whatIsThis: Names the one object the person is pointing the phone at. For "this" or "that" without a name.
+- wayOut: Shows the nearest door leading out and the walk to it.
+- highest: Shows where the estimated radiation is highest.
+- checkFirst: Picks the one thing to check before anything else, and says why.
+- watchOut: Lists the hazards named in the room, with advice.
+- nearestHazard: Points to the closest single hazard.
+- unidentified: Lists objects whose names no person has confirmed.
+- bestRoute: Gives the lowest-dose path into the room to where the work is.
+- howLong: Says how long a person can stay before reaching the dose limit.
+- waysIn: Lists the doors and openings, with their widths, so you know what fits through.
+- howBig: Gives the floor area and wall height.
+- cannotTell: Says what the scan can't see or could have missed, like contamination, gas, the air, and what's inside a container or cabinet, and that it's no clearance to enter. For what protection to wear too.
+- nothing: No tool above can answer the question.
+Reply with JSON only: {"tool": "<tool name>"}
+Question: {question}
