@@ -187,3 +187,6 @@ Typed or spoken question -> Qwen picks which of the app's own answers fits -> pl
 - **Voice** is turned into text on the iPhone only (`requiresOnDeviceRecognition`). If it can't, there's no voice.
 - **Test:** 168 questions, of which the last 34 were written after the prompts were tuned. All but those 34 were used for tuning, so only the last 34 count as a fair score: 32 of 34.
 - **Not tested:** real spoken questions, and two questions in one.
+- **Exits (Dec 28):** `exits` lights up every door that goes out of the scanned area; `wayOut` picks one, says where it measured from, and why. The starting point comes from plain word matching on the phone ("nearest exit to the drum"). Not said: the end of the route. Not in the scan: it says so. 20 of 20 questions written before the last prompt change. It can't tell a real exit from a closet.
+- **Ask about something unnamed (Dec 28):** it goes to the front of the naming line, by itself.
+- **Least radiation on the way out (Dec 28):** `lowDoseOut` compares every way out by estimated dose (SIMULATED) and says how it differs from the shortest one. A follow-up within 3 minutes keeps the place you named. Sentences are written by our code, so the AI can never make up a number.

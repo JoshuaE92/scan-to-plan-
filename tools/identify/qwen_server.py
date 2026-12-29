@@ -33,7 +33,7 @@ UNKNOWN = "Unknown object"
 NOTHING = "nothing"                                          # no tool can answer it
 TOOLS = set(re.findall(r"(?m)^- (\w+):", (HERE / "qwen_ask.txt").read_text()))
 # Not something the scan can find, even if Qwen thinks so. The source least of all
-NOT_THINGS = {"source", "sources", "radiation", "hazard", "hazards", "danger", "gas", "mold", "contamination", "door", "doors", "exit", "this", "that", "null", "none"}
+NOT_THINGS = {"source", "sources", "radiation", "hazard", "hazards", "danger", "gas", "mold", "contamination", "door", "doors", "doorway", "doorways", "exit", "exits", "entrance", "entrances", "entry", "entry point", "entry points", "way out", "ways out", "way in", "ways in", "this", "that", "null", "none"}
 # What RoomPlan can call an object, in words for Qwen. Anything else the app sends is ignored, so no other text gets into the instructions
 GUESSES = {k: k for k in ("refrigerator", "stove", "bed", "sink", "toilet", "bathtub", "oven", "dishwasher", "table", "sofa", "chair", "fireplace", "television", "stairs")}
 GUESSES |= {"storage": "storage, like a cabinet, shelf or dresser", "washerDryer": "washer or dryer"}

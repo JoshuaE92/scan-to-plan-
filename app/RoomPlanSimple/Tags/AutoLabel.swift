@@ -68,6 +68,30 @@ struct StandInLabeler: ObjectLabeler {
     }
 }
 
+/// The objects still waiting for a name. Someone asks about one: it goes next, and by itself, because one photo is quicker than a group
+@MainActor final class LabelLine {
+    private var waiting: [ObjectToLabel]
+    private var asked: [String] = []
+
+    init(_ objects: [ObjectToLabel]) { waiting = objects }
+
+    func moveToFront(_ id: String) {
+        if waiting.contains(where: { $0.id == id }), !asked.contains(id) { asked.append(id) }       // not there = already being looked at, or done
+    }
+
+    func next(_ size: Int) -> [ObjectToLabel] {
+        if let id = asked.first, let i = waiting.firstIndex(where: { $0.id == id }) {
+            asked.removeFirst()
+            return [waiting.remove(at: i)]
+        }
+        let group = Array(waiting.prefix(max(1, size)))
+        waiting.removeFirst(group.count)
+        let ids = Set(group.map(\.id))
+        asked.removeAll { ids.contains($0) }
+        return group
+    }
+}
+
 enum AutoLabel {
     /// Objects that still need a suggestion. Kept, rejected and hand-placed tags all count as done.
     static func unlabeled(_ objects: [ObjectToLabel], existing: [Tag]) -> [ObjectToLabel] {
@@ -88,9 +112,13 @@ enum AutoLabel {
     /// Labels `objects` group by group. `onGroup` gets each group's new pending tags right away, to save and show.
     /// Stops at the first group that fails, so a daily limit isn't hit over and over. Returns that error, or nil.
     static func run(objects: [ObjectToLabel], labeler: ObjectLabeler, onGroup: @MainActor ([Tag]) -> Void) async -> Error? {
-        let size = max(1, labeler.groupSize)
-        for start in stride(from: 0, to: objects.count, by: size) {
-            let group = Array(objects[start..<min(start + size, objects.count)])
+        await run(line: LabelLine(objects), labeler: labeler, onGroup: onGroup)
+    }
+
+    static func run(line: LabelLine, labeler: ObjectLabeler, onGroup: @MainActor ([Tag]) -> Void) async -> Error? {
+        while true {
+            let group = await line.next(labeler.groupSize)
+            if group.isEmpty { return nil }
             do {
                 let answers = try await labeler.suggest(for: group)
                 try Task.checkCancellation()
@@ -99,7 +127,6 @@ enum AutoLabel {
                 })
             } catch { return error }
         }
-        return nil
     }
 
     private static func pendingTag(for object: ObjectToLabel, suggestion: LabelSuggestion, author: String) -> Tag {

@@ -494,7 +494,7 @@ extension RoomLayout {
 /// One thing the app says out loud while it lights up on the model
 struct RundownStep: Equatable {
     enum Part: String { case room = "The room", plan = "Your plan" }
-    enum Target: Equatable { case none, spot(SIMD2<Float>), objects([String]), route }
+    enum Target: Equatable { case none, spot(SIMD2<Float>), spots([SIMD2<Float>]), objects([String]), route }
     var text: String
     let target: Target
     var asksAbout: String? = nil          // object id: show its photo and the Keep / Rename / Reject buttons

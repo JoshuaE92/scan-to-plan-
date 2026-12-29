@@ -62,6 +62,17 @@ check("answers survive a restart", reopened == [kept, edited, rejected])
 check("reopening only asks about objects without a tag, not rejected ones", AutoLabel.unlabeled(objects, existing: reopened).map(\.id) == ["D", "E", "F", "G"])
 check("an object you tagged by hand is left alone", !AutoLabel.unlabeled(objects, existing: [TagStore.newTag(at: .zero, anchorObjectId: "A")]).contains { $0.id == "A" })
 
+// Someone asks "what's this?" while it's still naming the room
+do {
+    let line = LabelLine(objects)
+    var groups: [[String]] = []
+    let error = await AutoLabel.run(line: line, labeler: ShakyLabeler(groupsLeft: 99)) { new in
+        groups.append(new.compactMap(\.anchorObjectId))
+        if groups.count == 1 { line.moveToFront("F"); line.moveToFront("F"); line.moveToFront("A"); line.moveToFront("nope") }
+    }
+    check("the one you ask about goes next, by itself, and nothing is named twice or skipped", groups == [["A", "B"], ["F"], ["C", "D"], ["E", "G"]] && error == nil)
+}
+
 let limited = ShakyLabeler(groupsLeft: 2)
 let half = await label(objects, limited)
 let saved = half.groups.flatMap { $0 }
