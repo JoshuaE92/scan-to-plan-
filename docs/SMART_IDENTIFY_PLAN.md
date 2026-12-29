@@ -207,6 +207,16 @@ About 24 was needed. Qwen got 14 of 19 single questions and 3 of 9 follow-ups. S
 
 **Haiku on the lab's fresh internet photos** (same prompt and scoring as Qwen): clear hazards 27 of 27 (Qwen 27), unclear 15 of 15 (14), ordinary flagged by mistake 2 of 25 (3), names 53 of 57 (45). Run through Claude Code, not the API, so its speed isn't known.
 
+**Second try with Qwen only (Dec 28, late): no gain.** Two ideas: Qwen sees its own last plan and changes it, and it's shown the solved examples most like the question. They were tuned on the 44 old questions, then locked. After that a fresh AI wrote 50 new ones (12 branching talks and 14 single questions), and the right plans were written before any model ran.
+
+| 50 new questions | Right | Follow-ups |
+|---|---|---|
+| Qwen, first version | 31 | 12 of 24 |
+| Qwen, both ideas | 28 (42 of 44 on the questions it was tuned on) | 10 of 24 |
+| Claude Haiku 5.5, first version's instructions | 45 | 19 of 24 |
+
+The practice score didn't carry over: real people's wording was too different from our examples. A few of the 28's misses were only strict scoring (the right step plus an extra one), not enough to change the result. The two ideas weren't scored one at a time. Not tried: training Qwen on examples, or a bigger Qwen.
+
 **Open choice, Joshua's:** stay free with Qwen and say why in the demo, or pay for one online model for both (Haiku: $5 minimum, estimated about 2 cents per room). With an online model the key stays on the Mac, photos leave the Mac, and Qwen and today's Ask stay as the backup. Joshua is on Claude Pro, which has no API credits. Gemini's free plan: about 20 requests a day reported (not confirmed), and people may read what's sent.
 
 **For the demo, if we stay with Qwen:** a free model running on my own Mac, so nothing leaves the network, which is also what a closed site would want. What it can't do yet: follow-up questions.
