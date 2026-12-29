@@ -190,3 +190,31 @@ Typed or spoken question -> Qwen picks which of the app's own answers fits -> pl
 - **Exits (Dec 28):** `exits` lights up every door that goes out of the scanned area; `wayOut` picks one, says where it measured from, and why. The starting point comes from plain word matching on the phone ("nearest exit to the drum"). Not said: the end of the route. Not in the scan: it says so. 20 of 20 questions written before the last prompt change. It can't tell a real exit from a closet.
 - **Ask about something unnamed (Dec 28):** it goes to the front of the naming line, by itself.
 - **Least radiation on the way out (Dec 28):** `lowDoseOut` compares every way out by estimated dose (SIMULATED) and says how it differs from the shortest one. A follow-up within 3 minutes keeps the place you named. Sentences are written by our code, so the AI can never make up a number.
+
+## Where the AI stands (Dec 28, paused by Joshua: "we'll come back to this")
+**Today's app stays as it is:** Qwen on the Mac names photos and picks the answer to a question. No new menu items (like `lowDoseOut`) and no more word matching.
+
+**The better design for Ask is plan, check, run.** The AI turns a question into a few steps with general tools (find, route, dose, stay time, measure, explain, report), code checks the steps, Swift works them out and writes the sentence. Two fresh AIs asked today's app 108 questions; 28 of the test's questions came from those and from Joshua's own way of asking (one question that branches into follow-ups). The right steps were written down first.
+
+| 28 unseen questions | Right |
+|---|---|
+| Today's app | about 7 (judged by hand) |
+| Qwen 9B writing steps: plain JSON / forced format / reasoning first | 16 / **17** / 13 |
+| Claude Haiku 5.5, same instructions | 25 |
+| Claude Sonnet 5.6, same instructions | 28 |
+
+About 24 was needed. Qwen got 14 of 19 single questions and 3 of 9 follow-ups. So the design works and Qwen is the limit. The answer key was written by a Claude model, which may favor Claude a little. The older saved questions weren't rerun with the new design.
+
+**Haiku on the lab's fresh internet photos** (same prompt and scoring as Qwen): clear hazards 27 of 27 (Qwen 27), unclear 15 of 15 (14), ordinary flagged by mistake 2 of 25 (3), names 53 of 57 (45). Run through Claude Code, not the API, so its speed isn't known.
+
+**Open choice, Joshua's:** stay free with Qwen and say why in the demo, or pay for one online model for both (Haiku: $5 minimum, estimated about 2 cents per room). With an online model the key stays on the Mac, photos leave the Mac, and Qwen and today's Ask stay as the backup. Joshua is on Claude Pro, which has no API credits. Gemini's free plan: about 20 requests a day reported (not confirmed), and people may read what's sent.
+
+**For the demo, if we stay with Qwen:** a free model running on my own Mac, so nothing leaves the network, which is also what a closed site would want. What it can't do yet: follow-up questions.
+
+**Known problems in today's Ask, not fixed:**
+- **"Where's the safest place to stand?" and "where is the lowest reading?" light up the HIGHEST radiation.** Don't demo these. Fix this first.
+- It can't explain the colors, the units, the robot, or whether the radiation is real.
+- "How much dose in 2 hours at the hottest spot?" is answered about the end of the route. "Does a 2 m thing fit?" lists widths without saying no.
+- No tool for "that door is locked, another one": it can't tell a real exit from a closet or a locked door. Idea: tap a door and mark it Exit, Closet or Locked.
+
+Everything is in `~/Projects/scan-to-plan-lab/plan_test/`: `prompt.txt` (instructions), `make_sets.py` (questions and right steps), `run.py` (Qwen), `bigger.py` and `photos.py` (Claude), the 108 questions with answers, and the tester's 4 out of 10 review. The test questions have been seen now: write new ones before tuning on them.
