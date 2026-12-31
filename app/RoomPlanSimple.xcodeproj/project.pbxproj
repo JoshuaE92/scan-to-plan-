@@ -90,6 +90,8 @@
 		F73109D648566AE8D098EFBC /* LeadPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73138936FFF4F33DDADF2F38 /* LeadPlayer.swift */; };
 		7A51A7050000000000000003 /* TeamStatusPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A51A7050000000000000004 /* TeamStatusPanel.swift */; };
 		7A51A7050000000000000001 /* TeamStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A51A7050000000000000002 /* TeamStatus.swift */; };
+		7A51A7060000000000000001 /* CrewFloor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A51A7060000000000000002 /* CrewFloor.swift */; };
+		7A51A7070000000000000001 /* PlayLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A51A7070000000000000002 /* PlayLog.swift */; };
 		FF6CD4CA96295A8016187A2B /* CrewOrders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20B3342203B3EECD329E8294 /* CrewOrders.swift */; };
 		FF6CD4CA96295A80BDD8A42B /* Mission.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20B3342203B3EECD995E5C94 /* Mission.swift */; };
 		FF6CD4CA96295A80BD66095C /* LeadSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20B3342203B3EECD99E0F1E3 /* LeadSession.swift */; };
@@ -235,6 +237,8 @@
 		73138936FFF4F33DDADF2F38 /* LeadPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadPlayer.swift; sourceTree = "<group>"; };
 		7A51A7050000000000000004 /* TeamStatusPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeamStatusPanel.swift; sourceTree = "<group>"; };
 		7A51A7050000000000000002 /* TeamStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeamStatus.swift; sourceTree = "<group>"; };
+		7A51A7060000000000000002 /* CrewFloor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewFloor.swift; sourceTree = "<group>"; };
+		7A51A7070000000000000002 /* PlayLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayLog.swift; sourceTree = "<group>"; };
 		20B3342203B3EECD329E8294 /* CrewOrders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewOrders.swift; sourceTree = "<group>"; };
 		20B3342203B3EECD995E5C94 /* Mission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mission.swift; sourceTree = "<group>"; };
 		20B3342203B3EECD99E0F1E3 /* LeadSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadSession.swift; sourceTree = "<group>"; };
@@ -455,6 +459,8 @@
 				73138936FFF4F33DDADF2F38 /* LeadPlayer.swift */,
 				7A51A7050000000000000004 /* TeamStatusPanel.swift */,
 				7A51A7050000000000000002 /* TeamStatus.swift */,
+				7A51A7060000000000000002 /* CrewFloor.swift */,
+				7A51A7070000000000000002 /* PlayLog.swift */,
 				20B3342203B3EECD329E8294 /* CrewOrders.swift */,
 				20B3342203B3EECD995E5C94 /* Mission.swift */,
 				20B3342203B3EECD99E0F1E3 /* LeadSession.swift */,
@@ -776,6 +782,8 @@
 				F73109D648566AE8D098EFBC /* LeadPlayer.swift in Sources */,
 				7A51A7050000000000000003 /* TeamStatusPanel.swift in Sources */,
 				7A51A7050000000000000001 /* TeamStatus.swift in Sources */,
+				7A51A7060000000000000001 /* CrewFloor.swift in Sources */,
+				7A51A7070000000000000001 /* PlayLog.swift in Sources */,
 				FF6CD4CA96295A8016187A2B /* CrewOrders.swift in Sources */,
 				FF6CD4CA96295A80BDD8A42B /* Mission.swift in Sources */,
 				FF6CD4CA96295A80BD66095C /* LeadSession.swift in Sources */,

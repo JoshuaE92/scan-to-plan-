@@ -26,6 +26,22 @@ import UIKit
 /// Note: Xcode's log shows "Unable to list voice folder" and "Query for ...Voice failed" even when all is well. That's iOS
 /// looking for optional voices to download. This class's own lines are under the category "Voice".
 final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
+    /// Who's talking. Each gets their own voice from the ones this iPhone has, the nicest first. The team never gets Poppy's
+    enum Cast: String, CaseIterable {
+        case poppy, enrico, leona, richard
+        var wanted: [String] {
+            switch self {
+            case .poppy: return []                       // bestVoice()
+            case .enrico: return ["Evan", "Tom", "Daniel", "Reed", "Eddy"]
+            case .leona: return ["Zoe", "Allison", "Karen", "Moira", "Shelley"]
+            case .richard: return ["Nathan", "Oliver", "Rishi", "Lee", "Rocko", "Fred"]
+            }
+        }
+        /// Also told apart by how they talk: Enrico steady, Leona a bit brighter, Richard low and in a hurry
+        var pitch: Float { self == .leona ? 1.08 : self == .richard ? 0.88 : 1 }
+        var speed: Float { self == .richard ? 1.08 : self == .leona ? 1.02 : 1 }
+    }
+
     static let shared = Narrator()                       // one for the whole app, so a second rundown doesn't start from nothing
 
     var onFinish: (() -> Void)?
@@ -38,7 +54,10 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
     private var english: AVSpeechSynthesisVoice?         // nil = the iPhone's default voice
     private var preparing = false
     private var engineReady = false, soundReady = false
-    private var waiting: String?                         // asked for before both were ready
+    private var waiting: (text: String, who: Cast)?      // asked for before both were ready
+    private var later: [(text: String, who: Cast)] = []  // they take turns
+    private var team: [Cast: AVSpeechSynthesisVoice] = [:], who = Cast.poppy
+    private var isPaused = false                         // someone is using the microphone
     private var current: AVSpeechUtterance?
     private var startedAt: Date?
     private var isRetry = false
@@ -59,6 +78,17 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
             ?? AVSpeechSynthesisVoice.speechVoices().first { $0.language.hasPrefix("en") }
     }
 
+    private static func pickTeam(not poppy: AVSpeechSynthesisVoice?) -> [Cast: AVSpeechSynthesisVoice] {
+        let all = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en") }
+        var used = Set([poppy?.identifier].compactMap { $0 }), found: [Cast: AVSpeechSynthesisVoice] = [:]
+        for who in Cast.allCases where who != .poppy {
+            let fits = who.wanted.compactMap { name in all.filter { $0.name.hasPrefix(name) && !used.contains($0.identifier) }.max { $0.quality.rawValue < $1.quality.rawValue } }
+            guard let voice = fits.first(where: { $0.quality != .default }) ?? fits.first else { continue }      // none: Poppy's voice, higher or lower
+            found[who] = voice; used.insert(voice.identifier)
+        }
+        return found
+    }
+
     override private init() { super.init() }
 
     func prepare() {
@@ -66,7 +96,7 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
         preparing = true
         let began = Date()
         work.async {
-            let voice = Self.bestVoice()
+            let voice = Self.bestVoice(), team = Self.pickTeam(not: voice)
             let new = AVSpeechSynthesizer()
             let word = AVSpeechUtterance(string: "Ready")
             word.voice = voice
@@ -76,7 +106,8 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
             }
             let ok = done.wait(timeout: .now() + 8) == .success
             DispatchQueue.main.async {
-                self.english = voice
+                self.english = voice; self.team = team
+                self.log.info("Team: \(team.map { "\($0.key.rawValue) = \($0.value.name)" }.sorted().joined(separator: ", "), privacy: .public)")
                 self.log.info("Ready after \(Date().timeIntervalSince(began), format: .fixed(precision: 1)) s, warm-up \(ok ? "worked" : "timed out", privacy: .public), voice \(voice?.identifier ?? "default", privacy: .public)")
                 if self.speaker == nil, ok { self.use(new) }
                 self.engineReady = true
@@ -94,18 +125,27 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
     /// Takes over the sound. .playback: you hear it even with the ring switch on silent. Other audio gets quieter meanwhile.
     func begin() {
         prepare()
+        isPaused = false
         soundReady = false
         work.async {
             do {
                 try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
                 try AVAudioSession.sharedInstance().setActive(true)
             } catch { self.log.error("Audio session: \(error.localizedDescription, privacy: .public)") }
-            DispatchQueue.main.async { self.soundReady = true; self.sayWaiting() }
+            DispatchQueue.main.async { self.soundReady = !self.isPaused; self.sayWaiting() }
         }
+    }
+
+    /// Quiet, and the sound is free for the microphone. What's added meanwhile waits for the next begin()
+    func pause(then go: @escaping () -> Void) {
+        stop()
+        isPaused = true; soundReady = false
+        work.async { DispatchQueue.main.async(execute: go) }                 // after any begin() that was still on its way
     }
 
     func end() {
         stop()
+        isPaused = false
         onFinish = nil
         onFail = nil
         onWord = nil
@@ -115,13 +155,18 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    func say(_ text: String) {
+    /// After whoever is talking now
+    func add(_ text: String, as who: Cast) {
+        if current == nil, waiting == nil { say(text, as: who) } else { later.append((text, who)) }
+    }
+
+    func say(_ text: String, as who: Cast = .poppy) {
         stop()
-        waiting = text
+        waiting = (text, who)
         sayWaiting()
         // Still waiting after 10 seconds? Go on without the preparation.
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
-            guard let self, self.waiting == text else { return }
+            guard let self, self.waiting?.text == text, !self.isPaused else { return }
             self.log.error("Preparation is taking too long, speaking without it")
             self.engineReady = true
             self.soundReady = true
@@ -130,13 +175,14 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func sayWaiting() {
-        guard engineReady, soundReady, let text = waiting else { return }
+        guard engineReady, soundReady, let next = waiting else { return }
         waiting = nil
-        speak(text, retry: false)
+        who = next.who
+        speak(next.text, retry: false)
     }
 
     func stop() {
-        waiting = nil
+        waiting = nil; later = []
         guard current != nil else { return }             // (asking the speaker "isSpeaking" is slow the first time)
         current = nil                                    // so the callbacks below ignore the one that was cut off
         speaker?.stopSpeaking(at: .immediate)
@@ -145,7 +191,9 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
     private func speak(_ text: String, retry: Bool) {
         if speaker == nil { use(AVSpeechSynthesizer()) }
         let u = AVSpeechUtterance(string: text)
-        if !retry { u.voice = english }
+        if !retry { u.voice = team[who] ?? english }
+        u.pitchMultiplier = who.pitch
+        u.rate = AVSpeechUtteranceDefaultSpeechRate * who.speed
         current = u
         startedAt = nil
         lastWord = nil
@@ -165,7 +213,7 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
         current = nil
         speaker?.stopSpeaking(at: .immediate)
         use(AVSpeechSynthesizer())
-        if isRetry { onFail?() } else { speak(u.speechString, retry: true) }
+        if isRetry { later = []; onFail?() } else { speak(u.speechString, retry: true) }
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
@@ -191,7 +239,7 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
             let took = self.startedAt.map { Date().timeIntervalSince($0) } ?? 0
             if took < 0.3, utterance.speechString.count > 20 { self.failed(utterance, "ended at once"); return }
             self.current = nil
-            self.onFinish?()
+            if self.later.isEmpty { self.onFinish?() } else { self.waiting = self.later.removeFirst(); self.sayWaiting() }
         }
     }
 }

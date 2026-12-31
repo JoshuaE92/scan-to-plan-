@@ -114,6 +114,10 @@ final class AskBox: UIStackView {
     private var mic: UIButton!
     private let listener = VoiceListener()
     private let ask: (String) -> Void
+    var beforeListening: ((@escaping () -> Void) -> Void)?  // stop talking first, then call it
+    var afterListening: (() -> Void)?
+    private(set) var wasTalked = false                      // the last question came in by voice
+
     private var isListening = false { didSet { showMic() } }
     private var isClosed = false
     private var talkButton: UIButton?
@@ -187,10 +191,12 @@ final class AskBox: UIStackView {
             guard let self, !self.isClosed else { return }
             self.mic.isEnabled = true
             guard allowed else { self.tell(VoiceListener.Problem.notAllowed.localizedDescription); return }
+            guard !self.isListening else { return }
             self.field.text = ""
             self.tell("Listening…")
             self.isListening = true
-            self.listen()
+            guard let before = self.beforeListening else { self.listen(); return }
+            before { [weak self] in if let self, !self.isClosed, self.isListening { self.listen() } }
         }
     }
 
@@ -198,8 +204,9 @@ final class AskBox: UIStackView {
         listener.start(names: names(), heard: { [weak self] in self?.field.text = $0 }) { [weak self] result in
             guard let self else { return }
             self.isListening = false
+            self.afterListening?()
             switch result {
-            case .success: self.send()
+            case .success: self.wasTalked = true; self.send(); self.wasTalked = false
             case .failure(let problem): self.tell(problem.localizedDescription)
             }
         }

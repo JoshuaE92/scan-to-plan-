@@ -38,7 +38,7 @@ import simd
     private let enrico: Teammate, leona: Teammate, richard: Teammate
     private var crew: [Teammate] { [enrico, leona, richard] }
     private var places: [CrewPlace]
-    private let heat: HeatMapGrid, grid: RouteGrid, room: RoomLayout, reachable: [Bool]
+    private let heat: HeatMapGrid, grid: RouteGrid, room: RoomLayout, reachable: [Bool], ground: CrewFloor
     private let door: SIMD2<Float>, leonaSpot: SIMD2<Float>, richardSpot: SIMD2<Float>, containerStart: SIMD2<Float>, hazards: [String], folder: URL
     private var containerSpot: SIMD2<Float> { didSet { if let k = places.firstIndex(where: { $0.kind == "Container" }) { places[k] = CrewPlace(kind: "Container", number: nil, spot: containerSpot) } } }
     private var hidden: HiddenSource, answer = "", lastAnswer = ""
@@ -50,6 +50,7 @@ import simd
 
     private var session = LeadSession(), clock = 0.0, lastSpoke = 0.0, askedText = "", alreadyAsked: Set<String> = []
     private var surprisedAt: (moment: Int, t: Double)?
+    private var diary: PlayLog?                             // what you said and what came of it, as text
     private var replay = 0.0, replayEnd = 0.0, page = 0, isDragging = false
     private lazy var clearPath = PlanCard.symbol("eraser", "Clear the path") { [weak self] in self?.path = []; self?.drawPath() }
     private let slider = UISlider(), replayText = PlanCard.text("", .subheadline)
@@ -65,6 +66,7 @@ import simd
         self.muted.toggle()
         UserDefaults.standard.set(self.muted, forKey: Self.mutedKey)
         self.showSound(!self.muted)
+        if self.phase != .setup, self.phase != .briefing { if self.muted { Narrator.shared.stop() }; return }
         self.tell(self.line)                                                // on again: they repeat it
     }
 
@@ -87,6 +89,7 @@ import simd
             floor.filter { p in others.allSatisfy { simd_distance($0, p) >= away } }.min { simd_distance($0, start) < simd_distance($1, start) } ?? start
         }
         self.folder = folder; self.heat = blank; self.grid = grid; room = layout; door = start; reachable = canReach
+        ground = CrewFloor(grid: grid, room: layout.avoiding(equipment), reachable: canReach)
         containerStart = spot(0.8, from: [start]); containerSpot = containerStart
         leonaSpot = spot(0.7, from: [start, containerStart])
         richardSpot = spot(0.7, from: [start, containerStart, leonaSpot])
@@ -132,18 +135,20 @@ import simd
         slider.addAction(UIAction { [weak self] _ in guard let self else { return }; self.isDragging = true; self.replay = Double(self.slider.value); self.replayEnd = self.replay }, for: .valueChanged)
         slider.addAction(UIAction { [weak self] _ in guard let self else { return }; self.isDragging = false; self.replayEnd = self.session.length }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
         box = AskBox(placeholder: "Try: Enrico, go to \((places.last?.said ?? "the door"))", wide: true) { [weak self] in self?.heard($0) }
+        box.beforeListening = { Narrator.shared.pause(then: $0) }           // the microphone needs the sound to itself
+        box.afterListening = { [weak self] in if self?.hasVoice == true { Narrator.shared.begin() } }
         let names = crew.map(\.name) + self.places.map(\.name)
         box.names = { names }
         showSetup()
     }
 
-    private func close() { thinking?.cancel(); box.stop(); onClose?() }
+    private func close() { if phase == .lead { jot("CLOSED", "in the middle of the round") }; thinking?.cancel(); box.stop(); hush(); onClose?() }
 
-    // MARK: Poppy's voice. They say what the card says: hello, then the briefing. Once you lead, it's between you and your team
+    // MARK: Voices. Poppy says what the card says: hello, then the briefing. Once you lead you hear the team, each with their own voice
 
     /// How tall they stand on the card, in points. Smaller when there's something to watch in the room
     var poppyTall: CGFloat { phase == .setup || (phase == .briefing && !demoReading) ? 150 : phase == .briefing ? 96 : 64 }
-    var voice: Float? { Narrator.shared.loudness }
+    var voice: Float? { phase == .setup || phase == .briefing ? Narrator.shared.loudness : nil }     // after that it's the team you hear
 
     func start() {
         turnOnVoice()
@@ -160,7 +165,7 @@ import simd
         hasVoice = true
     }
 
-    /// The microphone needs the sound to itself, so the voice lets go of it before you lead
+    /// Gives the sound back when training closes
     func hush() {
         guard hasVoice else { return }
         hasVoice = false; line = ""
@@ -364,7 +369,7 @@ import simd
         guard let place = options.first(where: { $0.name == mission.hiding }) ?? options.filter({ $0.name != lastAnswer }).randomElement() ?? options.first else {
             card.fill([PlanCard.header("Lead the team") { [weak self] in self?.close() }, PlanCard.text("There's nothing in this room your team can bring out within that limit. Try a higher one.", .body)]); return
         }
-        hush()
+        Narrator.shared.stop(); line = ""
         phase = .lead
         answer = place.name; lastAnswer = place.name
         session = LeadSession(title: mission.goal.title, limit: mission.limit, answer: answer, goal: mission.goal)
@@ -377,6 +382,9 @@ import simd
         path = []; lastDot = nil; readings = 0; wrongTries = 0; reasons = []; explained = []; asked = nil; lastPlace = nil; spokenTo = enrico
         for m in crew { m.clear(); m.dose = 0; m.isOut = false; m.isCarrying = false; m.isPushing = false; m.isGone = false; m.overLimit = false; m.warned = false; m.place = nil; m.reaching = nil; m.figure.root.isEnabled = true }
         lineUp()
+        diary = PlayLog()
+        jot("ROUND", "\(folder.lastPathComponent). Goal: \(mission.goal.title). Limit \(sv(mission.limit)). Hidden in \(answer). Sound \(muted ? "off" : "on"). Mac AI \(MacLink.saved == nil ? "not set up" : "set up")")
+        for p in places { jot("PLACE", "\(p.name) at \(spot(p.spot))\(standing(by: p.spot) == nil ? ", can't be reached" : "")") }
         showLead()
         say(richard, "Container's ready.")
         say(enrico, "Meter's on.")
@@ -399,7 +407,7 @@ import simd
             small("End", "flag.checkered") { [weak self] in self?.finish(found: false, "You ended the round.", ended: true) },
         ])
         trainer.distribution = .fillEqually; trainer.spacing = 6
-        card.fill([PlanCard.header(mission.goal.title) { [weak self] in self?.close() }, talk, pathRow, box, trainer])
+        card.fill([header(mission.goal.title), talk, pathRow, box, trainer])
         showStatus()
     }
 
@@ -424,7 +432,7 @@ import simd
         statusHeldUntil = CACurrentMediaTime() + 2
     }
 
-    private func note(_ kind: LeadSession.Moment.Kind, _ what: String) { session.moments.append(.init(t: clock, kind: kind, what: what)) }
+    private func note(_ kind: LeadSession.Moment.Kind, _ what: String) { session.moments.append(.init(t: clock, kind: kind, what: what)); jot(kind == .app ? "NOTICED" : kind == .good ? "GOOD CALL" : "FLAG", what) }
 
     private func surpriseButton() -> UIButton {
         let b = small("Surprise", "bolt") {}
@@ -530,6 +538,8 @@ import simd
         if let s = surprisedAt { session.moments[s.moment].what += ". You answered after \(Int(clock - s.t)) s"; surprisedAt = nil }
         let talkSoFar = session.lines.suffix(4).map { "\($0.who == "You" ? "Leader" : $0.who): \($0.text)" }
         var words = CrewWords.fixNumbers(said, places: places)
+        Narrator.shared.stop()                              // you talk, they listen
+        jot("YOU SAID", "(\(box.wasTalked ? "talked" : "typed")) \(said)" + (words == said ? "" : "  ->  \(words)"))
         add("You", words)
         box.clear()
 
@@ -585,6 +595,7 @@ import simd
             guard let self, !Task.isCancelled, self.phase == .lead else { return }
             self.thinking = nil
             self.box.clear()
+            self.jot("MAC AI", reply.map { "\($0.orders.map { "\($0.who): \($0.do) \($0.place ?? "")" }.joined(separator: ", ")) \($0.unclear ?? "")" } ?? "no answer")
             // Everyone's own orders, in the order they were said
             var each: [(who: Teammate, orders: [CrewOrder])] = [], isReadable = reply?.orders.isEmpty == false
             for o in reply?.orders ?? [] {
@@ -629,14 +640,20 @@ import simd
     /// They say the whole order back first. A new order replaces the old one. `sure` = you already answered their question
     private func take(_ m: Teammate, _ orders: [CrewOrder], sure: Bool = false) {
         guard phase == .lead else { return }
+        jot("UNDERSTOOD", "\(m.name) at \(spot(m.at)): " + orders.map { "\($0)" }.joined(separator: ", "))
         if m.isGone { say(m, "I'm out for today. You'll have to do it without me."); return }
         let answers = orders.compactMap { $0 == .report ? report(m) : $0 == .ideas ? opinion(m) : nil }
         if answers.count == orders.count { say(m, answers.joined(separator: " ")); return }         // they keep walking while they answer
         if m.overLimit, orders != [.report] { say(m, "I'm over my limit. I have to stay out."); return }
-        var back: [String] = [], from = m.at, todo: [Teammate.Step] = [], ways: [SIMD2<Float>] = []
+        var back: [String] = [], from = m.at, todo: [Teammate.Step] = [], ways: [SIMD2<Float>] = [], around: String?
         /// false = they can't get there, and say so
         func walk(to name: String, reaching: Bool = false) -> Bool {
-            guard let place = places.first(where: { $0.name == name }), let way = way(from: from, to: place.spot, reaching: reaching) else { say(m, "I can't get to \(said(name)) from here."); return false }
+            guard let place = places.first(where: { $0.name == name }), let way = way(from: from, to: place.spot, reaching: reaching) else {
+                jot("NO WAY", "\(m.name) to \(name)"); say(m, "I can't get to \(said(name)) from here. There isn't enough space to walk up to it."); return false
+            }
+            let detour = ground.detour(of: way)
+            jot("ROUTE", "\(m.name) to \(name): " + routeText(way, detour))
+            if around == nil, let detour { around = whyAround(detour, to: name) }
             m.place = name; lastPlace = name
             guard way.count > 1 else { return true }
             from = way[way.count - 1]; ways += way
@@ -666,6 +683,7 @@ import simd
                     guard let way = way(from: from, to: p) else { say(m, "I can't get along that path."); return }
                     if way.count > 1 { from = way[way.count - 1]; ways += way; todo.append(.walk(way, "")) }
                 }
+                jot("ROUTE", "\(m.name) along the path you drew: " + routeText(ways, nil))
                 m.place = nil
                 back.append("following your path"); todo.append(.say("I'm at the end of your path."))
             case .measure(let name):
@@ -708,7 +726,8 @@ import simd
         letGo(m); m.clear(); m.isOut = false
         if !back.isEmpty {
             let all = back.joined(separator: ", then ")
-            say(m, all.prefix(1).uppercased() + all.dropFirst() + ".")
+            // Going around: they say why, so it doesn't look like a mistake. Not while getting out, that has to be quick
+            say(m, all.prefix(1).uppercased() + all.dropFirst() + "." + (orders.first == .leave ? "" : around.map { " " + $0 } ?? ""))
             // Time to catch a mistake before they move. Stop and get out don't wait
             if orders.first != .stop, orders.first != .leave { m.busyUntil = CACurrentMediaTime() + 1.5 }
         }
@@ -721,7 +740,41 @@ import simd
         ask(.why(m, place, isAnswer: isAnswer), m, "Copy, \(said(place)). Why there?")
     }
 
-    private func long(_ way: [SIMD2<Float>]) -> Float { zip(way, way.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) } }
+    private func long(_ way: [SIMD2<Float>]) -> Float { CrewFloor.long(way) }
+
+    /// What a thing is called, from its middle. nil = it has no sign
+    private func called(_ middle: SIMD2<Float>) -> CrewPlace? {
+        places.filter { !["Door", "Container"].contains($0.kind) && simd_distance($0.spot, middle) < 0.3 }.min { simd_distance($0.spot, middle) < simd_distance($1.spot, middle) }
+    }
+
+    private func whyAround(_ d: CrewFloor.Detour, to goal: String) -> String {
+        switch d.blocker {
+        case .wall: return "There's a wall in between, so I'm going around."
+        case .tight(let p): return "The gap by \(called(p)?.said ?? "the equipment") is too tight, so I'm going around."
+        case .thing(let p):
+            let thing = called(p)
+            return thing?.name == goal ? "I have to go around to get to the side I can reach." : "\((thing?.said ?? "some equipment").prefix(1).uppercased() + (thing?.said ?? "some equipment").dropFirst()) is in the way, so I'm going around."
+        }
+    }
+
+    // MARK: The diary (PlayLog.swift)
+
+    private func jot(_ what: String, _ text: String) { diary?.add(clock, what, text) }
+
+    private func spot(_ p: SIMD2<Float>) -> String { String(format: "(%.1f, %.1f)", p.x, p.y) }
+
+    private func routeText(_ way: [SIMD2<Float>], _ d: CrewFloor.Detour?) -> String {
+        guard let a = way.first, let b = way.last else { return "nothing to walk" }
+        let why: String
+        switch d?.blocker {
+        case nil: why = "direct"
+        case .wall?: why = "goes around a wall"
+        case .tight(let p)?: why = "gap too tight by \(called(p)?.name ?? "something without a sign")"
+        case .thing(let p)?: why = "goes around \(called(p)?.name ?? "something without a sign")"
+        }
+        let turns = stride(from: 0, to: way.count, by: 10).map { spot(way[$0]) }.joined(separator: " ")
+        return String(format: "walks %.1f m, straight line %.1f m, ", long(way), simd_distance(a, b)) + why + ". Stops at \(spot(b)). Way: \(turns)"
+    }
 
     private func length(along path: [SIMD2<Float>], from: SIMD2<Float>) -> Float {
         zip([from] + path, path).reduce(0) { $0 + (way(from: $1.0, to: $1.1).map(long) ?? 0) }
@@ -758,6 +811,7 @@ import simd
 
     private func add(_ who: String, _ text: String) {
         session.lines.append(.init(t: clock, who: who, text: text)); lastSpoke = clock
+        if who != "You" { jot(who, text); sayAloud(as: who, text) }
         talk.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let shown = session.lines.suffix(3)                         // more would cover the room
         for (k, line) in shown.enumerated() {
@@ -766,6 +820,13 @@ import simd
             talk.addArrangedSubview(label)
         }
         if who != "You" { UIAccessibility.post(notification: .announcement, argument: text) }
+    }
+
+    /// Out loud, in their own voice. They take turns: nobody talks over anybody
+    private func sayAloud(as who: String, _ text: String) {
+        guard !muted else { return }
+        if !hasVoice { turnOnVoice() }
+        Narrator.shared.add(RundownStep(text: text, target: .none).spoken, as: Narrator.Cast(rawValue: who.lowercased()) ?? .poppy)
     }
 
     private func sv(_ v: Double) -> String { "\(v < 10 ? String(format: "%.1f", v) : DoseWords.whole(v)) µSv" }
@@ -817,6 +878,7 @@ import simd
     func tapped(_ spot: SIMD2<Float>?) {
         guard phase == .lead, let spot, let cell = standing(by: spot) else { return }
         path.append(heat.cellCenter(col: cell.col, row: cell.row))
+        jot("TAPPED", "the floor at \(self.spot(path[path.count - 1]))")
         drawPath()
     }
 
@@ -836,25 +898,11 @@ import simd
     // MARK: Moving
 
     private func way(from: SIMD2<Float>, to spot: SIMD2<Float>, reaching: Bool = false) -> [SIMD2<Float>]? {
-        guard let start = grid.nearestFreeCell(to: from), let end = (reaching ? tongsAway(from: spot) : nil) ?? standing(by: spot), let cells = grid.findPath(from: start, to: end) else { return nil }
-        return [from] + cells.dropFirst().map { heat.cellCenter(col: $0.col, row: $0.row) }
+        guard let end = (reaching ? ground.tongsAway(from: spot, reach: Self.tongs, walkingFrom: from) : nil) ?? ground.standing(by: spot, from: from) else { return nil }
+        return ground.way(from: from, to: end)
     }
 
-    /// The closest floor they can walk to. Not just the closest floor: next to furniture that's often a tiny gap nobody can get into.
-    /// nil = nothing within 1.5 m, so they really can't get there
-    private func standing(by spot: SIMD2<Float>) -> (col: Int, row: Int)? {
-        let near = reachable.indices.lazy.filter { [reachable] in reachable[$0] }.map { [heat] i in (i: i, d: simd_distance(heat.cellCenter(col: i % heat.width, row: i / heat.width), spot)) }.min { $0.d < $1.d }
-        return near.flatMap { $0.d < 1.5 ? ($0.i % heat.width, $0.i / heat.width) : nil }
-    }
-
-    /// Where Leona stands to pick something up: as far away as her tongs reach, with no wall in between
-    private func tongsAway(from spot: SIMD2<Float>) -> (col: Int, row: Int)? {
-        let good = reachable.indices.filter { reachable[$0] }.compactMap { i -> (i: Int, off: Float)? in
-            let p = heat.cellCenter(col: i % heat.width, row: i / heat.width), d = simd_distance(p, spot)
-            return d > 0.9 && d < 1.5 && room.wallsCrossed(from: p, to: spot) == 0 ? (i, abs(d - Self.tongs)) : nil
-        }
-        return good.min { $0.off < $1.off }.map { ($0.i % heat.width, $0.i / heat.width) }
-    }
+    private func standing(by spot: SIMD2<Float>) -> (col: Int, row: Int)? { ground.standing(by: spot) }
 
     /// The dose Leona takes if everything goes right: straight in, pick it up, straight out. Counted the same way as in move()
     private func leastDose(_ place: CrewPlace) -> Double {
@@ -996,6 +1044,7 @@ import simd
         for m in crew { m.clear(); if !m.isCarrying { m.reaching = nil } }
         session.frames.append(frameNow)
         session.save(for: folder)
+        jot("END", what + " " + crew.map { "\($0.name) \(sv($0.dose))" }.joined(separator: ", "))
         showRadiation()
         showResult(!found ? ended ? "Round over" : "Not this time" : crew.contains { $0.dose > mission.limit } ? "Found, but over the limit" : "Mission done", what)
     }
@@ -1127,6 +1176,7 @@ import simd
         for m in crew { m.clear(); m.overLimit = m.dose > mission.limit; m.warned = false; m.isPushing = false; if !m.isCarrying { m.reaching = nil } }
         path = []; asked = nil; surprisedAt = nil; thinking = nil; lastDot = nil; lastPlace = nil; wrongTries = 0; explained = []; reasons = []
         phase = .lead
+        diary = PlayLog(); jot("ROUND", "Went back to \(LeadSession.clock(t)) and went on from there. " + crew.map { "\($0.name) at \(spot($0.at))" }.joined(separator: ", "))
         showLead()
         say(enrico.isGone ? leona : enrico, "We're back where we were. What do you want to do differently?")
     }
