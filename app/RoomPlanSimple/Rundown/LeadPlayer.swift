@@ -544,7 +544,7 @@ import simd
         box.clear()
 
         let question = asked, first = CrewWords.split(words, crew: crew.map(\.name)).first
-        let isOrder = isWayOut(words) || first.map { CrewWords.isCommand($0.words) } ?? false
+        let isOrder = isWayOut(words) || CrewWords.hasOrder(words, crew: crew.map(\.name))
         asked = nil
         switch question {
         case .which(let kind, let order): if let n = CrewWords.number(in: words) { session.answered += 1; words = order.replacingOccurrences(of: "%", with: "\(kind) \(n)") }
@@ -555,8 +555,10 @@ import simd
             if CrewWords.isNo(words) || words.lowercased().contains("path") { session.answered += 1; take(who, [.follow], sure: true); return }
             if CrewWords.isYes(words) { session.answered += 1; cutAcross(who, to: end); return }
         case .open(let who, let byOrder):
-            if byOrder, isOrder { session.answered += 1 }
-            if !isOrder { session.answered += 1; say(who, who === richard ? "Sure. Let's go then." : "Okay, that helps."); return }
+            // An order or a question inside your answer still counts: never just "Okay, that helps"
+            let wantsMore = isOrder || CrewWords.asksPolitely(words) || CrewWords.isQuestion(words)
+            if byOrder, wantsMore { session.answered += 1 }
+            if !wantsMore { session.answered += 1; say(who, who === richard ? "Sure. Let's go then." : "Okay, that helps."); return }
         case .why(let who, let place, let isAnswer):
             if !isOrder {
                 session.answered += 1

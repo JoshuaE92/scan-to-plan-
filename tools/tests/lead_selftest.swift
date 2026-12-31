@@ -147,6 +147,24 @@ check("split + understand: mixed-case crew name and uppercase place",
       same(CrewWords.understand(mixedCase[0].words, places: places, last: nil), .orders([.bring("Chair 2")])),
       "\(mixedCase)")
 
+// The way people really talk (Dec 31: an order like this was answered with "Okay, that helps" and nobody moved)
+func spoken(_ said: String, _ who: [String], _ expected: CrewUnderstood, order: Bool = true) {
+    let parts = CrewWords.split(said, crew: crew)
+    let got = parts.map { "\($0.who) \(show(CrewWords.understand($0.words, places: places, last: nil)))" }.joined(separator: "; ")
+    check("spoken: \"\(said)\"", CrewWords.hasOrder(said, crew: crew) == order && parts.count == 1 && parts[0].who == who
+          && same(CrewWords.understand(parts[0].words, places: places, last: nil), expected), got)
+}
+spoken("I want Enrico to walk to chair 1 and let me know if the readings are high", ["Enrico"], .orders([.go("Chair 1"), .measure("Chair 1")]))
+spoken("Can you have Leona go to the sofa", ["Leona"], .orders([.go("Sofa")]))
+spoken("I think Richard should bring the container to the sink", ["Richard"], .orders([.bring("Sink")]))
+spoken("I don't want Enrico to go to the sofa", ["Enrico"], .nothing, order: false)
+check("spoken: asking for the reading isn't tricky", !CrewWords.isTricky("I want Enrico to walk to chair 1 and let me know if the readings are high"))
+check("spoken: a real condition is still tricky", CrewWords.isTricky("Leona go in if it is under 50"))
+check("polite order without a name", CrewWords.asksPolitely("I want you to check the sofa") && CrewWords.asksPolitely("Let's go to the sink"))
+check("an answer isn't an order", !CrewWords.hasOrder("It means the source is close to the sofa", crew: crew) && !CrewWords.asksPolitely("It means the source is close to the sofa"))
+check("explaining the plan isn't an order", !CrewWords.hasOrder("Enrico goes to the sofa first", crew: crew))
+check("a question is a question", CrewWords.isQuestion("Hey, what does this really mean") && !CrewWords.isQuestion("It means the source is close"))
+
 // ---- 3. Mission & HiddenSource: SIMULATED inverse-square physics, wall shielding, container
 
 let defaults = Mission()

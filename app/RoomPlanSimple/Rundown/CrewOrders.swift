@@ -42,7 +42,7 @@ enum CrewWords {
     /// Whole orders that always work, whatever else is said around them
     private static let out = ["get out", "come back", "come out", "leave", "evacuate", "pull out", "head out", "back out", "back away", "back up", "back off"]
     private static let stop = ["stop", "wait", "hold", "freeze", "stay", "pause"]
-    private static let measure = ["measure", "reading", "check", "scan", "test", "how hot", "how high", "meter"]
+    private static let measure = ["measure", "reading", "readings", "check", "scan", "test", "how hot", "how high", "meter"]
     private static let report = ["status", "report", "your dose", "what do you see", "how are you", "doing", "where are you", "you okay", "you ok"]
     private static let go = ["go", "walk", "head", "move", "get to", "over to", "come to", "swing by", "approach"]
     private static let small: Set<String> = ["the", "a", "an", "to", "of", "at", "in", "by", "near", "next", "over", "there", "it", "that", "this", "here", "please", "now", "and", "then", "me", "on", "up", "for", "room"]
@@ -54,8 +54,10 @@ enum CrewWords {
         for word in said.split(whereSeparator: { $0.isWhitespace }).map(String.init) {
             let bare = word.lowercased().filter(\.isLetter)
             if let name = crew.first(where: { $0.lowercased() == (heardAs[bare] ?? bare) }) {
-                let soFar = parts[parts.count - 1], empty = soFar.words.allSatisfy { ["and", "then", "hey", "ok", "okay", "so", "alright"].contains($0.lowercased().filter(\.isLetter)) }
-                if empty { parts[parts.count - 1] = (soFar.who + [name], []) } else { parts.append(([name], [])) }
+                let soFar = parts[parts.count - 1], said = soFar.words.map { $0.lowercased().filter(\.isLetter) }
+                // "I don't want Enrico to go": the "don't" stays with his part, so it never turns into "go"
+                if soFar.who.isEmpty, said.contains(where: { ["dont", "not", "never"].contains($0) }) { parts[parts.count - 1].who = [name]; continue }
+                if said.allSatisfy(leadIn.contains) { parts[parts.count - 1] = (soFar.who + [name], []) } else { parts.append(([name], [])) }
             } else { parts[parts.count - 1].words.append(word) }
         }
         // "go to the sofa, Enrico"
@@ -66,13 +68,27 @@ enum CrewWords {
         }
     }
 
+    /// "I want Enrico to…", "Can you have Leona…": polite words before the name, not an order of their own
+    private static let leadIn: Set<String> = ["and", "then", "hey", "ok", "okay", "so", "alright", "i", "id", "want", "need", "like", "would", "can", "could", "you", "we", "have", "let", "lets", "get", "tell", "ask", "send", "please", "maybe", "think", "now", "first"]
+
     /// What the phone tends to hear for their names
     private static let heardAs = ["enrique": "enrico", "henrico": "enrico", "erico": "enrico", "leonna": "leona", "liona": "leona", "iona": "leona", "leonas": "leona", "enricos": "enrico", "ricardo": "richard", "rich": "richard", "richards": "richard", "richerd": "richard"]
 
     private static let commands: Set<String> = ["go", "walk", "head", "move", "measure", "check", "scan", "test", "take", "get", "grab", "pick", "follow", "stop", "wait", "hold", "stay", "come", "bring", "push", "leave", "look", "stick"]
     /// "Go to the oven" is an order. "Enrico goes to the oven first" is you explaining the plan
     static func isCommand(_ words: String) -> Bool {
-        plain(words).split(separator: " ").map(String.init).first { !["please", "ok", "okay", "now", "then", "just", "you"].contains($0) }.map(commands.contains) ?? false
+        plain(words).split(separator: " ").map(String.init).first { !["please", "ok", "okay", "now", "then", "just", "you", "to", "should", "can", "could"].contains($0) }.map(commands.contains) ?? false
+    }
+
+    /// An order anywhere in what you said, also the way people really talk: "I want Enrico to walk to the table and…"
+    static func hasOrder(_ said: String, crew: [String]) -> Bool { split(said, crew: crew).contains { isCommand($0.words) } }
+    /// "I want you to check the sofa", "Let's go to the oven": the same without a name
+    static func asksPolitely(_ said: String) -> Bool {
+        let words = plain(said).split(separator: " ").map(String.init)
+        return isCommand(words.drop { leadIn.contains($0) && !commands.contains($0) || ["s", "d", "us", "to"].contains($0) }.joined(separator: " "))
+    }
+    static func isQuestion(_ said: String) -> Bool {
+        said.contains("?") || plain(said).split(separator: " ").first { !["hey", "so", "ok", "okay", "wait", "and", "but", "well"].contains($0) }.map { ["what", "why", "how", "where", "who", "when", "which", "is", "are", "do", "does", "did"].contains($0) } ?? false
     }
 
     static func isYes(_ said: String) -> Bool { let t = plain(said); return has(t, ["yes", "yeah", "yep", "sure", "go ahead", "do it", "go anyway", "affirmative", "copy", "correct"]) && !has(t, ["no", "don t", "not"]) }
@@ -139,7 +155,9 @@ enum CrewWords {
     /// "storage 3, no, storage 7" or "don't go there": matching single words gets these wrong, so the AI looks at them.
     /// A short "no, stop" is never held up
     static func isTricky(_ said: String) -> Bool {
-        let text = plain(said), words = text.split(separator: " ").count
+        // "Tell me if it's high" isn't a condition, it's just asking for the reading
+        let text = [" know if ", " me if ", " see if ", " check if "].reduce(plain(said)) { $0.replacingOccurrences(of: $1, with: $1.replacingOccurrences(of: " if ", with: " ")) }
+        let words = text.split(separator: " ").count
         if sticksToPath(text) || words <= 4 && has(text, stop + out) { return false }
         return has(text, ["no", "actually", "instead", "i mean", "sorry", "scratch that", "never mind", "rather", "not", "don t", "dont", "avoid", "except", "unless", "until", "before", "if"])
     }

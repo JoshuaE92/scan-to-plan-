@@ -14,6 +14,8 @@ Work happens on the branch `lead-the-team`. It holds everything newest: Lead the
 **Committed, Joshua is trying it on his phone (asked for Dec 31):**
 - **Everyone has a voice.** Enrico, Leona and Richard speak their lines, each with their own offline iPhone voice, one at a time. The sound button on the card turns it off. They go quiet when you talk or close. `Narrator` and `Cast` in `RundownView.swift`.
 - **Every round writes a diary** (`PlayLog.swift`): what he said, how the app understood it, each route with its reason, every reply, doses. Text only, one file per round, the newest 30, kept on the phone in `Library/Application Support/PlayLogs`. The lead copies it over after he plays. Never put one in the repo: it names what is in his rooms.
+- **Fixed: orders thrown away.** When someone had asked a question, any answer that didn't start with a command word got "Okay, that helps" and nobody moved. "I want Enrico to walk to coffee table 1 and let me know if the readings are high" now works without AI (`CrewWords.hasOrder`, `asksPolitely`, `isQuestion`).
+- **Next, waiting on Joshua's choice of model: a team that really talks.** The AI gets the team's state, the readings, his plan and the talk so far, and gives back orders, spoken lines and the updated plan. Our code still does the walking, dose, readings and safety. Small test, 10 made-up turns: local Qwen 9B lost the thread even with all of that, Claude Haiku held it. Groq not tested.
 - **Going around makes sense now** (`CrewFloor.swift`): people stop on the near side of a thing, not behind the wall it stands against (a real bug; probably what Joshua saw, not proven). If the walk is still long, they say why: a wall, a thing in the way, or a gap that is too tight.
 
 ## What "Lead the team" is
