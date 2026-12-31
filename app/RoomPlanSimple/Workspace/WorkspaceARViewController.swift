@@ -65,6 +65,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var guideTall: CGFloat = 64                    // and how big they are there
     private var menuTop: CGFloat?                        // the height they stand at on the screen
     private var player: (any RoomPlayer)?                      // "Get the source out" (PlanPlayer.swift): puts everything else away too
+    private var underPanel: NSLayoutConstraint?                // training: keeps the card from growing over the team's panel
     private var placedAnchor: AnchorEntity?
     private var survey: SurveyData?
     private var roomContent: Entity?
@@ -1310,6 +1311,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
         let eye = arView.cameraTransform.translation
         player?.tick(eye: eye)
+        if let underPanel, let lead = player as? LeadPlayer {      // upright, the card stays below the panel. Sideways there's room next to it
+            let isNeeded = !lead.panel.isHidden && view.bounds.width < 850
+            if underPanel.isActive != isNeeded { underPanel.isActive = isNeeded }
+        }
         guard let guide else { return }
         guide.voice = (player as? LeadPlayer)?.voice
         guard player == nil || player is LeadPlayer, let wayIn, let menu = menuSpot() else { guide.root.isEnabled = false; askHint?.isHidden = true; return }
@@ -1570,6 +1575,11 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
             new.card.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -8),
             new.card.topAnchor.constraint(greaterThanOrEqualTo: g.topAnchor, constant: 8),
         ])
+        if let panel = (new as? LeadPlayer)?.panel {
+            view.addSubview(panel)
+            NSLayoutConstraint.activate([panel.topAnchor.constraint(equalTo: topLabels.bottomAnchor, constant: 8), panel.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -8)])
+            underPanel = new.card.topAnchor.constraint(greaterThanOrEqualTo: panel.bottomAnchor, constant: 8)
+        }
         showDoing()
     }
 
@@ -1579,6 +1589,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         (old as? LeadPlayer)?.hush()
         if let plan = old as? PlanPlayer { guide?.comeBack(from: plan.wayIn); showLesson() }
         old.card.removeFromSuperview()
+        (old as? LeadPlayer)?.panel.removeFromSuperview()
+        underPanel = nil
         old.stageRoot.removeFromParent()
         rundownLayers = nil
         applyLayers()

@@ -9,6 +9,8 @@ Work happens on the branch `lead-the-team`. It holds everything newest: Lead the
 
 **Done: Poppy, the main robot, gives the briefing out loud** (Joshua said yes, Dec 31). They stand big on the training card, talk with their hands and say what the card says. Files: `LeadPlayer.swift` (what they say), `RoomGuide.swift` and `GuideIdles.swift` (how they move), `Narrator` in `RundownView.swift` (the voice, offline). **Next: Joshua's feedback on the voice, the pace and the flow decides the next task.** A good builder task meanwhile: Mac tests for `CrewOrders`, `Mission` and `LeadSession`.
 
+**Committed, Joshua is trying it on his phone: the team status panel** (asked for Dec 31). Top right corner: what each person is doing, dose against the limit, and Enrico's live meter, no longer inside Poppy's card. Yellow at 50% of the limit, red at 80%. Meter: yellow over 50 µSv/h, red over 1,000. Files: `TeamStatus.swift` (the rule), `TeamStatusPanel.swift` (the look), `showPanel()` in `LeadPlayer.swift`. While the keyboard is open the meter takes the place of "waiting", or it gets squeezed out. Checked in the iPhone simulator (briefing, leading, over the limit, dead meter, look back), not on the phone.
+
 ## What "Lead the team" is
 **The skill it trains is communication.** You learn a room, then lead three simulated teammates to a hidden radiation source, by typing or talking. Understanding shows in how well you guide others; it is not a quiz.
 
@@ -24,6 +26,7 @@ Work happens on the branch `lead-the-team`. It holds everything newest: Lead the
 | File | What it does |
 |---|---|
 | `Rundown/LeadPlayer.swift` | The whole flow: setup, briefing, leading, surprises, results, look back |
+| `Rundown/TeamStatus.swift`, `Rundown/TeamStatusPanel.swift` | The status panel: when it turns yellow and red, and how it looks |
 | `Rundown/Teammate.swift` | One teammate: their steps, walking, pose |
 | `Rundown/CrewOrders.swift` | Turns words into orders, without AI |
 | `Rundown/LeadSession.swift` | The recording of a round, for looking back |
@@ -35,8 +38,8 @@ Work happens on the branch `lead-the-team`. It holds everything newest: Lead the
 `Rundown/TrainingPlayer.swift` is the older training, **Practice a job**. It is a separate feature.
 
 ## Checked and not checked
-- **Works in the iPhone simulator:** setup, Poppy's whole spoken briefing with sound off and on, skipping the briefing, a two-person order, the results screen with the new floor colors. All Mac tests pass, but none of them covers Lead the team yet.
-- **Not checked in this version:** surprises, talking, stepping through the look back, closing in the middle of the briefing, and any of training on the phone (it is installed and opens; how the voice sounds and the microphone right after the briefing still need a try).
+- **Works in the iPhone simulator:** setup, Poppy's whole spoken briefing with sound off and on, skipping the briefing, a two-person order, the results screen with the new floor colors. Also the status panel, flagging a moment, the dead meter surprise, stepping through the look back, and Retry here. All Mac tests pass; `run_lead_selftest.sh` covers orders, the source, the color rule and saved rounds.
+- **Not checked in this version:** the other surprises, talking, closing in the middle of the briefing, and any of training on the phone (it is installed and opens; how the voice sounds and the microphone right after the briefing still need a try).
 - **Known problem:** name signs overlap in crowded rooms.
 
 ## Gotchas

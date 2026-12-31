@@ -88,6 +88,8 @@
 		CC000001DEADBEEFC000000D /* Presentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC000000D /* Presentation.swift */; };
 		CC000001DEADBEEFC0000022 /* TrainingPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000002DEADBEEFC0000022 /* TrainingPlayer.swift */; };
 		F73109D648566AE8D098EFBC /* LeadPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73138936FFF4F33DDADF2F38 /* LeadPlayer.swift */; };
+		7A51A7050000000000000003 /* TeamStatusPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A51A7050000000000000004 /* TeamStatusPanel.swift */; };
+		7A51A7050000000000000001 /* TeamStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A51A7050000000000000002 /* TeamStatus.swift */; };
 		FF6CD4CA96295A8016187A2B /* CrewOrders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20B3342203B3EECD329E8294 /* CrewOrders.swift */; };
 		FF6CD4CA96295A80BDD8A42B /* Mission.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20B3342203B3EECD995E5C94 /* Mission.swift */; };
 		FF6CD4CA96295A80BD66095C /* LeadSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20B3342203B3EECD99E0F1E3 /* LeadSession.swift */; };
@@ -231,6 +233,8 @@
 		CC000002DEADBEEFC000000D /* Presentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presentation.swift; sourceTree = "<group>"; };
 		CC000002DEADBEEFC0000022 /* TrainingPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingPlayer.swift; sourceTree = "<group>"; };
 		73138936FFF4F33DDADF2F38 /* LeadPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadPlayer.swift; sourceTree = "<group>"; };
+		7A51A7050000000000000004 /* TeamStatusPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeamStatusPanel.swift; sourceTree = "<group>"; };
+		7A51A7050000000000000002 /* TeamStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeamStatus.swift; sourceTree = "<group>"; };
 		20B3342203B3EECD329E8294 /* CrewOrders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewOrders.swift; sourceTree = "<group>"; };
 		20B3342203B3EECD995E5C94 /* Mission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mission.swift; sourceTree = "<group>"; };
 		20B3342203B3EECD99E0F1E3 /* LeadSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadSession.swift; sourceTree = "<group>"; };
@@ -449,6 +453,8 @@
 				CC000002DEADBEEFC000000D /* Presentation.swift */,
 				CC000002DEADBEEFC0000022 /* TrainingPlayer.swift */,
 				73138936FFF4F33DDADF2F38 /* LeadPlayer.swift */,
+				7A51A7050000000000000004 /* TeamStatusPanel.swift */,
+				7A51A7050000000000000002 /* TeamStatus.swift */,
 				20B3342203B3EECD329E8294 /* CrewOrders.swift */,
 				20B3342203B3EECD995E5C94 /* Mission.swift */,
 				20B3342203B3EECD99E0F1E3 /* LeadSession.swift */,
@@ -768,6 +774,8 @@
 				CC000001DEADBEEFC000000D /* Presentation.swift in Sources */,
 				CC000001DEADBEEFC0000022 /* TrainingPlayer.swift in Sources */,
 				F73109D648566AE8D098EFBC /* LeadPlayer.swift in Sources */,
+				7A51A7050000000000000003 /* TeamStatusPanel.swift in Sources */,
+				7A51A7050000000000000001 /* TeamStatus.swift in Sources */,
 				FF6CD4CA96295A8016187A2B /* CrewOrders.swift in Sources */,
 				FF6CD4CA96295A80BDD8A42B /* Mission.swift in Sources */,
 				FF6CD4CA96295A80BD66095C /* LeadSession.swift in Sources */,

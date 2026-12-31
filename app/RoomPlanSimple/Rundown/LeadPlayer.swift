@@ -45,7 +45,7 @@ import simd
     private let ball = PlanFigures.source(), box3D = PlanFigures.container()
     private let trail = Entity(), marker = Entity(), signs = Entity(), pathLayer = Entity(), reveal = Entity()
     private let talk = UIStackView(), status = PlanCard.text("", .footnote, color: .lightGray), pathRow = UIStackView()
-    private let meterText = PlanCard.text("", .title3, bold: true)
+    let panel = TeamStatusPanel(people: 3)                  // top right corner: who is doing what, and how close to the limit
     private var box: AskBox!
 
     private var session = LeadSession(), clock = 0.0, lastSpoke = 0.0, askedText = "", alreadyAsked: Set<String> = []
@@ -251,7 +251,7 @@ import simd
         guard page < titles.count else { startLeading(); return }
         demoReading = false; ball.isEnabled = false; signs.isEnabled = page < 2 || page > 3
         hidden.isShut = true; waveFrom = nil; waves = [:]
-        for m in crew { m.clear() }
+        for m in crew { m.clear(); m.dose = 0 }
         lineUp(); for m in [leona, richard] { m.figure.root.isEnabled = page != 2 && page != 3 }
 
         let next = PlanCard.button(page == titles.count - 1 ? "Start" : "Next", main: true) { [weak self] in self?.brief(page + 1) }
@@ -274,7 +274,7 @@ import simd
             show([words(mission.goal == .practice ? "Lead your team through this room. Something radioactive is hidden in one of the things in here. How far you go is up to you: end the round whenever you want." : mission.goal == .find
                         ? "Something radioactive is hidden in one of the things in this room. Send your team in, work out where it is, and tell them."
                         : "Something radioactive is hidden in one of the things in this room. Work out where it is, then have it brought to the blue container by the door."),
-                  words("Nobody may take more than \(DoseWords.whole(mission.limit)) µSv. The less, the better."),
+                  words("Nobody may take more than \(DoseWords.whole(mission.limit)) µSv. The less, the better. Keep an eye on the top right corner: it turns yellow at half the limit, and red when someone gets close to it."),
                   next, PlanCard.button("Skip the briefing") { [weak self] in self?.startLeading() }])
         case 1:
             let things = places.count - 2
@@ -284,11 +284,11 @@ import simd
         case 2:
             guard let demo = distanceDemo() else { brief(page + 1); return }
             put(demo.source); enrico.at = demo.far; face(demo.source)
-            show([words("The glowing ball is only an example. Enrico stands 2 m from it. Watch his meter when he halves the distance."), meterText,
+            show([words("The glowing ball is only an example. Enrico stands 2 m from it. His meter is in the top right corner. Watch it when he halves the distance."),
                   PlanCard.button("Halve the distance", main: true) { [weak self] in
                       guard let self else { return }
                       self.enrico.steps = [.walk([demo.far, demo.near], "")]; self.enrico.next = 1
-                      show([words("Half the distance, four times the reading. It works the other way too: step back and it drops fast."), self.meterText,
+                      show([words("Half the distance, four times the reading. It works the other way too: step back and it drops fast."),
                             PlanCard.button("Next", main: true) {
                                 check("His meter says 400. He should be somewhere that reads about 100. How far back?", right: "Twice as far away", wrong: "Four times as far away",
                                       yes: "Yes. Twice the distance, a quarter of the reading: 400 becomes 100.",
@@ -306,11 +306,11 @@ import simd
                 show([words("A wall here stops about \(stopped)% of it. So a low reading can mean it's far away, or that it's behind a wall."), PlanCard.button("Next", main: true, ask)]); return
             }
             put(demo.source); enrico.at = demo.open; face(demo.source)
-            show([words("Same example. Nothing is between Enrico and the ball."), meterText,
+            show([words("Same example. Nothing is between Enrico and the ball."),
                   PlanCard.button("Put him behind the wall", main: true) { [weak self] in
                       guard let self else { return }
                       self.enrico.at = demo.behind; self.face(demo.source)
-                      show([words("Just as close, but the wall stops about \(stopped)% of it. So low can mean far away, or behind a wall."), self.meterText, PlanCard.button("Next", main: true, ask)])
+                      show([words("Just as close, but the wall stops about \(stopped)% of it. So low can mean far away, or behind a wall."), PlanCard.button("Next", main: true, ask)])
                   }])
         case 4:
             waveFrom = CACurrentMediaTime()
@@ -419,6 +419,7 @@ import simd
         let last = session.lines.last { $0.who == "You" }
         note(kind, last.map { "You said: \"\($0.text)\"" } ?? "Before your first order")
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        pathRow.isHidden = false
         status.text = kind == .good ? "Marked as a good call. You'll see it at the end." : "Flagged. You'll see it at the end."
         statusHeldUntil = CACurrentMediaTime() + 2
     }
@@ -773,7 +774,42 @@ import simd
 
     private func showStatus() {
         guard CACurrentMediaTime() > statusHeldUntil else { return }
-        status.text = "Dose: " + crew.map { "\($0.name) \(DoseWords.whole($0.dose))" }.joined(separator: " · ") + " of \(DoseWords.whole(mission.limit)) µSv (SIMULATED)"
+        if status.text?.isEmpty == false { status.text = "" }
+        let isEmpty = clearPath.isHidden
+        if pathRow.isHidden != isEmpty { pathRow.isHidden = isEmpty }
+    }
+
+    private func showPanel() {
+        switch phase {
+        case .setup, .done: panel.isHidden = true
+        case .briefing where demoReading: panel.show(meter: hidden.rate(at: enrico.at))
+        case .briefing, .lead, .review:
+            let time = phase == .review ? replay : clock, isDead = session.meterDied.map { $0 <= time } ?? false
+            panel.show(crew.map { m in
+                let hasMeter = m.role == .surveyor && phase != .briefing && !m.isOut, rate = hidden.rate(at: m.at)
+                return .init(name: m.name, doing: doing(m), dose: m.dose, meter: !hasMeter ? nil : isDead ? "dead" : "\(DoseWords.whole(rate)) µSv/h",
+                             meterStatus: hasMeter && !isDead ? TeamStatus.meter(rate) : .fine)
+            }, limit: phase == .briefing ? mission.limit : session.limit, isTight: isTyping)
+        }
+    }
+
+    private var isTyping: Bool {
+        guard let screen = card.superview else { return false }
+        return screen.bounds.height - screen.keyboardLayoutGuide.layoutFrame.minY > 120       // without a keyboard that's only the bottom edge
+    }
+
+    private func doing(_ m: Teammate) -> String {
+        if m.isOut { return "out" }
+        if m.isCarrying { return "carrying" }
+        if m.reaching != nil { return "reaching" }
+        if phase == .review { return m.isPushing ? "pushing" : "" }          // the recording doesn't keep their orders
+        if m.isGone || m.overLimit { return "heading out" }
+        if m.isPushing { return "pushing" }
+        switch m.steps.first {
+        case .walk?: return "walking"
+        case .measure?: return "measuring"
+        default: return "waiting"
+        }
     }
 
     // MARK: The path you draw
@@ -843,6 +879,7 @@ import simd
     }
 
     func tick(eye: SIMD3<Float>) {
+        defer { showPanel() }
         let now = CACurrentMediaTime(), dt = min(now - lastTick, 0.1), you = stageRoot.convert(position: eye, from: nil)
         lastTick = now
         turnSigns(eye)
@@ -854,7 +891,6 @@ import simd
             func hand(_ m: Teammate) -> Float { let w = waves[m.name].map { Float((now - $0) / 1.6) } ?? wave; return w < 1 ? w : 0 }
             for m in [leona, richard] { m.stand(you, wave: hand(m)) }
             if case .walk(let way, _)? = enrico.steps.first { if enrico.walk(way, dt * 0.6) { enrico.steps = [] } } else if demoReading { enrico.pose(moving: false) } else { enrico.stand(you, wave: hand(enrico)) }
-            if demoReading { meterText.text = "Enrico's meter: \(DoseWords.whole(hidden.rate(at: enrico.at))) µSv an hour" }
         case .lead:
             clock += dt
             for m in crew where phase == .lead { move(m, now, dt, you) }
@@ -1073,7 +1109,7 @@ import simd
         show(f)
         for (m, w) in zip(crew, before) { if abs(m.walked - w) > 1e-4 { m.pose(moving: true) } else { m.stand(you) } }
         let said = session.lines.filter { $0.t <= replay }.suffix(2).map { "\($0.who): \($0.text)" }.joined(separator: "\n")
-        let text = "\(LeadSession.clock(replay))  " + zip(crew, f.people).map { "\($0.name) \(DoseWords.whole($1.dose))" }.joined(separator: " · ") + " µSv\n" + said
+        let text = "\(LeadSession.clock(replay))\n" + said
         if replayText.text != text { replayText.text = text }
     }
 
