@@ -15,7 +15,11 @@ Work happens on the branch `lead-the-team`. It holds everything newest: Lead the
 - **Everyone has a voice.** Enrico, Leona and Richard speak their lines, each with their own offline iPhone voice, one at a time. The sound button on the card turns it off. They go quiet when you talk or close. `Narrator` and `Cast` in `RundownView.swift`.
 - **Every round writes a diary** (`PlayLog.swift`): what he said, how the app understood it, each route with its reason, every reply, doses. Text only, one file per round, the newest 30, kept on the phone in `Library/Application Support/PlayLogs`. The lead copies it over after he plays. Never put one in the repo: it names what is in his rooms.
 - **Fixed: orders thrown away.** When someone had asked a question, any answer that didn't start with a command word got "Okay, that helps" and nobody moved. "I want Enrico to walk to coffee table 1 and let me know if the readings are high" now works without AI (`CrewWords.hasOrder`, `asksPolitely`, `isQuestion`).
-- **Next, waiting on Joshua's choice of model: a team that really talks.** The AI gets the team's state, the readings, his plan and the talk so far, and gives back orders, spoken lines and the updated plan. Our code still does the walking, dose, readings and safety. Small test, 10 made-up turns: local Qwen 9B lost the thread even with all of that, Claude Haiku held it. Groq not tested.
+- **The team really talks now: one AI gets the full context** (Joshua's choice, Dec 31: "just give it the full context"). Every line he says goes phone -> Mac (`/talk` in `qwen_server.py`) -> `crew_brain.py` -> Groq, with the talk so far, his plan, the readings and everyone's state (`TeamFacts.swift`). Back come orders, spoken lines and the updated plan (`think()` and `carryOut()` in `LeadPlayer.swift`). Our code still does walking, dose, readings and safety, and checks every order. "Stop", "get out" and a short yes or no never wait for the AI. No answer = the old plain-words code for a minute. What the AI is told: `tools/identify/crew_talk.txt`.
+  - **Model:** Qwen 27B first, then GPT-OSS 120B, then 20B (`CREW_MODELS`). 13 made-up turns, one run each: Qwen was clearly best, 0.4 to 1 s per answer. GPT-OSS said "Copy that" nearly every line and called it safe because the dose was 0. Claude Haiku talked best in an earlier test, but costs money (not agreed).
+  - **Free limit:** about 8,000 tokens a minute and 100 requests a day per model, so a long evening of playing can run into it.
+  - **To play with the AI:** in `tools/identify`, run `qwen_server.py` with the lab's Python (`~/Projects/scan-to-plan-lab/.venv/bin/python`), phone on the same Wi-Fi. Key: `GROQ_API_KEY` in `app/.env`, never committed. Words and object names go to Groq, no photos.
+  - **Checked:** Mac tests; one round in the simulator (order, plan, answers, and the way back to plain words when the server was off). A plan with several stops only straight against the server. **Not yet:** on the phone, by voice.
 - **Going around makes sense now** (`CrewFloor.swift`): people stop on the near side of a thing, not behind the wall it stands against (a real bug; probably what Joshua saw, not proven). If the walk is still long, they say why: a wall, a thing in the way, or a gap that is too tight.
 
 ## What "Lead the team" is
@@ -24,7 +28,7 @@ Work happens on the branch `lead-the-team`. It holds everything newest: Lead the
 - **Enrico** takes readings and does exactly what you say. **Leona** gets the source out and questions everything. **Richard** brings the container and takes shortcuts.
 - **The flow:** Plan → Lead → pick a goal → briefing (6 steps, can be skipped) → lead the team → End → results → look back at the moments.
 - **The trainer** taps Good call or Flag to mark a moment, or Surprise to make something happen. For now this is on the same screen.
-- **Words to orders:** plain code reads clear orders. Tricky ones go to Qwen running on the Mac, which may only answer with an order from a fixed list. Our code does dose, movement and what they say.
+- **Words to orders:** the AI gets the full context and answers with orders from a fixed list plus what they say. Our code does dose and movement. Without the AI, plain code reads clear orders.
 - Joshua wants to decide the game rules himself. Don't add scoring or new rules on your own.
 
 **Not built:** the trainer on a second phone, saved setups.
@@ -37,11 +41,13 @@ Work happens on the branch `lead-the-team`. It holds everything newest: Lead the
 | `Rundown/Teammate.swift` | One teammate: their steps, walking, pose |
 | `Rundown/CrewFloor.swift` | Where people stop, which way they walk, why they go around |
 | `Rundown/PlayLog.swift` | The diary of a round, for finding out what happened |
+| `Rundown/TeamFacts.swift` | What the team knows, in plain sentences for the AI. Never where the source is |
 | `Rundown/CrewOrders.swift` | Turns words into orders, without AI |
 | `Rundown/LeadSession.swift` | The recording of a round, for looking back |
 | `Rundown/Mission.swift` | The goals and the hidden source |
 | `Rundown/AskBox.swift` | The text box and Tap to talk, shared with Ask |
 | `Tags/MacLabeler.swift` | Talks to Qwen on the Mac |
+| `tools/identify/crew_brain.py`, `crew_talk.txt` | The team's AI: asks Groq, checks the answer; and what it is told |
 | `tools/identify/qwen_server.py`, `qwen_order.txt` (from the repo's top folder) | The Mac side, and what Qwen is told |
 
 `Rundown/TrainingPlayer.swift` is the older training, **Practice a job**. It is a separate feature.

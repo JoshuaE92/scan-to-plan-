@@ -180,6 +180,7 @@ enum CrewWords {
             case "follow": orders.append(.follow)
             case "take": orders.append(.take(known))
             case "bring": guard let known else { return nil }; orders.append(.bring(known))
+            case "call": guard let known else { return nil }; orders.append(.call(known))
             default: return nil
             }
         }

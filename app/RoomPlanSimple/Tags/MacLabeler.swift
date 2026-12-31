@@ -2,7 +2,8 @@
 Scan-to-Plan addition.
 
 Smart labels from a real AI: sends the scan photo of each object to Qwen on your own Mac (tools/identify/start_server.sh),
-over the same Wi-Fi. Nothing goes to the internet, and the Mac doesn't keep the photos.
+over the same Wi-Fi. No photo goes to the internet, and the Mac doesn't keep them.
+Training is different: what you say to the team goes through the Mac to an AI on the internet (`talk`).
 
 MacLink    = where the Mac is, and the 6-digit code it printed. Typed in once, in Settings.
 MacLabeler = asks it, 4 photos at a time (about 3 seconds per object). The rest of the app only sees an ObjectLabeler.
@@ -26,6 +27,22 @@ struct MacOrders: Decodable {
     struct Order: Decodable { let who: String?, `do`: String, place: String? }
     let orders: [Order]
     let unclear: String?                // its question back to you
+}
+
+/// Training: everything the team knows, for the AI that thinks and talks for them. Where the source is hidden is not in here
+struct TeamTalk: Encodable {
+    let said: String                    // "" = the leader is quiet, someone may speak up
+    let goal, limit, plan: String
+    let talk, places, facts: [String]
+    let mustCall: Bool                  // the round ends when the leader says where it is
+}
+
+/// What they do and say
+struct TeamReply: Decodable {
+    struct Order: Decodable { let who, `do`: String, place: String? }
+    struct Say: Decodable { let who, text: String }
+    let orders: [Order], say: [Say], plan: String
+    let by: String?                     // which AI answered
 }
 
 enum MacError: LocalizedError, Equatable {
@@ -123,6 +140,15 @@ struct MacLink: Equatable {
         guard status == 200 else { throw status == 500 ? MacError.photoFailed : MacError.oddAnswer }
         guard let orders = try? JSONDecoder().decode(MacOrders.self, from: data) else { throw MacError.oddAnswer }
         return orders
+    }
+
+    /// Training: the team hears you, with everything they know. The Mac passes it on to an AI on the internet: words and names of things, no photos
+    func talk(_ job: TeamTalk) async throws -> TeamReply {
+        let (status, data) = try await send("talk", photo: JSONEncoder().encode(job), type: "application/json", seconds: 12)
+        if status == 401 { throw MacError.wrongCode }
+        guard status == 200 else { throw status == 503 ? MacError.photoFailed : MacError.oddAnswer }
+        guard let reply = try? JSONDecoder().decode(TeamReply.self, from: data) else { throw MacError.oddAnswer }
+        return reply
     }
 
     private func send(_ path: String, photo: Data?, type: String = "image/jpeg", guess: String? = nil, seconds: TimeInterval) async throws -> (Int, Data) {

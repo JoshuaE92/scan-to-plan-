@@ -55,6 +55,8 @@ import simd
     private lazy var clearPath = PlanCard.symbol("eraser", "Clear the path") { [weak self] in self?.path = []; self?.drawPath() }
     private let slider = UISlider(), replayText = PlanCard.text("", .subheadline)
     private var asked: Asked?, thinking: Task<Void, Never>?, spokenTo: Teammate, lastPlace: String?
+    private var plan = ""                                   // your plan as the AI remembers it
+    private var noAIUntil = 0.0, toldQuietly = 0            // the Mac didn't answer: plain words for a minute. Readings they already spoke up about
     private var path: [SIMD2<Float>] = [], lastDot: SIMD2<Float>?
     private var readings = 0, wrongTries = 0, reasons: [(place: String, why: String)] = [], explained: Set<String> = []
     private var known: [LeadSession.Reading] { session.readings }
@@ -379,6 +381,7 @@ import simd
         ball.isEnabled = false; demoReading = false; signs.isEnabled = true; waveFrom = nil
         box3D.lid.position = [0, 0.62, 0]
         for layer in [trail, reveal, pathLayer] { layer.children.removeAll() }
+        plan = ""; noAIUntil = 0; toldQuietly = 0
         path = []; lastDot = nil; readings = 0; wrongTries = 0; reasons = []; explained = []; asked = nil; lastPlace = nil; spokenTo = enrico
         for m in crew { m.clear(); m.dose = 0; m.isOut = false; m.isCarrying = false; m.isPushing = false; m.isGone = false; m.overLimit = false; m.warned = false; m.place = nil; m.reaching = nil; m.figure.root.isEnabled = true }
         lineUp()
@@ -496,7 +499,14 @@ import simd
 
     /// When it's been quiet for a while, someone speaks up. Each thing only once, and always about what's really going on
     private func speakUp() {
-        guard asked == nil, thinking == nil, session.meterDied == nil || clock - lastSpoke > 20, clock - lastSpoke > 14, crew.allSatisfy(\.steps.isEmpty) else { return }
+        guard asked == nil, thinking == nil, crew.allSatisfy(\.steps.isEmpty) else { return }
+        // Something new was measured and you have a plan: someone says what it means for the plan. Then it's up to you
+        if let link = MacLink.saved, clock >= noAIUntil, !plan.isEmpty, readings > toldQuietly, clock - lastSpoke > 6, !box.isBusy, !Narrator.shared.isTalking {
+            toldQuietly = readings
+            think(link, "") {}
+            return
+        }
+        guard session.meterDied == nil || clock - lastSpoke > 20, clock - lastSpoke > 14 else { return }
         func once(_ key: String) -> Bool { alreadyAsked.insert(key).inserted }
         let top = known.max { $0.rate < $1.rate }, things = places.filter { !["Door", "Container"].contains($0.kind) }
         func closest(_ p: SIMD2<Float>) -> CrewPlace? { things.min { simd_distance($0.spot, p) < simd_distance($1.spot, p) } }
@@ -537,15 +547,106 @@ import simd
         thinking?.cancel(); thinking = nil                  // what you say now replaces it
         if let s = surprisedAt { session.moments[s.moment].what += ". You answered after \(Int(clock - s.t)) s"; surprisedAt = nil }
         let talkSoFar = session.lines.suffix(4).map { "\($0.who == "You" ? "Leader" : $0.who): \($0.text)" }
-        var words = CrewWords.fixNumbers(said, places: places)
+        let words = CrewWords.fixNumbers(said, places: places)
         Narrator.shared.stop()                              // you talk, they listen
         jot("YOU SAID", "(\(box.wasTalked ? "talked" : "typed")) \(said)" + (words == said ? "" : "  ->  \(words)"))
         add("You", words)
         box.clear()
 
-        let question = asked, first = CrewWords.split(words, crew: crew.map(\.name)).first
-        let isOrder = isWayOut(words) || CrewWords.hasOrder(words, crew: crew.map(\.name))
+        let question = asked
         asked = nil
+        // The AI hears everything, with all the team knows. Only stop, get out, and a plain yes or no to them don't need it: those have to be quick
+        if let link = MacLink.saved, clock >= noAIUntil, !isWayOut(words), !isQuick(words, to: question) {
+            think(link, words) { [weak self] in
+                guard let self, self.phase == .lead else { return }
+                self.plainly(said, words, question: self.asked == nil ? question : nil, talkSoFar)
+            }
+        } else { plainly(said, words, question: question, talkSoFar) }
+    }
+
+    // MARK: The AI thinks and talks for them
+
+    private func isQuick(_ words: String, to question: Asked?) -> Bool {
+        guard words.split(separator: " ").count <= 4 else { return false }
+        switch question {
+        case .sure, .shortcut: return CrewWords.isYes(words) || CrewWords.isNo(words)
+        case .which: return CrewWords.number(in: words) != nil
+        default: return false
+        }
+    }
+
+    private func teamKnows() -> [String] {
+        func doing(_ m: Teammate) -> String {
+            if m.isGone { return "went home, can't help anymore" }
+            var what = m.steps.isEmpty ? "waiting" : m.steps.contains { if case .walk = $0 { return true }; return false } ? "on the way to \(m.place.map(said) ?? "the place they were sent")" : "busy"
+            if m.isCarrying { what += ", carrying the source in the tongs" }
+            if m.isPushing { what += ", pushing the container" }
+            if m.overLimit { what += ", over the limit and has to stay out" }
+            return what
+        }
+        var all = TeamFacts.lines(crew.map { .init(name: $0.name, at: $0.at, doing: doing($0), dose: $0.dose, isOut: $0.isOut) }, readings: known, places: places, limit: mission.limit)
+        let beside = places.filter { $0.kind != "Container" }.min { simd_distance($0.spot, containerSpot) < simd_distance($1.spot, containerSpot) }
+        all.append("The container is by \(beside?.said ?? "the door")." + (hidden.isShut ? " The source is inside, with the lid on." : ""))
+        if session.meterDied != nil { all.append("Enrico's meter is dead. Its last reading may be wrong.") }
+        if !path.isEmpty { all.append("The leader drew a path on the floor.") }
+        all.append("The leader was last talking to \(spokenTo.name).")
+        return all
+    }
+
+    /// `without` = no AI could answer: go on with plain words. `words` empty = you're quiet, and someone speaks up
+    private func think(_ link: MacLink, _ words: String, without: @escaping () -> Void) {
+        let talk = session.lines.dropLast(words.isEmpty ? 0 : 1).suffix(16).map { "\($0.who == "You" ? "Leader" : $0.who): \($0.text)" }
+        let job = TeamTalk(said: words, goal: mission.goal == .find ? "find where the hidden source is" : mission.goal == .bringOut ? "find the hidden source and get it into the container" : "practice working together",
+                           limit: DoseWords.whole(mission.limit), plan: plan, talk: talk, places: places.map(\.name), facts: teamKnows(), mustCall: mission.goal == .find)
+        if !words.isEmpty { box.think("…") }
+        let start = CACurrentMediaTime()
+        thinking = Task { [weak self] in
+            var reply: TeamReply?, problem = ""
+            do { reply = try await link.talk(job) } catch { problem = "\(error)" }
+            guard let self, !Task.isCancelled, self.phase == .lead else { return }
+            self.thinking = nil
+            if words.isEmpty { if self.box.isBusy { return } } else { self.box.clear() }       // you started talking: they listen
+            guard let reply else {
+                self.jot("AI", "no answer (\(problem)). Plain words for a minute")
+                self.noAIUntil = self.clock + 60
+                without(); return
+            }
+            self.jot("AI", String(format: "%.1f s, ", CACurrentMediaTime() - start) + "\(reply.by ?? "?"). Orders: " + (reply.orders.isEmpty ? "none" : reply.orders.map { "\($0.who) \($0.do) \($0.place ?? "")" }.joined(separator: ", ")) + ". Plan: \(reply.plan)")
+            if !reply.plan.isEmpty { self.plan = reply.plan }
+            self.carryOut(reply, words)
+        }
+    }
+
+    private func carryOut(_ reply: TeamReply, _ words: String) {
+        var lines: [(who: Teammate, text: String)] = reply.say.compactMap { s in crew.first { $0.name == s.who }.map { ($0, s.text) } }
+        var each: [(who: Teammate, orders: [CrewOrder])] = []
+        for o in reply.orders {
+            // Enrico has the meter: wherever you send him, you want to know what it reads
+            let what = o.do == "go" && o.who == enrico.name && !["Door", "Container"].contains(o.place) ? "measure" : o.do
+            guard let who = crew.first(where: { $0.name == o.who }), let orders = CrewWords.orders([(what, o.place)], places: places) else { continue }
+            if let k = each.firstIndex(where: { $0.who === who }) { each[k].orders += orders } else { each.append((who, orders)) }
+        }
+        if !words.isEmpty {
+            session.orders += each.isEmpty ? 0 : 1
+            if CrewWords.split(words, crew: crew.map(\.name)).first?.who.isEmpty == false { session.named += 1 }
+        }
+        for e in each {
+            // You already said why: Leona doesn't ask again
+            for case .take(let place?) in e.orders where ["because", "since", "highest", "hottest", "reading", "most"].contains(where: { words.lowercased().contains($0) }) && explained.insert(place).inserted { reasons.append((place, words)) }
+            let mine = lines.filter { $0.who === e.who }.map(\.text).joined(separator: " ")
+            lines.removeAll { $0.who === e.who }
+            spokenTo = e.who
+            take(e.who, e.orders, line: mine.isEmpty ? nil : mine)
+        }
+        for l in lines where !l.who.isGone { spokenTo = l.who; say(l.who, l.text) }
+    }
+
+    // MARK: Without AI: plain words
+
+    private func plainly(_ said: String, _ words: String, question: Asked?, _ talkSoFar: [String]) {
+        var words = words
+        let first = CrewWords.split(words, crew: crew.map(\.name)).first
+        let isOrder = isWayOut(words) || CrewWords.hasOrder(words, crew: crew.map(\.name))
         switch question {
         case .which(let kind, let order): if let n = CrewWords.number(in: words) { session.answered += 1; words = order.replacingOccurrences(of: "%", with: "\(kind) \(n)") }
         case .sure(let who, let orders):
@@ -640,7 +741,8 @@ import simd
     }
 
     /// They say the whole order back first. A new order replaces the old one. `sure` = you already answered their question
-    private func take(_ m: Teammate, _ orders: [CrewOrder], sure: Bool = false) {
+    /// `line` = the AI's own words for it. Only said if they can really do it
+    private func take(_ m: Teammate, _ orders: [CrewOrder], sure: Bool = false, line: String? = nil) {
         guard phase == .lead else { return }
         jot("UNDERSTOOD", "\(m.name) at \(spot(m.at)): " + orders.map { "\($0)" }.joined(separator: ", "))
         if m.isGone { say(m, "I'm out for today. You'll have to do it without me."); return }
@@ -729,7 +831,7 @@ import simd
         if !back.isEmpty {
             let all = back.joined(separator: ", then ")
             // Going around: they say why, so it doesn't look like a mistake. Not while getting out, that has to be quick
-            say(m, all.prefix(1).uppercased() + all.dropFirst() + "." + (orders.first == .leave ? "" : around.map { " " + $0 } ?? ""))
+            say(m, (line ?? all.prefix(1).uppercased() + all.dropFirst() + ".") + (orders.first == .leave ? "" : around.map { " " + $0 } ?? ""))
             // Time to catch a mistake before they move. Stop and get out don't wait
             if orders.first != .stop, orders.first != .leave { m.busyUntil = CACurrentMediaTime() + 1.5 }
         }

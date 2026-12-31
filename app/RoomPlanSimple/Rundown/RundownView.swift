@@ -155,6 +155,8 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
+    var isTalking: Bool { current != nil || waiting != nil || !later.isEmpty }
+
     /// After whoever is talking now
     func add(_ text: String, as who: Cast) {
         if current == nil, waiting == nil { say(text, as: who) } else { later.append((text, who)) }

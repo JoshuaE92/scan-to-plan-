@@ -1,4 +1,4 @@
-"""Runs Qwen on this Mac and names objects for the app over the same Wi-Fi. Nothing goes to the internet.
+"""Runs Qwen on this Mac and names objects for the app over the same Wi-Fi. Only /talk goes to the internet (see crew_brain.py).
 
     tools/identify/start_server.sh
 
@@ -11,6 +11,8 @@ It gets back:    {"tool": "findThing", "thing": "ladder"}, or a tool from qwen_a
                  Qwen only picks which of the app's own answers fits. It never writes an answer or works out a number.
 The app sends:   POST /order   header X-Code   body: {"said": "uh head over by the couch", "talk": ["Enrico: I'm at the door."], "places": ["Sofa 1", ...]}
 It gets back:    {"orders": [{"who": "Enrico", "do": "go", "place": "Sofa 1"}], "unclear": null}. Training, "Lead the team". Only actions and places on the list
+The app sends:   POST /talk   header X-Code   body: everything the training team knows, see crew_brain.py
+It gets back:    {"orders": [...], "say": [{"who": "Leona", "text": "..."}], "plan": "...", "by": "<the AI that answered>"}. 503 = no key, or no AI could answer
 GET /health answers {"ok": true}, to check the connection. With an X-Code header it checks the code too.
 
 Photos that arrive together are done together, up to 4: about 3 seconds per object, 9 if each went alone.
@@ -20,7 +22,7 @@ Our code writes the reason, not the AI. A person confirms every name.
 import hmac, io, json, os, pathlib, queue, re, secrets, socket, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import wordcheck
+import crew_brain, wordcheck
 
 HERE = pathlib.Path(__file__).parent
 LAB = pathlib.Path(os.environ.get("QWEN_LAB", pathlib.Path.home() / "Projects/scan-to-plan-lab"))
@@ -279,7 +281,7 @@ class Desk:
             return [error] if len(jobs) == 1 else [self.replies([job])[0] for job in jobs]      # one bad photo doesn't take the others along
 
 
-def make_server(desk, code, port=PORT, host=""):
+def make_server(desk, code, port=PORT, host="", talk=crew_brain.answer):
     class Handler(BaseHTTPRequestHandler):
         timeout = 15                        # a phone that walks out of range can't block the next one
         server_version, sys_version = "scan2plan", ""
@@ -304,13 +306,14 @@ def make_server(desk, code, port=PORT, host=""):
             self.answer(200, {"ok": True})
 
         def do_POST(self):
-            if self.path not in ("/identify", "/ask", "/order"): return self.answer(404, {"error": "not found"})
+            if self.path not in ("/identify", "/ask", "/order", "/talk"): return self.answer(404, {"error": "not found"})
             if not self.knows_code(): return
             length = self.headers.get("Content-Length", "")
             if not length.isdigit(): return self.answer(411, {"error": "no photo size"})
             if not 0 < int(length) <= (BIGGEST if self.path == "/identify" else 20_000): return self.answer(413, {"error": "empty or too big"})
             if self.path == "/ask": return self.do_ask(self.rfile.read(int(length)))
             if self.path == "/order": return self.do_order(self.rfile.read(int(length)))
+            if self.path == "/talk": return self.do_talk(self.rfile.read(int(length)))
             jpeg = self.rfile.read(int(length))
             if len(jpeg) != int(length) or not is_jpeg(jpeg): return self.answer(400, {"error": "not a readable JPEG"})
             try: reply = desk.identify(jpeg, self.headers.get("X-Guess"))
@@ -339,6 +342,20 @@ def make_server(desk, code, port=PORT, host=""):
             except Exception as error:
                 print("Qwen failed:", error, flush=True)
                 self.answer(500, {"error": "the AI failed on this order"})
+
+        def do_talk(self, body):            # doesn't wait for Qwen: another computer does the work
+            try:
+                job = json.loads(body)
+                texts = lambda v: isinstance(v, list) and all(isinstance(t, str) for t in v)
+                if not (all(isinstance(job[k], str) for k in ("said", "goal", "limit", "plan")) and all(texts(job[k]) for k in ("talk", "places", "facts"))): raise ValueError
+            except (ValueError, KeyError, TypeError): return self.answer(400, {"error": "not readable"})
+            start = time.time()
+            try: reply = talk(job)
+            except Exception as error:
+                print("The team's AI failed:", error, flush=True)
+                return self.answer(503, {"error": "no AI could answer"})
+            print(f"the team answered in {time.time() - start:.1f} s ({reply['by']})", flush=True)     # not what was said
+            self.answer(200, reply)
 
         def log_message(self, *args): pass
 

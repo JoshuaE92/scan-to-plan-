@@ -10,11 +10,23 @@ Joshua runs this project with two AI agents that share the same files:
 
 The shared memory is this repo, not a chat. If it isn't written here or in your task, don't guess: ask in your report.
 
-## Read before you build
-1. Your task. It wins over the docs if they disagree; say so in your report.
-2. `docs/HANDOFF.md`: where the build stands, the training mode's files, gotchas.
-3. `CLAUDE.md`: the decisions already made and the ideas already ruled out. (Its "How to work with me" part is for whoever talks with Joshua.)
-4. Only when the task touches them: `docs/ARCHITECTURE.md` (file formats, physics), `docs/PRD.md` (what and why), `docs/PLAN.md` (milestones). List the headings first, then read the part you need.
+## Read before you build (keep it lean)
+1. Your task (wins over docs if they disagree; say so in your report).
+2. `docs/HANDOFF.md` + **only the exact files your task names** (use the map below to find them fast).
+3. Skip `CLAUDE.md`, `docs/PRD.md`, `docs/PLAN.md`, `docs/ARCHITECTURE.md`, and `docs/SOURCES.md` unless the task explicitly points to them — and if so, list headings first and read only that section.
+
+## Quick file map (don't hunt the whole repo)
+- **Builder lanes (Antigravity):**
+  - Tests: `tools/tests/*` (all `run_*_selftest.sh`, run via `tools/run_tests.sh`)
+  - Mac AI server & prompts: `tools/identify/*` (`qwen_server.py`, `crew_brain.py`, `crew_talk.txt`, `qwen_*.txt`, `wordcheck.py`)
+  - Pure Swift (Foundation/simd, Mac-testable): `Rundown/{CrewOrders,CrewFloor,TeamFacts,TeamStatus,Mission,LeadSession,PlayLog,RoomFacts,RoomQuestions}.swift`, `Tags/{MacLabeler,AutoLabel,KeyframeLookup}.swift`, `Radiation/{RadiationModel,HeatMap,SurveySimulator}.swift`, `Planning/{Router,CrewSimulation,JobPlanner,DoseAlarm,SourceRetrieval}.swift`, `Rooms/{RoomLayout,PlanVersions}.swift`, `Workspace/{Measure,SurfaceHint}.swift`, `Live/LiveSession.swift`
+  - CLI tools: `tools/scan/*`, `tools/robot/*`, `tools/hospital/*`
+- **Lead lanes (Claude — leave alone unless explicitly tasked):**
+  - 3D/animation: `RoomModelBuilder`, `PlanFigures`, `EquipmentModels`, `RoomGuide`, `GuideIdles`, `Teammate`, `*Layer.swift`, `tools/art/`
+  - iOS UI/AR & project: `*ViewController.swift`, `LeadPlayer.swift`, `RundownView.swift`, `TeamStatusPanel.swift`, `AskBox.swift`, `project.pbxproj`
+
+## Long-session nudge (when talking directly with Joshua)
+If a direct thread with Joshua gets long (~15–20 turns or heavy tool output) or switches topics, proactively suggest starting a fresh thread (or `/compact`) and give him a short pasteable summary so we don't waste tokens re-sending old context.
 
 ## Rules
 - **Stay inside the task.** Don't tidy, rename or improve other code. Write extra ideas in your report.

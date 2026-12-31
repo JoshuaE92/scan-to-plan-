@@ -375,6 +375,20 @@ if let loaded = savedURLs.last.flatMap(LeadSession.load) {
     check("load: gives the same round back", false, "load returned nil")
 }
 
+// What the AI gets to know
+do {
+    let places = [CrewPlace(kind: "Door", number: nil, spot: [0, 0]), CrewPlace(kind: "Sofa", number: nil, spot: [4, 0]), CrewPlace(kind: "Table", number: 1, spot: [5, 0]), CrewPlace(kind: "Oven", number: nil, spot: [9, 9]), CrewPlace(kind: "Container", number: nil, spot: [1, 0])]
+    let team = [TeamFacts.Member(name: "Enrico", at: [4.2, 0], doing: "waiting", dose: 20, isOut: false), TeamFacts.Member(name: "Leona", at: [0, 0], doing: "waiting", dose: 0, isOut: true)]
+    let empty = TeamFacts.lines(team, readings: [], places: places, limit: 50).joined(separator: "\n")
+    check("facts: who is where, and their dose", empty.contains("Enrico: by the sofa, waiting. Dose 20 of 50 µSv.") && empty.contains("Leona: out of the room"), empty)
+    check("facts: nothing measured yet is said", empty.contains("No readings yet.") && empty.contains("Next to each other: Sofa and Table 1."), empty)
+    let read = TeamFacts.lines(team, readings: [.init(t: 0, at: [4, 0.5], rate: 300), .init(t: 1, at: [4, 0.2], rate: 1500)], places: places, limit: 50).joined(separator: "\n")
+    check("facts: the highest reading near a thing, with the time each has left", read.contains("Reading near the sofa: 1,500 µSv/h, high. Time until the limit when standing there: Enrico about a minute, Leona about 2 minutes."), read)
+    check("facts: only what's far from every reading is unmeasured", read.contains("Not measured yet: Oven."), read)
+    check("time: over the limit, seconds, hours", TeamFacts.time(left: 0, at: 10) == "none" && TeamFacts.time(left: 5, at: 1000) == "18 seconds" && TeamFacts.time(left: 50, at: 1) == "hours")
+    check("AI order: the final answer", CrewWords.orders([("call", "sofa")], places: places) == [.call("Sofa")] && CrewWords.orders([("call", nil)], places: places) == nil)
+}
+
 // Clean up temporary folders before exit
 try? fm.removeItem(at: tempRoot)
 try? fm.removeItem(at: appSupportRoundDir)

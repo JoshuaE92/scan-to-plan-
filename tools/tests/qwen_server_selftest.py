@@ -1,5 +1,5 @@
 """Tests tools/identify/qwen_server.py with a fake Qwen, so it needs no model."""
-import http.client, json, pathlib, sys, threading
+import http.client, json, pathlib, re, sys, threading
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "identify"))
 import qwen_server as q
@@ -89,4 +89,34 @@ asker = threading.Thread(target=ask, args=("exit",)); asker.start(); time.sleep(
 check("a question goes before the photos that wait", heard == ["photo", "question", "photo", "photo"])
 texts = [q.ask_instructions(f, "where\nis it " + "x" * 900) for f in ("qwen_find.txt", "qwen_ask.txt")]
 check("the question stays on one line, and short", all("Question: where is it xxx" in t and "x" * 301 not in t and "{question}" not in t for t in texts))
+# Lead the team: the team's brain, with a fake AI
+import io, urllib.error
+import crew_brain as b
+job = {"said": "Enrico check the sofa", "goal": "find it", "limit": "50", "plan": "", "talk": ["Leona: What's the plan?"], "places": ["Door", "Sofa", "Chair 1"], "facts": ["Enrico: by the door."]}
+def tells(orders=(), say=(("Enrico", "On it."),), plan="Sofa first"): return "```json\n" + json.dumps({"orders": [dict(zip(("who", "do", "place"), o)) for o in orders], "say": [{"who": w, "text": x} for w, x in say], "plan": plan}) + "\n```"
+def usable(text, job=job):
+    try: return b.to_reply(text, job)
+    except ValueError: return None
+r = usable(tells([("enrico", "measure", "sofa")])); check("team: order, line and plan come through, place as on the list", r == {"orders": [{"who": "Enrico", "do": "measure", "place": "Sofa"}], "say": [{"who": "Enrico", "text": "On it."}], "plan": "Sofa first"})
+check("team: a made-up place, action or person isn't usable", all(usable(tells([o])) is None for o in (("Enrico", "go", "Kitchen"), ("Enrico", "fly", "Sofa"), ("Bob", "go", "Sofa"), ("Enrico", "go", None))))
+check("team: nonsense isn't usable", all(usable(x) is None for x in ("", None, "hello", "[]", "{}", '{"orders": 3, "say": "x"}')))
+check("team: when the leader is quiet nobody gets an order", usable(tells([("Leona", "take", "Sofa")]), {**job, "said": ""})["orders"] == [])
+text = b.instructions(job); check("team: everything is in the instructions, nothing left open", all(w in text for w in ("Enrico check the sofa", "What's the plan?", "Door, Sofa, Chair 1", "by the door")) and not re.search(r"\{(goal|limit|places|facts|plan|talk|said|quiet|call)\}", text))
+check("team: ending the round is only possible when they have to find it", b.CALL not in text and b.CALL in b.instructions({**job, "mustCall": True}))
+used = []
+def busy_first(model, prompt, seconds):
+    used.append(model)
+    if model == "a": raise urllib.error.HTTPError("", 429, "", {"retry-after": "30"}, io.BytesIO())
+    return tells([("Enrico", "go", "Kitchen")]) if model == "b" else tells()
+r = b.answer(job, busy_first, ["a", "b", "c"]); check("team: over the limit or not usable = the next AI", r["by"] == "c" and used == ["a", "b", "c"])
+used.clear(); b.answer(job, busy_first, ["a", "c"]); check("team: an AI over its limit rests", used == ["c"])
+def team(body): return call("POST", "/talk", json.dumps(body))
+replies = {"ok": {"orders": [], "say": [], "plan": "", "by": "x"}}
+def fake_talk(job):
+    if job["said"] == "crash": raise RuntimeError("test")
+    return replies["ok"]
+server.shutdown(); server = q.make_server(desk, "123456", port=0, host="127.0.0.1", talk=fake_talk); threading.Thread(target=server.serve_forever, daemon=True).start()
+check("team: answered over the network", team(job) == (200, replies["ok"]))
+check("team: no AI = says so, so the app goes on without", team({**job, "said": "crash"})[0] == 503)
+check("team: needs the code and all the parts", call("POST", "/talk", json.dumps(job), "000000")[0] == 401 and team({"said": "x"})[0] == 400)
 server.shutdown(); sys.exit(1 if failed else 0)

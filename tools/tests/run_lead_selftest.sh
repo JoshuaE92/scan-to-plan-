@@ -10,6 +10,7 @@ swiftc -O \
     $A/Rundown/TeamStatus.swift \
     $A/Rundown/CrewOrders.swift \
     $A/Rundown/Mission.swift \
+    $A/Rundown/TeamFacts.swift \
     $A/Rundown/LeadSession.swift \
     $A/Radiation/RadiationModel.swift \
     $A/Radiation/SurveySimulator.swift \

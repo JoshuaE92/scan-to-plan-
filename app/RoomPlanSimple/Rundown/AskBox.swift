@@ -119,6 +119,7 @@ final class AskBox: UIStackView {
     private(set) var wasTalked = false                      // the last question came in by voice
 
     private var isListening = false { didSet { showMic() } }
+    var isBusy: Bool { isListening || field.isFirstResponder }      // you're talking or typing
     private var isClosed = false
     private var talkButton: UIButton?
 

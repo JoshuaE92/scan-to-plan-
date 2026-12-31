@@ -3,7 +3,7 @@
 ## Who / what
 Joshua Estime, UCF CS student, solo, building **Scan-to-Plan AR** for the METIL Quickstart Winternship (DOE/NNSA problem statements). Demo **Jan 7, 2027** (recorded). New to Swift and iOS; comfortable with Python.
 
-Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (milestones; take the next open item) → `docs/ARCHITECTURE.md` (how, file formats). Sources: `docs/SOURCES.md`. Review: `docs/REVIEW.md`. Real robot data: `data/manchester/`. Where the build stands today: `docs/HANDOFF.md`. Where everything is: `README.md`. All tests: `tools/run_tests.sh`.
+**Start light:** read only `docs/HANDOFF.md` and the files for the current task (see the File Map below). Open `docs/PRD.md`, `docs/PLAN.md`, `docs/ARCHITECTURE.md`, or `docs/SOURCES.md` **only** when the task needs them — list headings first, read only that section. Real robot data: `data/manchester/`. All tests: `tools/run_tests.sh`.
 
 ## How to work with me
 - **Plain language, short.** Explain why, not just what. I want to understand, not just paste.
@@ -14,10 +14,23 @@ Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (milestones; take th
 - If a request isn't in PRD.md, say so and ask before building it (scope creep is the #1 risk).
 - If you're not sure an Apple API exists or works that way, **say so** and suggest a quick test. Don't invent APIs.
 
-## Two agents (Joshua, Dec 31)
-- **Claude leads:** talks with Joshua, thinks and designs, does 3D models, assets and looks, reviews and commits. **Antigravity builds:** the well-defined "just get it done" work that would otherwise go to Sonnet, handed over as a T3 `delegate_task`.
-- Both read `AGENTS.md` (the builder's rules) and `docs/HANDOFF.md` (where we are). **Keep HANDOFF.md current** whenever a decision is made or a piece is finished; the builder can't see our chats.
-- A task says: the goal and why, the files, what "done" looks like, and what to leave alone. One builder at a time, and never edit the files it is working on. Review its diff and rerun the checks before telling Joshua it works.
+## Two agents + routing (Joshua, Dec 31)
+**Overrides T3's "ordinary coding tasks need no T3 tools."** Save Claude quota by delegating Antigravity's lanes via `delegate_task`:
+
+| Lane | Owner | Where it lives |
+|---|---|---|
+| **3D, animation & looks** | **Claude** | `RoomModelBuilder`, `PlanFigures`, `EquipmentModels`, `RoomGuide`, `GuideIdles`, `Teammate`, `*Layer.swift`, `tools/art/` |
+| **iOS screens, AR flow, Xcode & git** | **Claude** | `WorkspaceARViewController`, `WalkthroughViewController`, `LeadPlayer` (UI/AR wiring), `RundownView`, `TeamStatusPanel`, `AskBox`, `project.pbxproj`, phone builds, `git commit` |
+| **Mac self-tests** | **Antigravity** | `tools/tests/*` |
+| **Python AI server, prompts & evals** | **Antigravity** | `tools/identify/*` (`qwen_server.py`, `crew_brain.py`, `crew_talk.txt`, `qwen_*.txt`, `wordcheck.py`) |
+| **Pure Swift logic, math & parsers** | **Antigravity** | `CrewOrders`, `CrewFloor`, `TeamFacts`, `TeamStatus`, `Mission`, `LeadSession`, `PlayLog`, `RoomFacts`, `RoomQuestions`, `MacLabeler`, `RadiationModel`, `HeatMap`, `Router`, `CrewSimulation`, `JobPlanner`, `RoomLayout`, `PlanVersions`, `Measure`, `SurfaceHint`, `AutoLabel`, `KeyframeLookup`, `LiveSession` |
+| **CLI tools & scripts** | **Antigravity** | `tools/scan/*`, `tools/robot/*`, `tools/hospital/*` |
+| **Reviews & second opinions** | **Antigravity** | Read-only diff reviews, model/architecture pushback |
+
+- **Gate before coding:** on any non-trivial task, state in 1 line: `Delegating to Antigravity: <why>` OR `Doing myself: <why>` (3D/UI, <15-line tweak, or same file I'm actively editing).
+- **Brief format (keep it tight):** folder path, **Read** (exact 2–5 files), **Edit** (exact files), **Leave alone** (what Claude is editing), and **Done**. One builder at a time; never edit the same files; review diff + rerun checks before committing.
+- **Keep `docs/HANDOFF.md` current** whenever a decision is made or a piece finishes — it is the shared memory between agents and threads.
+- **Long-session nudge:** Joshua tends to stay in long chats. When a thread gets long (~15–20 turns, heavy tool output, or nearing compaction) OR after finishing a chunk / switching topics, **proactively speak up**: *"Heads up — this thread is getting long, so every turn is burning extra tokens. Want me to update `docs/HANDOFF.md` and give you a 3-line paste for a fresh thread (or run `/compact`)?"*
 
 ## Current decisions (Joshua can reopen any of these; don't treat them as reasons to resist a change he asks about. Weigh his idea on its merits, then update this list when he decides)
 - Native iOS: Swift + SwiftUI + RealityKit + ARKit + RoomPlan. **No Unity, no web app.**
