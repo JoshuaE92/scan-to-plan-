@@ -151,21 +151,16 @@ final class AskBox: UIStackView {
 
     required init(coder: NSCoder) { fatalError("not used") }
 
-    func tell(_ text: String) {
+    /// `busy` = still working on it, so no new question yet
+    func tell(_ text: String, busy: Bool = false) {
         status.text = text
         status.isHidden = false
-        field.isEnabled = true
-        mic.isEnabled = true
+        field.isEnabled = !busy
+        mic.isEnabled = !busy
         UIAccessibility.post(notification: .announcement, argument: text)
     }
 
     func clear() { field.text = ""; status.isHidden = true }
-
-    func think() {
-        tell("Thinking…")
-        field.isEnabled = false
-        mic.isEnabled = false
-    }
 
     /// You can keep talking meanwhile: "stop" never waits for an AI
     func think(_ text: String) { tell(text) }

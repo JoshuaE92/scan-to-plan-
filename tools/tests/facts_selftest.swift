@@ -190,6 +190,36 @@ check("what's this: confirmed, suggested, unknown, nothing there", told("whatIsT
 check("no tool fits, or one this app doesn't have: it says it doesn't know", told("nothing", fresh).text.hasPrefix("I don't know") && told("openDoor", fresh).text.hasPrefix("I don't know") && told("findThing", fresh).text.hasPrefix("I don't know"))
 check("nearest hazard: says from where, and that nobody confirmed it", told("nearestHazard", maybe).text.contains("nobody has confirmed it") && told("nearestHazard", maybe).text.contains("straight line"))
 check("nearest hazard, none named: never says there are none", told("nearestHazard", fresh).text.contains("doesn't mean there isn't one"))
+// Exits and entrances. Doors on three sides, and one in the middle that goes nowhere
+var ways = fresh; ways.route = nil
+ways.layout.passages = [Segment2D(a: [0, 4.6], b: [0, 5.4]), Segment2D(a: [10, 4.6], b: [10, 5.6]), Segment2D(a: [4.6, 10], b: [5.5, 10]), Segment2D(a: [5, 2.5], b: [5.8, 2.5])]
+func leave(_ q: String, at id: String? = nil, _ f: FactInputs) -> [RundownStep] { RoomAnswers.answer(MacChoice(tool: "wayOut", thing: nil), to: q, pointingAt: id, f) }
+func place(_ q: String, at id: String? = nil) -> RoomAnswers.From { RoomAnswers.from(q, pointingAt: id, ways)! }
+let allOut = ask(.exits, ways)
+check("exits: all 3 that go out, counted and lit up, not the one inside", allOut[0].text.contains("found 3 ways in or out") && { if case .spots(let p) = allOut[0].target { return p.count == 3 }; return false }())
+check("exits: none is said plainly", ask(.exits, FactInputs())[0].text.contains("no door that goes out"))
+ways.tags = [tag("near", "Drum", "pending"), tag("wall", "Dining chair", "kept"), tag("route", "Chair", "pending")]
+let spotOf = { (id: String) -> SIMD2<Float> in let o = ways.objects.first { $0.id == id }!; return SIMD2(o.center.x, o.center.z) }
+check("way out: nobody said from where, so it says what it used", place("nearest way out").words.contains("highest radiation estimate") && leave("nearest way out", ways)[0].text.contains("Starting from the highest radiation estimate"))
+check("way out: from the thing you name, also in other words", place("closest exit to the barrel").spots == [spotOf("near")] && place("if I'm at the drum what's the fastest way out").words == "the Drum")
+check("way out: the longest name wins, and more than one is counted", place("exit near the dining chair").spots == [spotOf("wall")] && place("nearest exit from a chair").spots.count == 2 && place("nearest exit from a chair").words.contains("has 2"))
+check("way out: from here = what you point at", place("how do I get out of here", at: "wall").words.contains("pointing at, the Dining chair") && place("how do I get out of here").note.contains("can't tell where you're standing"))
+check("way out: a place that isn't in the scan is said, not skipped", place("nearest exit from the ladder").note.contains("didn't find \"ladder\"") && place("what's the best exit to use and why").note.isEmpty)
+check("way out: explains why, with the other distances", { let s = leave("plan a way out and explain why", ways); return s.count == 2 && s[1].text.contains("shortest walk of the 3 I found. The next closest is") && s[1].text.contains("radiation") && s[0].way.count > 2 }())
+check("way out: shortest first", { let w = RoomAnswers.waysOut(ways, from: place("exit from the drum")); return w.count == 3 && zip(w, w.dropFirst()).allSatisfy { $0.meters <= $1.meters } }())
+// The least radiation on the way out: a hot patch right on the shortest way
+func way(_ q: String, _ f: FactInputs) -> [RundownStep] { way(q, "wayOut", after: nil, f) }
+func way(_ q: String, _ tool: String, _ f: FactInputs) -> [RundownStep] { way(q, tool, after: nil, f) }
+func way(_ q: String, _ tool: String = "wayOut", after: String?, _ f: FactInputs) -> [RundownStep] { RoomAnswers.answer(MacChoice(tool: tool, thing: nil), to: q, after: after, pointingAt: nil, f) }
+let lows = RoomAnswers.waysOut(ways, from: place("exit from the drum"), leastDose: true), shorts = RoomAnswers.waysOut(ways, from: place("exit from the drum"))
+check("least radiation: never more than any other way out, short ones included", !lows.isEmpty && (lows + shorts).allSatisfy { RoomAnswers.dose(along: lows[0].way, ways) <= RoomAnswers.dose(along: $0.way, ways) * 1.02 + 0.0001 })
+check("least radiation: understood from the words, whichever tool the Mac picks", [way("best way out from the drum with the least amount of radiation", ways), way("lowest dose exit from the drum", "lowDoseOut", ways), way("best path from the drum to undergo the least amount of radiation", "bestRoute", ways)].allSatisfy { $0[0].text.contains("Starting from the Drum: go out here for the least radiation") })
+check("closest exit to the radiation is about the distance", !RoomAnswers.asksForLeastRadiation("which exit is closest to the radiation") && place("which exit is closest to the radiation").words.contains("highest"))
+check("a follow-up stays at the same place", way("could you tell me the best path to take to undergo the least amount of radiation", "bestRoute", after: "nearest path out from the drum", ways)[0].text.contains("the Drum, like before: go out here for the least"))
+check("a follow-up can name a new place", way("and from the dining chair", after: "nearest path out from the drum", ways)[0].text.contains("Starting from the Dining chair"))
+check("the way in stays the way in", way("best way in with the least radiation", "bestRoute", after: "exit from the drum", ways)[0].act == .walk || way("best way in with the least radiation", "bestRoute", after: "exit from the drum", ways)[0].act == .dontKnow)
+var unread = ways; unread.heat = nil
+check("least radiation without readings: says it can't tell", way("least radiation way out from the drum", "lowDoseOut", unread)[0].text.contains("no readings"))
 check("no readings: it says so, no number", ask(.highest, FactInputs())[0].text.hasPrefix("The scan doesn't tell us"))
 let u0 = ask(.unidentified, fresh)
 check("unidentified: counts all 4, tells the closest 3 in order", u0[0].text.hasPrefix("4 of 4") && u0.dropFirst().map(\.asksAbout) == ["near", "wall", "route"])
@@ -199,7 +229,7 @@ check("a possible hazard comes before it", ask(.checkFirst, maybe)[0].text.conta
 check("once it's confirmed, the next one comes up", ask(.checkFirst, f)[0].asksAbout == "route")
 check("all named: nothing left to name", ask(.checkFirst, calm)[0].asksAbout == nil && ask(.checkFirst, calm)[0].text.contains("Every scanned object"))
 check("nothing named as a hazard isn't the same as no hazard", ask(.watchOut, fresh)[0].text.contains("doesn't mean there isn't one"))
-check("doors: the narrowest, then the widest", ask(.waysIn, fresh).count == 2 && ask(.waysIn, fresh)[0].text.contains("0.80 m") && ask(.waysIn, fresh)[1].text.contains("1.20 m"))
+check("doors: the narrowest, then the widest", ask(.doorWidths, fresh).count == 2 && ask(.doorWidths, fresh)[0].text.contains("0.80 m") && ask(.doorWidths, fresh)[1].text.contains("1.20 m"))
 var routed = fresh; let entry = SIMD2<Float>(6, 9), best = RouteGrid(heat: routed.heat!, room: routed.layout).planMission(entry: entry)!
 func mine(_ dose: Double, stay: Double?) throws -> RouteFile {
     var j: [String: Any] = ["points": best.points.map { [$0.x, 0, $0.y] }, "total_dose_uSv": dose, "walk_time_min": 2.0, "dose_limit_uSv": 100.0, "entry": [entry.x, entry.y],

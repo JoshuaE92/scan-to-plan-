@@ -54,6 +54,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var askCard: PlanCard?                       // the questions you can ask (RoomQuestions.swift)
     private var askBox: AskBox?                          // type or say your own question (AskBox.swift)
     private var askTask: Task<Void, Never>?
+    private var lastWayOut: (question: String, asked: Date)?
     private var askHintIsOver = false
     private var answerWay: RouteLayer.Animation?
     private var askHint: UIButton?                       // "Ask me", over the robot for a moment
@@ -103,6 +104,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var routeSent = Date.distantPast
     private var handlesLater: DispatchWorkItem?
     private var labeler: ObjectLabeler = StandInLabeler()   // the swappable part. Your Mac, once Settings knows where it is (MacLabeler.swift)
+    private var labelLine: LabelLine?                       // the objects still waiting for a name
     private var labelTask: Task<Void, Never>?               // set while labels are being made
     private var labelError: Error?                          // why the last run stopped early
     // Equipment (shared editor; the same one Walkthrough uses)
@@ -1178,8 +1180,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         }
         let todo = AutoLabel.unlabeled(all, existing: doneTags)
         guard !todo.isEmpty else { showLabelsProgress(); return }
+        let line = LabelLine(todo)
+        labelLine = line
         labelTask = Task { [weak self, labeler] in
-            let error = await AutoLabel.run(objects: todo, labeler: labeler) { new in
+            let error = await AutoLabel.run(line: line, labeler: labeler) { new in
                 guard let self else { return }
                 let before = Set(self.tags.map(\.id))
                 self.tags = AutoLabel.adding(new, to: self.tags)
@@ -1385,19 +1389,38 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     /// Typed or said. The Mac picks which answer fits, the app works it out
     private func askInWords(_ question: String) {
         guard let link = MacLink.saved else { askBox?.tell("To ask in your own words, connect your Mac in Settings. The questions below work without it."); return }
-        askBox?.think()
+        askBox?.tell(labelTask == nil ? "Thinking…" : "Thinking… I'm still naming things, so this can take a bit.", busy: true)
         // What's in the middle now, before the answer comes: the phone moves on
         let pointedAt = object(at: CGPoint(x: arView.bounds.midX, y: arView.bounds.midY))
+        // Moved up already now: once the Mac has read the question, the next group would be on its way. If it wasn't about this, nothing is lost
+        if let pointedAt, isUnnamed(pointedAt) { labelLine?.moveToFront(pointedAt) }
         askTask = Task { [weak self] in
             do {
                 let choice = try await link.choose(for: question)
+                if choice.tool == "whatIsThis", let pointedAt, self?.isUnnamed(pointedAt) == true { try await self?.nameNow(pointedAt) }
                 guard let self, !Task.isCancelled, self.askCard != nil else { return }
-                self.showAnswer(to: question) { RoomAnswers.answer(choice, pointingAt: pointedAt, $0) }
+                // "And the one with the least radiation?" is about the way out they just asked for
+                let before = self.lastWayOut.flatMap { Date().timeIntervalSince($0.asked) < 180 ? $0.question : nil }
+                if ["wayOut", "lowDoseOut"].contains(choice.tool) || before != nil && choice.tool == "bestRoute" { self.lastWayOut = (before.map { $0 + " " + question } ?? question, Date()) }
+                self.showAnswer(to: question) { RoomAnswers.answer(choice, to: question, after: before, pointingAt: pointedAt, $0) }
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.askBox?.tell(error.localizedDescription + " The questions below still work.")
             }
         }
+    }
+
+    /// The AI hasn't looked at it yet, and nobody named it
+    private func isUnnamed(_ id: String) -> Bool { !tags.contains { $0.anchorObjectId == id && !AutoLabel.isTestLabel($0) } }
+
+    /// "What's this?" about something without a name: it goes next, and the answer waits for it
+    private func nameNow(_ id: String) async throws {
+        guard !scan.isClosed else { return }                // a finished version gets no new names
+        askBox?.tell("I haven't looked at that one yet. Let me check…", busy: true)
+        if labelTask == nil { autoLabel() }                 // naming had stopped, like when the Mac was off
+        labelLine?.moveToFront(id)
+        while isUnnamed(id), labelTask != nil { try await Task.sleep(nanoseconds: 200_000_000) }
+        if isUnnamed(id), let labelError { throw labelError }
     }
 
     private func object(at point: CGPoint) -> String? {

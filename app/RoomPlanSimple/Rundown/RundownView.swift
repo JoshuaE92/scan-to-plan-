@@ -417,14 +417,17 @@ enum RundownHighlight {
     static func make(_ target: RundownStep.Target, room: CapturedRoom, floorY: Float) -> Entity? {
         let root = Entity()
         root.name = name
-        switch target {
-        case .none, .route: return nil                   // the route draws itself instead
-        case .spot(let p):
+        func light(_ p: SIMD2<Float>) {
             root.addChild(beam(at: p, from: floorY))
             let disc = ModelEntity(mesh: .generateBox(size: SIMD3(0.8, 0.02, 0.8), cornerRadius: 0.4), materials: [glow(0.7)])
             disc.position = SIMD3(p.x, floorY + 0.075, p.y)
             RoomModelBuilder.setDrawOrder(disc, 96)          // after the heat map and the red areas, or they'd show through it as you move
             root.addChild(disc)
+        }
+        switch target {
+        case .none, .route: return nil                   // the route draws itself instead
+        case .spot(let p): light(p)
+        case .spots(let all): all.forEach(light)
         case .objects(let ids):
             for object in room.objects where ids.contains(object.identifier.uuidString) {
                 let box = ModelEntity(mesh: .generateBox(size: object.dimensions + SIMD3(repeating: 0.08)), materials: [glow(0.6)])

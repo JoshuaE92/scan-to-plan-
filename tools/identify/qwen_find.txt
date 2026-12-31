@@ -1,5 +1,5 @@
 Someone asks a question about a room. Are they looking for a physical thing: where it is, whether there is one, how many there are, or to be taken to it?
-If yes, reply with that thing, in their own word. If they ask something else about a thing, or are looking for a door, an exit, a danger, radiation, or just "this" or "that", reply null.
+If yes, reply with that thing, in their own word. If they ask something else about a thing, or are looking for a door, an exit, an entrance, a danger, radiation, or just "this" or "that", reply null.
 Examples:
 is there a broom -> {"thing": "broom"}
 any printers here -> {"thing": "printer"}
@@ -8,6 +8,8 @@ what's in the locker -> {"thing": null}
 how old is the pump -> {"thing": null}
 will the pump fit through the door -> {"thing": null}
 where's the exit -> {"thing": null}
+nearest exit to the pump -> {"thing": null}
+how many entrances are there -> {"thing": null}
 what's that -> {"thing": null}
 Reply with JSON only.
 Question: {question}

@@ -15,7 +15,7 @@ import simd
 
 enum RoomQuestion: String, CaseIterable, Codable {
     // The first ones are shown right away. The ones about the room itself need no radiation at all
-    case whatsHere, wayOut, highest, checkFirst, watchOut, nearestHazard, unidentified, bestRoute, howLong, waysIn, howBig, cannotTell
+    case whatsHere, wayOut, highest, checkFirst, watchOut, nearestHazard, unidentified, bestRoute, howLong, exits, lowDoseOut, doorWidths, howBig, cannotTell
 
     var words: String {
         switch self {
@@ -28,7 +28,9 @@ enum RoomQuestion: String, CaseIterable, Codable {
         case .unidentified: return "What hasn't been identified?"
         case .checkFirst: return "What should we check first?"
         case .bestRoute: return "What's the best way in?"
-        case .waysIn: return "Which doors are there?"
+        case .exits: return "Where are the ways in and out?"
+        case .lowDoseOut: return "Which way out has the least radiation?"
+        case .doorWidths: return "How wide are the doors?"
         case .howLong: return "How long can we stay?"
         case .cannotTell: return "What can't the scan tell us?"
         }
@@ -48,7 +50,9 @@ enum RoomAnswers {
     static func answer(_ q: RoomQuestion, _ f: FactInputs) -> [RundownStep] {
         switch q {
         case .whatsHere: return whatsHere(f)
-        case .wayOut: return [wayOut(f)]
+        case .wayOut: return wayOut(f, from: usual(f))
+        case .lowDoseOut: return wayOut(f, from: usual(f), leastDose: true)
+        case .exits: return exits(f)
         case .howBig: return [howBig(f)]
         case .highest: return highest(f)
         case .watchOut: return watchOut(f)
@@ -56,7 +60,7 @@ enum RoomAnswers {
         case .unidentified: return unidentified(f)
         case .checkFirst: return [checkFirst(f)]
         case .bestRoute: return bestRoute(f)
-        case .waysIn: return waysIn(f)
+        case .doorWidths: return doorWidths(f)
         case .howLong: return [howLong(f)]
         case .cannotTell: return cannotTell(f)
         }
@@ -165,9 +169,15 @@ enum RoomAnswers {
     }
 
     /// What Qwen picked -> the app's own answer
-    static func answer(_ choice: MacChoice, pointingAt id: String?, _ f: FactInputs) -> [RundownStep] {
+    static func answer(_ choice: MacChoice, to question: String = "", after before: String? = nil, pointingAt id: String?, _ f: FactInputs) -> [RundownStep] {
         if choice.tool == "findThing", let thing = choice.thing { return find(thing, f) }
         if choice.tool == "whatIsThis" { return whatIs(id, f) }
+        let tool = RoomQuestion(rawValue: choice.tool), least = asksForLeastRadiation(question)
+        // "...the least radiation from the drum" is about leaving the drum, not about the route in. The same goes right after a question about a way out
+        let leaving = tool == .bestRoute && least && !question.lowercased().split(separator: " ").contains { ["in", "into", "enter"].contains($0) } && (before != nil || from(question, pointingAt: id, f)?.isNamed == true)
+        if tool == .wayOut || tool == .lowDoseOut || leaving {
+            return wayOut(f, from: from(question, after: before, pointingAt: id, f), leastDose: tool != .wayOut || least)
+        }
         return RoomQuestion(rawValue: choice.tool).map { answer($0, f) } ?? noAnswer
     }
 
@@ -233,14 +243,14 @@ enum RoomAnswers {
         return [RundownStep(text: text, target: .route, part: .plan, act: .walk)]
     }
 
-    private static func waysIn(_ f: FactInputs) -> [RundownStep] {
+    private static func doorWidths(_ f: FactInputs) -> [RundownStep] {
         let ways = f.layout.passages.sorted { simd_distance($0.a, $0.b) < simd_distance($1.a, $1.b) }
         guard let narrow = ways.first, let wide = ways.last else {
             return [RundownStep(text: "The scan found no doors or openings. Confirm the way in and out in person.", target: .none, act: .dontKnow)]
         }
         func show(_ s: Segment2D, _ text: String) -> RundownStep { RundownStep(text: text, target: .spot((s.a + s.b) / 2), act: .show) }
         func width(_ s: Segment2D) -> String { String(format: "%.2f m", simd_distance(s.a, s.b)) }
-        let outside = " The scan can't tell which ones lead outside."
+        let outside = doorsOut(f).isEmpty ? " None of them goes out of the scanned area." : " \(doorsOut(f).count) of them \(doorsOut(f).count == 1 ? "goes" : "go") out of the scanned area."
         if ways.count == 1 { return [show(narrow, "One, and it's \(width(narrow)) wide. The scan can't tell if it leads outside.")] }
         return [show(narrow, "\(ways.count) doors and openings. This is the narrowest, \(width(narrow)). Anything you bring through here has to fit."),
                 show(wide, "This is the widest, \(width(wide)).\(outside)")]
@@ -300,46 +310,160 @@ enum RoomAnswers {
         }
     }
 
-    /// The shortest walk around walls and furniture, measured from where the work is
-    static func nearestWayOut(_ f: FactInputs) -> (door: Segment2D, way: [SIMD2<Float>], meters: Float, from: String)? {
-        var from = "the middle of the room", start = middle(f)
-        if let r = f.route, r.objective.count == 2 { (from, start) = ("the end of the route", SIMD2(r.objective[0], r.objective[1])) }
-        else if let peak = RoomFacts.highestEstimate(f) { (from, start) = ("the highest estimate", peak.spot) }
-        guard let start, let grid = plainFloor(f), let a = grid.nearestFreeCell(to: start) else { return nil }
-        let walls = f.layout.wallSegmentsWithDoorways()
+    /// Where a walk is measured from, in words, and every spot that can be (three chairs = three spots)
+    struct From { var words: String; var spots: [SIMD2<Float>]; var note = ""; var isNamed = false }
+
+    /// Nobody said from where: where the work is
+    private static func usual(_ f: FactInputs) -> From? {
+        if let r = f.route, r.objective.count == 2 { return From(words: "the end of your route, where the work is", spots: [SIMD2(r.objective[0], r.objective[1])]) }
+        if let peak = RoomFacts.highestEstimate(f) { return From(words: "the highest radiation estimate, SIMULATED", spots: [peak.spot]) }
+        return middle(f).map { From(words: "the middle of the room", spots: [$0]) }
+    }
+
+    /// "Nearest exit to the drum": from the drum. Plain word matching, so it can only pick a place that's in this scan
+    /// `before` = the last question that named a place: "and with the least radiation?" is still about that place
+    static func from(_ question: String, after before: String?, pointingAt id: String?, _ f: FactInputs) -> From? {
+        let new = from(question, pointingAt: id, f)
+        guard let new, !new.isNamed, new.note.isEmpty, let before, var old = from(before, pointingAt: nil, f), old.isNamed else { return new }
+        old.words += ", like before"
+        return old
+    }
+
+    /// "The least radiation", "lowest dose", "avoid the radiation"
+    static func asksForLeastRadiation(_ question: String) -> Bool {
+        question.lowercased().range(of: #"\b(least|lowest|less|low|minimum|minimize|avoid\w*|without|smallest)\b.*\b(radiation|dose|exposure|source|exposed)\b"#, options: .regularExpression) != nil
+    }
+
+    static func from(_ question: String, pointingAt id: String?, _ f: FactInputs) -> From? {
+        let all = question.lowercased().replacingOccurrences(of: "'", with: "").split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        guard let at = all.firstIndex(where: { ["from", "to", "near", "by", "at", "beside", "of"].contains($0) }) else { return usual(f) }
+        let small: Set<String> = ["from", "to", "near", "by", "at", "beside", "of", "next", "closest", "nearest", "the", "a", "an", "my", "our", "and", "or", "is", "are", "if", "im", "we", "you", "can", "me", "i", "it", "in", "on", "out", "way", "ways",
+                                  "exit", "exits", "door", "doors", "entrance", "entrances", "get", "go", "what", "whats", "which", "where", "wheres", "how", "why", "explain", "use", "fastest", "best", "quickest", "outside", "leave", "room", "there"]
+        let tail = Array(all[(at + 1)...])
+        func has(_ w: String...) -> Bool { w.contains { tail.contains($0) } }
+        for n in [3, 2, 1] where tail.count >= n {                          // the longest name first: "dining table" before "table"
+            for i in 0...(tail.count - n) where !tail[i..<(i + n)].contains(where: small.contains) {
+                let said = tail[i..<(i + n)].joined(separator: " ")
+                let hits = f.objects.filter { isCalled(RoomFacts.identity(of: $0, tags: f.tags).name ?? $0.category, said) }
+                if let hit = hits.first {
+                    let name = RoomFacts.identity(of: hit, tags: f.tags).name ?? hit.category
+                    return From(words: hits.count == 1 ? "the \(name)" : "the \(said) closest to a way out (the scan has \(hits.count))", spots: hits.map { SIMD2($0.center.x, $0.center.z) }, isNamed: true)
+                }
+            }
+        }
+        if has("radiation", "source", "hottest", "hotspot"), !asksForLeastRadiation(question), let peak = RoomFacts.highestEstimate(f) { return From(words: "the highest radiation estimate, SIMULATED", spots: [peak.spot], isNamed: true) }
+        if has("here", "this", "that", "me") {
+            if let o = f.objects.first(where: { $0.id == id }) { return From(words: "what you're pointing at, the \(RoomFacts.identity(of: o, tags: f.tags).name ?? o.category)", spots: [SIMD2(o.center.x, o.center.z)], isNamed: true) }
+            var from = usual(f)
+            from?.note = "I can't tell where you're standing in the room. "
+            return from
+        }
+        if has("middle", "center"), let m = middle(f) { return From(words: "the middle of the room", spots: [m]) }
+        if has("start"), let s = f.start { return From(words: "where the scan started", spots: [s]) }
+        var from = usual(f)
+        // "from the ladder", and there's no ladder: say so, or the answer is about somewhere else than they think
+        if let i = all.firstIndex(of: "from"), let thing = all[(i + 1)...].first(where: { !small.contains($0) }), !["work", "route", "end", "job", "inside"].contains(thing) { from?.note = "I didn't find \"\(thing)\" in this scan. " }
+        return from
+    }
+
+    typealias Way = (door: Segment2D, way: [SIMD2<Float>], meters: Float, from: String)
+
+    static func nearestWayOut(_ f: FactInputs) -> Way? { usual(f).flatMap { waysOut(f, from: $0).first } }
+
+    /// The shortest walk to each door that goes out, around walls and furniture. The shortest one first; doors nobody can walk to are left out
+    /// `leastDose`: the way with the least estimated radiation to each door instead, that one first
+    static func waysOut(_ f: FactInputs, from: From, leastDose: Bool = false) -> [Way] {
+        var bare = RouterSettings()
+        bare.uncertaintyFractionOfPeak = 0                                  // by the estimate alone, so "the least" is true for the number it says
+        guard let grid = leastDose ? f.heat.map({ RouteGrid(heat: $0, room: f.layout.avoiding(f.tags), settings: bare) }) : plainFloor(f) else { return [] }
+        let walls = f.layout.wallSegmentsWithDoorways(), doors = doorsOut(f)
         /// The last step to the door is a straight line: nothing may stand in it either
         func clear(_ p: SIMD2<Float>, _ q: SIMD2<Float>) -> Bool {
             !walls.contains { RoomLayout.intersection(p, q, $0.a, $0.b) != nil } && !f.layout.objects.contains { o in (0...20).contains { o.contains(p + (q - p) * (Float($0) / 20), margin: -0.02) } }
         }
-        let far = grid.walkingMeters(from: a)
-        var best: (door: Segment2D, way: [SIMD2<Float>], meters: Float, from: String)?
-        for (door, _) in doorsOut(f) {
-            let mid = (door.a + door.b) / 2
-            let here = grid.heat.cellCenter(col: a.col, row: a.row), beside = simd_distance(here, mid)
-            if beside < 0.9, beside < best?.meters ?? .infinity, clear(here, mid) { best = (door, [here, mid], beside, from); continue }
-            // The free spot near the door that makes the whole walk shortest, with nothing in the last step out
-            var ends: [(cell: Int, meters: Double)] = []
-            for i in far.indices where far[i].isFinite {
-                let step = simd_distance(grid.heat.cellCenter(col: i % grid.width, row: i / grid.width), mid)
-                if step < 0.9 { ends.append((i, far[i] + Double(step))) }
+        var best: [Int: Way] = [:]
+        for start in from.spots {
+            guard let a = grid.nearestFreeCell(to: start) else { continue }
+            let far = grid.walkingMeters(from: a), here = grid.heat.cellCenter(col: a.col, row: a.row)
+            for (n, (door, _)) in doors.enumerated() {
+                let mid = (door.a + door.b) / 2, beside = simd_distance(here, mid), sofar = best[n]?.meters ?? .infinity, had = best[n].map { dose(along: $0.way, f) } ?? .infinity
+                if beside < 0.9, clear(here, mid) {
+                    if leastDose ? dose(along: [here, mid], f) < had : beside < sofar { best[n] = (door, [here, mid], beside, from.words) }
+                    continue
+                }
+                // The free spot near the door that makes the whole walk shortest, with nothing in the last step out
+                var ends: [(cell: Int, meters: Double)] = []
+                for i in far.indices where far[i].isFinite {
+                    let step = simd_distance(grid.heat.cellCenter(col: i % grid.width, row: i / grid.width), mid)
+                    if step < 0.9 { ends.append((i, far[i] + Double(step))) }
+                }
+                ends.sort { $0.meters < $1.meters }
+                guard let end = ends.first(where: { clear(grid.heat.cellCenter(col: $0.cell % grid.width, row: $0.cell / grid.width), mid) }), leastDose || end.meters < Double(sofar),
+                      let cells = grid.findPath(from: a, to: (end.cell % grid.width, end.cell / grid.width)) else { continue }
+                let way = cells.map { grid.heat.cellCenter(col: $0.col, row: $0.row) } + [mid]
+                if leastDose, dose(along: way, f) >= had { continue }
+                best[n] = (door, way, zip(way, way.dropFirst()).reduce(Float(0)) { $0 + simd_distance($1.0, $1.1) }, from.words)
             }
-            ends.sort { $0.meters < $1.meters }
-            guard let end = ends.first(where: { clear(grid.heat.cellCenter(col: $0.cell % grid.width, row: $0.cell / grid.width), mid) }), end.meters < Double(best?.meters ?? .infinity),
-                  let cells = grid.findPath(from: a, to: (end.cell % grid.width, end.cell / grid.width)) else { continue }
-            let way = cells.map { grid.heat.cellCenter(col: $0.col, row: $0.row) } + [mid]
-            best = (door, way, zip(way, way.dropFirst()).reduce(Float(0)) { $0 + simd_distance($1.0, $1.1) }, from)
         }
-        return best
+        return leastDose ? best.values.map { ($0, dose(along: $0.way, f)) }.sorted { ($0.1, $0.0.meters) < ($1.1, $1.0.meters) }.map(\.0) : best.values.sorted { $0.meters < $1.meters }
     }
 
-    private static func wayOut(_ f: FactInputs) -> RundownStep {
-        guard let out = nearestWayOut(f) else {
-            let some = !doorsOut(f).isEmpty
-            return RundownStep(text: some ? "The scan found a door that goes out, but no clear way to walk to it. Check it in person." : "The scan found no door that goes out of the scanned area. Confirm the way out in person.",
-                               target: .none, act: .dontKnow)
+    /// µSv from walking this once, at the planner's slow walk, by the heat map's estimate
+    static func dose(along way: [SIMD2<Float>], _ f: FactInputs) -> Double {
+        guard let heat = f.heat else { return 0 }
+        var rate = 0.0, total = 0.0
+        for (a, b) in zip(way, way.dropFirst()) {
+            let parts = max(Int((simd_distance(a, b) / 0.05).rounded(.up)), 1)
+            for k in 0..<parts {
+                let p = a + (b - a) * ((Float(k) + 0.5) / Float(parts)), col = Int(((p.x - heat.originX) / heat.resolution).rounded(.down)), row = Int(((p.y - heat.originZ) / heat.resolution).rounded(.down))
+                if col >= 0, row >= 0, col < heat.width, row < heat.height, heat.inside[row * heat.width + col] { rate = Double(heat.values[row * heat.width + col]) }      // in a doorway: as on the last floor
+                total += rate * Double(simd_distance(a, b)) / Double(parts) / RouterSettings().walkingSpeed / 3600
+            }
         }
-        return RundownStep(text: "This one. It's a \(RoomFacts.meters(out.meters)) walk from \(out.from), and \(String(format: "%.2f m", simd_distance(out.door.a, out.door.b))) wide. It goes out of the scanned area. The scan can't tell if it's locked, or only a closet.",
-                           target: .spot((out.door.a + out.door.b) / 2), act: .leave, way: out.way)
+        return total
+    }
+
+    private static func doorWidth(_ s: Segment2D) -> String { String(format: "%.2f m", simd_distance(s.a, s.b)) }
+    private static let noDoorOut = RundownStep(text: "The scan found no door that goes out of the scanned area. Confirm the way in and out in person.", target: .none, act: .dontKnow)
+
+    /// Which one, from where, and why that one
+    private static func wayOut(_ f: FactInputs, from: From?, leastDose: Bool = false) -> [RundownStep] {
+        let doors = doorsOut(f)
+        guard !doors.isEmpty else { return [noDoorOut] }
+        let all = from.map { waysOut(f, from: $0) } ?? [], low = from.map { waysOut(f, from: $0, leastDose: true) } ?? []
+        guard let from, let out = all.first else {
+            return [RundownStep(text: "The scan found a door that goes out, but no clear way to walk to it" + (from.map { " from \($0.words)" } ?? "") + ". Check it in person.", target: .spots(doors.map { ($0.door.a + $0.door.b) / 2 }), act: .dontKnow)]
+        }
+        func micro(_ v: Double) -> String { "\(RoomFacts.number(Float(v))) µSv" }
+        let shortDose = dose(along: out.way, f), lowDose = low.first.map { dose(along: $0.way, f) } ?? 0
+        if leastDose {
+            guard let best = low.first else { return [RundownStep(text: "I can't tell which way has the least radiation: this scan has no readings. The nearest way out is this one, a \(RoomFacts.meters(out.meters)) walk from \(from.words).", target: .spot((out.door.a + out.door.b) / 2), act: .leave, way: out.way)] }
+            let spot = RundownStep.Target.spot((best.door.a + best.door.b) / 2), close = shortDose <= lowDose * 1.1 + 0.001
+            let why = "Of the \(low.count == 1 ? "one way out I can walk to, this path" : "\(low.count) ways out I compared, this one") has the least radiation. "
+                + (simd_distance(best.door.a, out.door.a) < 0.01 && close ? "It's also the shortest walk, so you don't have to choose." : close ? "The shortest walk, \(RoomFacts.meters(out.meters)), gets about the same." : "The shortest walk is \(RoomFacts.meters(out.meters)), but it gets more: \(micro(shortDose)) instead of \(micro(lowDose)).")
+            return [RundownStep(text: "\(from.note)Starting from \(from.words): go out here for the least radiation, about \(micro(lowDose)) on the way, SIMULATED. It's a \(RoomFacts.meters(best.meters)) walk, and the way out is \(doorWidth(best.door)) wide.", target: spot, act: .leave, way: best.way),
+                    RundownStep(text: "Why this one: \(why) That's a SIMULATED estimate, at a slow walk. The scan can't tell if it's locked, or only a closet.", target: spot, act: .show, way: best.way)]
+        }
+        let others = all.dropFirst(), blocked = doors.count - others.count - 1, spot = RundownStep.Target.spot((out.door.a + out.door.b) / 2)
+        var why = doors.count == 1 ? "It's the only way out the scan found." : others.isEmpty ? "It's the only one I found a clear walk to." : "It's the shortest walk of the \(all.count) I found. The next closest is \(RoomFacts.meters(all[1].meters))."
+        if blocked > 0, !others.isEmpty { why += " I found no clear walk to \(blocked) more." }
+        if f.tags.contains(where: \.blocksRoute), Hazards.crossed(by: out.way, f.tags).isEmpty { why += " It stays out of the areas marked to avoid." }
+        if !low.isEmpty { why += shortDose <= lowDose * 1.1 + 0.001 ? " It also has about the least radiation." : " Another way has less radiation: \(micro(lowDose)) instead of \(micro(shortDose)), SIMULATED. For that one, ask for the least radiation." }
+        return [RundownStep(text: "\(from.note)Starting from \(from.words): go out here. It's a \(RoomFacts.meters(out.meters)) walk, and the way out is \(doorWidth(out.door)) wide.", target: spot, act: .leave, way: out.way),
+                RundownStep(text: "Why this one: \(why) The scan can't tell if it's locked, or only a closet.", target: spot, act: .show, way: out.way)]
+    }
+
+    /// All of them at once. A way in is also a way out
+    private static func exits(_ f: FactInputs) -> [RundownStep] {
+        let doors = doorsOut(f)
+        guard !doors.isEmpty else { return [noDoorOut] }
+        let mids = doors.map { ($0.door.a + $0.door.b) / 2 }, widths = doors.map { simd_distance($0.door.a, $0.door.b) }
+        let one = doors.count == 1
+        return [RundownStep(text: "The scan found \(doors.count) \(one ? "way" : "ways") in or out. \(one ? "It's" : "They're all") lit up, "
+                                + (one ? "\(doorWidth(doors[0].door)) wide." : String(format: "%.2f to %.2f m wide.", widths.min()!, widths.max()!))
+                                + " \(one ? "It goes" : "They go") out of the scanned area. I can't tell which are locked, or only a closet."
+                                + (one ? "" : " For the closest one, ask \"nearest exit to\" and a place, like the \(f.objects.first.map { RoomFacts.identity(of: $0, tags: f.tags).name ?? $0.category } ?? "middle")."),
+                            target: one ? .spot(mids[0]) : .spots(mids), act: .show)]
     }
 
     /// The floor as a grid where every step costs the same
