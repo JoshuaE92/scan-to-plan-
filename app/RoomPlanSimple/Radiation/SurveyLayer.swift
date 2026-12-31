@@ -24,8 +24,8 @@ struct SurveyData {
 enum SurveyLayer {
 
     static let seed: UInt64 = 7
-    static let simulationVersion = "2-wall-shielding"     // bump when the physics changes so old saved readings are redone
-    static let defaultActivityCi = 0.005       // a modest Cs-137 source: ~14 uSv/h at 1 m
+    static let simulationVersion = "3-one-curie"     // bump when the physics changes so old saved readings are redone
+    static let defaultActivityCi = 1.0         // one strong Cs-137 source: 2,900 uSv/h at 1 m. Red close by, lower with distance and behind walls
 
     // MARK: - Load or simulate
 
@@ -91,14 +91,12 @@ enum SurveyLayer {
 
     // MARK: - Dots
 
-    /// Banded colors (clear steps, not a rainbow): green is the lowest band, red is the hottest the survey saw.
-    /// The bands are RELATIVE to this survey's peak reading, not absolute safety levels (the legend says so).
+    /// Dose colors: fixed levels, the same in every room
+    static let doseColors = DoseBands.rgb.map { UIColor(red: $0.x, green: $0.y, blue: $0.z, alpha: 1) }
+
+    /// For the real robot survey (counts, no dose): relative to that survey's peak
     static let bandColors = RadiationBands.rgb.map { UIColor(red: $0.x, green: $0.y, blue: $0.z, alpha: 1) }
     static let bandEdges = RadiationBands.edges                  // fractions of the survey's peak dose
-
-    static func band(forFractionOfPeak f: Double) -> Int {
-        RadiationBands.band(forFractionOfPeak: f)
-    }
 
     // MARK: - Legend (what the colors mean)
 
@@ -112,16 +110,10 @@ enum SurveyLayer {
     }
 
     static func legend(for data: SurveyData) -> Legend {
-        let peak = peakDoseRate(data)
-        let format = peak >= 10 ? "%.0f" : (peak >= 1 ? "%.1f" : "%.2f")
-        func n(_ fraction: Double) -> String { String(format: format, fraction * peak) }
-
-        var texts = ["< \(n(bandEdges[0]))"]
-        for i in 1..<bandEdges.count { texts.append("\(n(bandEdges[i - 1])) to \(n(bandEdges[i]))") }
-        texts.append("> \(n(bandEdges[bandEdges.count - 1]))")
-
-        let rows = zip(bandColors, texts).map { (color: $0, text: "\($1)\u{00A0}µSv/h") }
-        return Legend(peakDoseRate: peak, rows: rows.reversed())
+        let e = DoseBands.edges.map(DoseWords.whole)
+        let texts = ["under \(e[0])"] + (1..<e.count).map { "\(e[$0 - 1]) to \(e[$0])" } + ["over \(e[e.count - 1])"]
+        let rows = zip(doseColors, zip(texts, DoseBands.words)).map { (color: $0, text: "\($1.0)\u{00A0}µSv/h: \($1.1)") }
+        return Legend(peakDoseRate: peakDoseRate(data), rows: rows.reversed())
     }
 
     // MARK: - Walk trail
@@ -189,12 +181,11 @@ enum SurveyLayer {
         layer.name = "ReadingsLayer"
 
         let doses = data.readings.map { data.detector.doseRateEstimate(counts: $0.counts) }
-        let peak = max(doses.max() ?? 0, 1e-9)
         let mesh = MeshResource.generateSphere(radius: 0.07)
-        let materials = bandColors.map { UnlitMaterial(color: $0) }
+        let materials = doseColors.map { UnlitMaterial(color: $0) }
 
         for (reading, dose) in zip(data.readings, doses) {
-            let dot = ModelEntity(mesh: mesh, materials: [materials[band(forFractionOfPeak: max(dose, 0) / peak)]])
+            let dot = ModelEntity(mesh: mesh, materials: [materials[DoseBands.band(dose)]])
             dot.position = reading.position
             layer.addChild(dot)
         }

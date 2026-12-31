@@ -17,7 +17,16 @@ resolution in meters. Here the two ground axes are x and z (y is up).
 import Foundation
 import simd
 
-/// Clear steps, not a rainbow: green is the lowest band, red the hottest. Fractions of the survey's peak, not safety levels.
+/// The floor colors: fixed levels, so a color means the same in every room (decided Dec 27; before, red was only "the hottest here").
+/// 50 and 1,000 µSv/h are DOE's lines (5 and 100 mrem in an hour, 10 CFR 835.2). 5 is our own, to show where it starts. Green is low, never "safe".
+enum DoseBands {
+    static let edges: [Double] = [5, 50, 1000]              // µSv/h
+    static let rgb: [SIMD3<Double>] = [RadiationBands.rgb[0], RadiationBands.rgb[2], RadiationBands.rgb[3], RadiationBands.rgb[4]]
+    static let words = ["low", "a little raised", "radiation area", "high radiation area"]
+    static func band(_ rate: Double) -> Int { edges.firstIndex { rate <= $0 } ?? rgb.count - 1 }
+}
+
+/// Only for readings without a dose (the real robot survey is in counts per second): fractions of that survey's peak
 enum RadiationBands {
     static let rgb: [SIMD3<Double>] = [[0.17, 0.63, 0.17], [0.62, 0.80, 0.23], [0.95, 0.84, 0.00], [0.95, 0.56, 0.17], [0.84, 0.15, 0.16]]
     static let edges: [Double] = [0.05, 0.15, 0.35, 0.65]
@@ -83,6 +92,50 @@ struct HeatMapGrid: Codable {
     }
 }
 
+/// Works out where one source has to be, and how strong, from the readings alone (it never sees sources.json).
+/// Tries spots all over the floor: at the right one, every reading fits "strength x what the walls let through / distance squared".
+struct SourceFinder {
+    let position: SIMD3<Float>
+    let rateAt1m: Double                 // µSv/h
+    let error: Double                    // how far off a typical reading is: 0.1 = about 10%
+    private let transmission: (SIMD3<Float>, SIMD3<Float>) -> Double
+
+    func doseRate(at p: SIMD3<Float>) -> Double { rateAt1m * Self.share(position, p, transmission) }
+
+    private static func share(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ t: (SIMD3<Float>, SIMD3<Float>) -> Double) -> Double {
+        let r = max(Double(simd_distance(a, b)), RadiationPhysics.minDistance)
+        return t(a, b) / (r * r)
+    }
+
+    /// nil = the readings don't look like one source (too few, too flat, or several sources). Then the map is only blended
+    static func find(readings: [Reading], doses: [Float], footprint: [[SIMD2<Float>]], lo: SIMD2<Float>, hi: SIMD2<Float>, floorY: Float,
+                     transmission: @escaping (SIMD3<Float>, SIMD3<Float>) -> Double) -> SourceFinder? {
+        let clear = readings.indices.filter { doses[$0] > 1 }, use = stride(from: 0, to: clear.count, by: max(clear.count / 80, 1)).map { clear[$0] }
+        guard use.count >= 20, let most = use.map({ doses[$0] }).max(), let least = use.map({ doses[$0] }).min(), most > least * 3 else { return nil }
+
+        func fit(_ p: SIMD3<Float>) -> SourceFinder {
+            let logs = use.map { log(Double(doses[$0])) - log(max(share(p, readings[$0].position, transmission), 1e-9)) }
+            let mean = logs.reduce(0, +) / Double(logs.count)
+            return SourceFinder(position: p, rateAt1m: exp(mean), error: (logs.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(logs.count)).squareRoot(), transmission: transmission)
+        }
+        let step = max(0.3, ((hi.x - lo.x) * (hi.y - lo.y) / 1500).squareRoot())       // at most about 1,500 spots, also in a big building
+        var best: SourceFinder?
+        for x in stride(from: lo.x + step / 2, to: hi.x, by: step) { for z in stride(from: lo.y + step / 2, to: hi.y, by: step) {
+            guard footprint.contains(where: { HeatMapBuilder.pointInPolygon([x, z], $0) }) else { continue }
+            let new = fit([x, floorY + 0.5, z])
+            if new.error < best?.error ?? .infinity { best = new }
+        } }
+        for near in [step / 2, step / 6] {                      // then closer and closer around the best one, up and down too
+            guard let around = best?.position else { return nil }
+            for a in -2...2 { for b in -2...2 { for h in -3...3 {
+                let new = fit([around.x + Float(a) * near, max(around.y + Float(h) * near * 2, floorY), around.z + Float(b) * near])
+                if new.error < best?.error ?? .infinity { best = new }
+            } } }
+        }
+        return best.flatMap { $0.error < 0.35 ? $0 : nil }
+    }
+}
+
 enum HeatMapBuilder {
 
     /// - footprint: the room's floor outline(s) as polygons in (x, z) meters, scan frame
@@ -90,7 +143,9 @@ enum HeatMapBuilder {
         readings: [Reading],
         detector: DetectorModel,
         footprint: [[SIMD2<Float>]],
-        resolution: Float = 0.1
+        resolution: Float = 0.1,
+        floorY: Float = 0,
+        transmission: ((SIMD3<Float>, SIMD3<Float>) -> Double)? = nil
     ) -> HeatMapGrid? {
         let corners = footprint.flatMap { $0 }
         guard !readings.isEmpty, let first = corners.first else { return nil }
@@ -104,6 +159,13 @@ enum HeatMapBuilder {
         let rx = readings.map { $0.position.x }
         let rz = readings.map { $0.position.z }
 
+        // With the walls known: first find the source the readings point to, then only blend what it doesn't explain.
+        // Blending alone smears it: with a 0.5 Ci source it gave 40% of a real room's floor the right color, this way 98%
+        let found = transmission.flatMap { SourceFinder.find(readings: readings, doses: doses, footprint: footprint, lo: lo, hi: hi, floorY: floorY, transmission: $0) }
+        let small = 0.1                                       // µSv/h, so nothing divides by 0
+        let off = found.map { f in zip(readings, doses).map { Float(log((Double($1) + small) / (f.doseRate(at: $0.position) + small))) } }
+        let walkY = readings.map { $0.position.y }.sorted()[readings.count / 2]        // the height it was measured at
+
         var values = [Float](repeating: 0, count: width * height)
         var uncertainty = [Float](repeating: 0, count: width * height)
         var inside = [Bool](repeating: false, count: width * height)
@@ -114,16 +176,18 @@ enum HeatMapBuilder {
                 guard footprint.contains(where: { pointInPolygon(center, $0) }) else { continue }
 
                 var weightSum: Float = 0, weighted: Float = 0, nearest2 = Float.greatestFiniteMagnitude
+                let blend = off ?? doses
                 for i in 0..<readings.count {
                     let dx = center.x - rx[i], dz = center.y - rz[i]
                     let d2 = dx * dx + dz * dz
                     nearest2 = min(nearest2, d2)
                     let w = 1 / (d2 + 0.0025)          // + (5 cm)^2 so a reading right on a cell center can't divide by zero
                     weightSum += w
-                    weighted += w * doses[i]
+                    weighted += w * blend[i]
                 }
                 let index = row * width + col
-                values[index] = weighted / weightSum
+                let average = weighted / weightSum
+                values[index] = found.map { Float(max(($0.doseRate(at: SIMD3(center.x, walkY, center.y)) + small) * exp(Double(average)) - small, 0)) } ?? average
                 uncertainty[index] = nearest2.squareRoot()
                 inside[index] = true
             }

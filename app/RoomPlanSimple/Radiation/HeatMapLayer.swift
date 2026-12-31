@@ -4,7 +4,7 @@ Scan-to-Plan addition (not part of the original sample).
 Simulated radiation, step 3 in AR: draw the HeatMapGrid as colored floor tiles.
 Same bands and colors as the dots (SurveyLayer), so the legend covers both.
 Tiles near a reading are drawn stronger; tiles far from any reading are faded (less certain).
-One mesh per color and certainty level (10 entities), not one per tile.
+One mesh per color and certainty level (8 to 10 entities), not one per tile.
 Always shown with the SIMULATED label (WorkspaceARViewController).
 */
 
@@ -18,19 +18,20 @@ enum HeatMapProvider {
     /// and returns the floor layer to draw (nil if the scan has no floor outline).
     /// A finished plan shows the heat map it was agreed with.
     static func layer(scan: ScanFolder, room: CapturedRoom, survey: SurveyData) -> Entity? {
-        let floorY = RoomModelBuilder.floorY(of: room), peak = SurveyLayer.peakDoseRate(survey)
+        let floorY = RoomModelBuilder.floorY(of: room), walls = try? RoomLayout.load(from: scan.url.appendingPathComponent("room.json"))
         if scan.isClosed {
             guard let saved = try? SurveyFiles.readJSON(HeatMapGrid.self, from: scan.url.appendingPathComponent("heatmap.json")) else { return nil }
-            return HeatMapLayer.make(grid: saved, peak: peak, floorY: floorY)
+            return HeatMapLayer.make(grid: saved, floorY: floorY)
         }
         let footprint = room.floors.map { HeatMapBuilder.footprint(corners: $0.polygonCorners, transform: $0.transform, size: $0.dimensions) }
-        guard let grid = HeatMapBuilder.build(readings: survey.readings, detector: survey.detector, footprint: footprint) else { return nil }
+        guard let grid = HeatMapBuilder.build(readings: survey.readings, detector: survey.detector, footprint: footprint, floorY: floorY,
+                                              transmission: { walls?.transmission(from: $0, to: $1) ?? 1 }) else { return nil }
         do {
             try SurveyFiles.writeJSON(grid, to: scan.url.appendingPathComponent("heatmap.json"))
         } catch {
             print("⚠️ Could not save heatmap.json: \(error)")
         }
-        return HeatMapLayer.make(grid: grid, peak: peak, floorY: floorY)
+        return HeatMapLayer.make(grid: grid, floorY: floorY)
     }
 }
 
@@ -41,7 +42,8 @@ enum HeatMapLayer {
     static let nearOpacity: Float = 0.75
     static let farOpacity: Float = 0.28
 
-    static func make(grid: HeatMapGrid, peak: Double, floorY: Float) -> Entity {
+    /// `countsPeak`: only for readings that aren't a dose. Then the colors are relative to that peak instead of fixed levels
+    static func make(grid: HeatMapGrid, countsPeak: Double? = nil, floorY: Float) -> Entity {
         let layer = Entity()
         layer.name = "HeatMapLayer"
 
@@ -58,7 +60,7 @@ enum HeatMapLayer {
                 let distance = grid.uncertainty[i]
                 if distance > farDistance { continue }
 
-                let band = SurveyLayer.band(forFractionOfPeak: Double(grid.values[i]) / peak)
+                let band = countsPeak.map { RadiationBands.band(forFractionOfPeak: Double(grid.values[i]) / $0) } ?? DoseBands.band(Double(grid.values[i]))
                 let key = band * 2 + (distance <= nearDistance ? 0 : 1)
 
                 let x0 = grid.originX + Float(col) * r, z0 = grid.originZ + Float(row) * r
@@ -76,7 +78,7 @@ enum HeatMapLayer {
             descriptor.primitives = .triangles(triangles)
             guard let mesh = try? MeshResource.generate(from: [descriptor]) else { continue }
 
-            var material = UnlitMaterial(color: SurveyLayer.bandColors[key / 2])
+            var material = UnlitMaterial(color: (countsPeak == nil ? SurveyLayer.doseColors : SurveyLayer.bandColors)[key / 2])
             material.blending = .transparent(opacity: .init(floatLiteral: key % 2 == 0 ? nearOpacity : farOpacity))
             if #available(iOS 18.0, *) { material.faceCulling = .none }
 

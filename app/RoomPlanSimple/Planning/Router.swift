@@ -127,7 +127,8 @@ struct RouteGrid {
         let s = settings
         let unc = heat.uncertainty[index]
         let ramp = min(max((unc - s.uncertaintyStart) / s.uncertaintyRamp, 0), 1)
-        return Double(heat.values[index] + s.uncertaintyFractionOfPeak * peak * ramp)
+        // Capped at the red level: next to a strong source the peak is huge, and unknown floor would look worse than standing beside it
+        return Double(heat.values[index] + s.uncertaintyFractionOfPeak * min(peak, Float(DoseWords.high)) * ramp)
     }
 
     private func stepCost(from a: Int, to b: Int, distance: Float) -> Double {

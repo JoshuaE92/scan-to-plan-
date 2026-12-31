@@ -760,7 +760,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
                               label("dose rate estimated from counts", color: UIColor.white.withAlphaComponent(0.7))]
         rows += legend.rows.map { row(color: $0.color, text: $0.text) }
         let peakText = String(format: legend.peakDoseRate >= 10 ? "%.0f" : (legend.peakDoseRate >= 1 ? "%.1f" : "%.2f"), legend.peakDoseRate)
-        rows.append(label("Colors are relative to this survey's hottest reading (\(peakText) µSv/h). Green does not mean safe.",
+        rows.append(label("The same colors mean the same levels in every room. Orange and red start at DOE's levels (5 and 100 mrem in an hour). Highest reading here: \(peakText) µSv/h. Green is low, not safe.",
                           color: UIColor.white.withAlphaComponent(0.7)))
         rows.append(label("Floor color is an estimate between the readings. Faded floor = far from any reading, less certain.",
                           color: UIColor.white.withAlphaComponent(0.7)))

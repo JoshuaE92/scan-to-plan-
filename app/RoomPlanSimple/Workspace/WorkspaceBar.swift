@@ -431,9 +431,9 @@ final class WorkspaceDock: UIStackView {
         bar.layer.cornerRadius = 5
         bar.clipsToBounds = true
         bar.heightAnchor.constraint(equalToConstant: 10).isActive = true
-        [label("0"), bar, label("\(highest)\u{00A0}µSv/h")].forEach(keyStrip.addArrangedSubview)
+        [label("Low"), bar, label("High")].forEach(keyStrip.addArrangedSubview)
         keyStrip.isAccessibilityElement = true
-        keyStrip.accessibilityLabel = "Floor colors, green is lowest, red is highest, \(highest) microsieverts per hour, simulated"
+        keyStrip.accessibilityLabel = "Floor colors, green is low, red is high radiation. Highest reading \(highest) microsieverts per hour, simulated"
     }
 
     private func toggleKey() {

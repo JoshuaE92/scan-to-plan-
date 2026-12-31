@@ -310,7 +310,7 @@ final class TrainingMap: UIView {
         for i in floor.inside.indices where floor.inside[i] {
             let p = screen(floor.cellCenter(col: i % floor.width, row: i / floor.width))
             if kind == .plain { c.setFillColor(UIColor(white: 0.3, alpha: 1).cgColor) } else {
-                let rgb = RadiationBands.rgb[RadiationBands.band(forFractionOfPeak: Double(floor.values[i]) / peak)]
+                let rgb = DoseBands.rgb[DoseBands.band(Double(floor.values[i]) * job.scale)]
                 c.setFillColor(UIColor(red: rgb.x, green: rgb.y, blue: rgb.z, alpha: 1).cgColor)
             }
             c.fill(CGRect(x: p.x - side / 2, y: p.y - side / 2, width: side, height: side))

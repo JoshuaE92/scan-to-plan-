@@ -915,7 +915,7 @@ import simd
             let values = heat.inside.indices.map { heat.inside[$0] ? Float(source.rate(at: heat.cellCenter(col: $0 % heat.width, row: $0 / heat.width))) : 0 }
             let map = HeatMapGrid(originX: heat.originX, originZ: heat.originZ, resolution: heat.resolution, width: heat.width, height: heat.height, unit: heat.unit,
                                   values: values, uncertainty: heat.uncertainty, inside: heat.inside)
-            reveal.addChild(HeatMapLayer.make(grid: map, peak: HiddenSource.rateAt1m, floorY: 0))
+            reveal.addChild(HeatMapLayer.make(grid: map, floorY: 0))
             ball.position = [real.spot.x, 1.2, real.spot.y]; ball.isEnabled = true
         }
     }

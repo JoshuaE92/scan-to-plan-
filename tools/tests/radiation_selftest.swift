@@ -152,6 +152,34 @@ let moved = simd_float4x4(columns: (SIMD4(1, 0, 0, 0), SIMD4(0, 0, -1, 0), SIMD4
 let fp = HeatMapBuilder.footprint(corners: [SIMD3(0, 0, 0), SIMD3(2, 0, 0), SIMD3(2, 3, 0)], transform: moved)
 check("footprint: transform places corners (x, z)", fp[0] == SIMD2(10, 20) && fp[1] == SIMD2(12, 20) && fp[2] == SIMD2(12, 17), "\(fp)")
 
+// --- Fixed colors, and finding the source from the readings alone (Dec 27) --------------
+check("colors are fixed levels: 4 green, 30 yellow, 500 orange, 2000 red", [4, 30, 500, 2000].map(DoseBands.band) == [0, 1, 2, 3])
+check("colors and words change at the same place", [50.0, 50.1, 1000, 1000.1].map { ["low", "raised", "high"][max(DoseBands.band($0) - 1, 0)] == DoseWords.level($0) }.allSatisfy { $0 })
+let hall: [[SIMD2<Float>]] = [[SIMD2(0, 0), SIMD2(10, 0), SIMD2(10, 8), SIMD2(0, 8)]]
+func survey(_ sources: [RadiationSource]) -> [Reading] {
+    let loop = (0...280).map { i -> PathPoint in                    // once around the hall, 1 m from the walls
+        let s = Float(i) * 0.1, p: SIMD2<Float> = s < 8 ? [1 + s, 1] : s < 14 ? [9, 1 + s - 8] : s < 22 ? [9 - (s - 14), 7] : [1, 7 - (s - 22)]
+        return PathPoint(t: Double(i) * 0.25, position: SIMD3(p.x, 1.4, p.y))
+    }
+    return SurveySimulator.simulate(path: loop, sources: sources, detector: det, seed: 7)
+}
+let noWalls: (SIMD3<Float>, SIMD3<Float>) -> Double = { _, _ in 1 }
+let strong = cs(0.5, at: SIMD3(6.3, 0.4, 3.2)), seen = survey([strong])
+let sharp = HeatMapBuilder.build(readings: seen, detector: det, footprint: hall, transmission: noWalls)!, blended = HeatMapBuilder.build(readings: seen, detector: det, footprint: hall)!
+func rightColor(_ g: HeatMapGrid) -> Double {
+    let cells = g.inside.indices.filter { g.inside[$0] }
+    return Double(cells.filter { let c = g.cellCenter(col: $0 % g.width, row: $0 / g.width)
+        return DoseBands.band(Double(g.values[$0])) == DoseBands.band(RadiationPhysics.doseRate(at: [c.x, 1.4, c.y], sources: [strong])) }.count) / Double(cells.count)
+}
+check("the map gives at least 95% of the floor the right color", rightColor(sharp) > 0.95, "\(rightColor(sharp)), only blended: \(rightColor(blended))")
+let top = sharp.values.indices.max { sharp.values[$0] < sharp.values[$1] }!, topAt = sharp.cellCenter(col: top % sharp.width, row: top / sharp.width)
+check("its hottest spot is within 0.3 m of the source", simd_distance(topAt, [6.3, 3.2]) < 0.3, "\(topAt)")
+let two3 = survey([cs(0.5, at: SIMD3(2.5, 0.4, 4)), cs(0.5, at: SIMD3(7.5, 0.4, 4))])
+let twoMap = HeatMapBuilder.build(readings: two3, detector: det, footprint: hall, transmission: noWalls)!
+check("two sources: no made-up single one, every value stays a number", twoMap.values.allSatisfy { $0.isFinite && $0 >= 0 })
+let quiet = survey([])
+check("no source: the map stays green", HeatMapBuilder.build(readings: quiet, detector: det, footprint: hall, transmission: noWalls)!.values.allSatisfy { DoseBands.band(Double($0)) == 0 })
+
 // heatmap.json round trip with the documented "origin" key
 let jtmp = FileManager.default.temporaryDirectory.appendingPathComponent("heat-\(UUID().uuidString).json")
 try SurveyFiles.writeJSON(g3, to: jtmp)

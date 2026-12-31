@@ -135,10 +135,10 @@ enum RoomPicture {
             c.closePath()
             c.fillPath()
         }
-        if let h = f.heat, let top = h.inside.indices.filter({ h.inside[$0] }).map({ h.values[$0] }).max(), top > 0 {
+        if let h = f.heat {
             c.setShouldAntialias(false)                                         // or thin lines show between the squares
             for i in h.inside.indices where h.inside[i] && h.uncertainty[i] <= 4 {      // same limits as the heat map in the Workspace
-                let rgb = RadiationBands.rgb[RadiationBands.band(forFractionOfPeak: Double(h.values[i] / top))]
+                let rgb = DoseBands.rgb[DoseBands.band(Double(h.values[i]))]
                 c.setFillColor(color(rgb.x, rgb.y, rgb.z, h.uncertainty[i] <= 2 ? 0.75 : 0.28))
                 c.fill(CGRect(x: CGFloat(h.originX + Float(i % h.width) * h.resolution), y: CGFloat(h.originZ + Float(i / h.width) * h.resolution),
                               width: CGFloat(h.resolution), height: CGFloat(h.resolution)))

@@ -625,7 +625,7 @@ if !showsFlight, t > 0, t < survey.duration { detail.text = "\(Self.clock(t)) of
             self.heat?.removeFromParent()
             self.trail?.removeFromParent()
             if let grid {
-                let layer = HeatMapLayer.make(grid: grid, peak: survey.peak, floorY: 0)
+                let layer = HeatMapLayer.make(grid: grid, countsPeak: survey.peak, floorY: 0)
                 layer.isEnabled = !self.showsFlight
                 self.content.addChild(layer)
                 self.heat = layer

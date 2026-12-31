@@ -26,7 +26,7 @@ enum RouteLayer {
 
     static let routeColor = UIColor(red: 0.55, green: 0.35, blue: 1.0, alpha: 1)      // violet
     static let pulseColor = UIColor.white
-    static let hotFraction: Float = 0.5        // "hottest zone" = cells at or above half of the map's peak
+    static let hotFraction: Float = 0.5        // "hottest zone" = the red floor. No red floor: cells at or above half of the map's peak
 
     /// Plans the default mission for this survey and returns the animation (nil if there is no route).
     static func plan(scan: ScanFolder, survey: SurveyData, entry: SIMD2<Float>? = nil, objective: SIMD2<Float>? = nil, tags: [Tag] = [],
@@ -151,7 +151,7 @@ enum RouteLayer {
             func isHot(_ p: SIMD2<Float>) -> Bool {
                 let col = Int((p.x - grid.originX) / grid.resolution), row = Int((p.y - grid.originZ) / grid.resolution)
                 guard col >= 0, col < grid.width, row >= 0, row < grid.height else { return false }
-                return peak > 0 && grid.values[row * grid.width + col] >= RouteLayer.hotFraction * peak
+                return peak > 0 && grid.values[row * grid.width + col] >= min(RouteLayer.hotFraction * peak, Float(DoseWords.high))
             }
 
             // Pieces of ~4 segments, so the trail can appear piece by piece
