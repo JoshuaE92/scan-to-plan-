@@ -574,6 +574,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         dock.onTap(dock.drawButton, stays: true) { [weak self] in self?.drawTapped() }
         dock.onSource = { [weak self] in self?.startPlayer() }
         dock.onTap(dock.plansButton) { [weak self] in self?.startPlayer() }
+        dock.onTap(dock.leadButton) { [weak self] in self?.startLeading() }
         dock.onTap(dock.lessonButton) { [weak self] in self?.lessonTapped() }
         // Tools
         dock.onTap(dock.tagButton) { [weak self] in self?.addTagTapped() }
@@ -636,6 +637,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         if let openTagName { doing = "on \(openTagName)" }
         else if rundownCard != nil { doing = "in the Rundown" }
         else if player is EquipmentTripPlayer { doing = "checking if a machine gets in" }
+        else if player is LeadPlayer { doing = "leading a teammate" }
         else if player != nil { doing = "playing a plan" }
         else if dragAnchor != nil { doing = "moving the route" }
         else if drawMode { doing = "drawing a route" }
@@ -1296,7 +1298,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     /// Every frame. While a plan plays, its first person is the robot, so this one is away
     private func moveCrew() {
         if let orbit, view.bounds.height > 0 {
-            let card = [rundownCard, askCard, dock.isHidden ? nil : dock].compactMap { $0 as UIView? }.filter { $0.frame.height > 0 }.map(\.frame.minY).min()
+            let card = [rundownCard, askCard, (player as? LeadPlayer)?.card, dock.isHidden ? nil : dock].compactMap { $0 as UIView? }.filter { $0.frame.height > 0 }.map(\.frame.minY).min()
             orbit.keepClear(of: card.map { 1 - Float($0 / view.bounds.height) } ?? 0)
         }
         let eye = arView.cameraTransform.translation
@@ -1457,6 +1459,18 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         open(new, label: "SIMULATED: a made-up strong source")
     }
 
+    /// Training: tell a teammate what to do (LeadPlayer.swift)
+    private func startLeading() {
+        guard player == nil, rundownCard == nil, placedAnchor != nil, let door = doorIn ?? wayIn else { return }
+        guard let new = LeadPlayer(scan: scan.url, objects: scannedObjects, tags: tags, equipment: equipment?.items ?? [], floorY: RoomModelBuilder.floorY(of: room), door: door) else {
+            say("This room has no readings yet, so there's nothing to lead someone through.", fades: true); return
+        }
+        new.onClose = { [weak self] in self?.endPlayer() }
+        leaveModes()
+        dock.show(nil)
+        open(new, label: "SIMULATED: a practice source")
+    }
+
     /// The training made from this version, or a new one
     private func lessonTapped() {
         if let made = scan.finished.flatMap({ TrainingLibrary.app.existing(scan: scan.name, version: $0.version) }) { openTraining(made) } else { makeTraining() }
@@ -1524,7 +1538,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         NSLayoutConstraint.activate([
             new.card.centerXAnchor.constraint(equalTo: g.centerXAnchor), width,
             new.card.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
-            new.card.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -8),
+            new.card.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -8),
             new.card.topAnchor.constraint(greaterThanOrEqualTo: g.topAnchor, constant: 8),
         ])
         showDoing()

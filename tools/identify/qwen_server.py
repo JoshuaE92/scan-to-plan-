@@ -9,6 +9,8 @@ It gets back:    {"name": "Gas cylinder", "hazard": true, "kind": "gas_cylinder"
 The app sends:   POST /ask   header X-Code   body: {"question": "is there a ladder?"}
 It gets back:    {"tool": "findThing", "thing": "ladder"}, or a tool from qwen_ask.txt and null
                  Qwen only picks which of the app's own answers fits. It never writes an answer or works out a number.
+The app sends:   POST /order   header X-Code   body: {"said": "uh head over by the couch", "talk": ["Enrico: I'm at the door."], "places": ["Sofa 1", ...]}
+It gets back:    {"orders": [{"who": "Enrico", "do": "go", "place": "Sofa 1"}], "unclear": null}. Training, "Lead the team". Only actions and places on the list
 GET /health answers {"ok": true}, to check the connection. With an X-Code header it checks the code too.
 
 Photos that arrive together are done together, up to 4: about 3 seconds per object, 9 if each went alone.
@@ -102,6 +104,31 @@ def to_choice(looking, answer):
     return {"tool": tool if isinstance(tool, str) and tool in TOOLS else NOTHING, "thing": None}
 
 
+ACTIONS = {"go", "measure", "wait", "leave", "report", "follow", "take", "bring"}
+CREW = {"enrico": "Enrico", "leona": "Leona", "richard": "Richard", "everyone": "everyone"}
+
+
+def order_instructions(job):
+    fill = {"{places}": ", ".join(one_line(p, 40) for p in job["places"][:80]), "{talk}": "\n".join(one_line(t, 200) for t in job["talk"][-4:]) or "(nothing yet)",
+            "{said}": one_line(job["said"], 300)}
+    return re.sub(r"\{places\}|\{talk\}|\{said\}", lambda m: fill[m.group(0)], (HERE / "qwen_order.txt").read_text())
+
+
+def to_orders(answer, places):
+    """One order we can't carry out makes the whole answer unclear: half an order is worse than asking again"""
+    known, orders = {p.lower(): p for p in places}, []
+    given = answer.get("orders") if isinstance(answer, dict) else None
+    for order in given if isinstance(given, list) else []:
+        do, place = (order.get("do"), order.get("place")) if isinstance(order, dict) else (None, None)
+        place = known.get(place.lower()) if isinstance(place, str) and place.lower() != "null" else None
+        said_place = isinstance(order, dict) and order.get("place") not in (None, "null", "")
+        if do not in ACTIONS or do in ("go", "bring") and not place or do == "measure" and said_place and not place: return {"orders": [], "unclear": None}
+        who = CREW.get(str(order.get("who")).lower())
+        orders.append({"who": who, "do": do, "place": place if do in ("go", "measure", "take", "bring") else None})
+    unclear = answer.get("unclear") if isinstance(answer, dict) else None
+    return {"orders": orders, "unclear": one_line(unclear, 120) if isinstance(unclear, str) and not orders else None}
+
+
 FIRST = re.compile(r'"first"\s*:\s*\{[^{}]*\}')
 
 
@@ -179,7 +206,12 @@ def load_qwen():
             reply = generate(model, processor, prompt, max_tokens=30, temperature=0.0, verbose=False)
             return read_answer(getattr(reply, "text", reply))
         return ask("qwen_find.txt"), ask("qwen_ask.txt")
-    return ask, pick
+
+    def order(job):
+        prompt = apply_chat_template(processor, model.config, order_instructions(job), num_images=0, enable_thinking=False)
+        reply = generate(model, processor, prompt, max_tokens=160, temperature=0.0, verbose=False)
+        return read_answer(getattr(reply, "text", reply))
+    return ask, pick, order
 
 
 def is_jpeg(data):
@@ -196,13 +228,17 @@ def is_jpeg(data):
 class Desk:
     """Where photos and questions wait for Qwen. `work` does the photos that are waiting, up to 4 together.
     A question goes before them: someone is standing there waiting for the answer."""
-    def __init__(self, ask, pick=None): self.ask, self.pick, self.waiting, self.questions = ask, pick, queue.Queue(), queue.Queue()
+    def __init__(self, ask, pick=None, order=None): self.ask, self.pick, self.order, self.waiting, self.questions = ask, pick, order, queue.Queue(), queue.Queue()
 
     def identify(self, jpeg, guess): return self.wait_for(lambda done: self.waiting.put((jpeg, guess, done)))
 
-    def choose(self, question):
+    def choose(self, question): return self.first(lambda: to_choice(*self.pick(question)))
+
+    def understand(self, job): return self.first(lambda: to_orders(self.order(job), job["places"]))
+
+    def first(self, job):
         def put(done):
-            self.questions.put((question, done))
+            self.questions.put((job, done))
             self.waiting.put(None)                      # wakes `work` up
         return self.wait_for(put)
 
@@ -215,9 +251,9 @@ class Desk:
 
     def answer_questions(self):
         while not self.questions.empty():
-            question, done = self.questions.get()
+            job, done = self.questions.get()
             start = time.time()
-            try: reply = to_choice(*self.pick(question))
+            try: reply = job()
             except Exception as error: reply = error
             done.put(reply)
             print(f"a question in {time.time() - start:.1f} s", flush=True)          # not the question itself
@@ -268,12 +304,13 @@ def make_server(desk, code, port=PORT, host=""):
             self.answer(200, {"ok": True})
 
         def do_POST(self):
-            if self.path not in ("/identify", "/ask"): return self.answer(404, {"error": "not found"})
+            if self.path not in ("/identify", "/ask", "/order"): return self.answer(404, {"error": "not found"})
             if not self.knows_code(): return
             length = self.headers.get("Content-Length", "")
             if not length.isdigit(): return self.answer(411, {"error": "no photo size"})
             if not 0 < int(length) <= (BIGGEST if self.path == "/identify" else 20_000): return self.answer(413, {"error": "empty or too big"})
             if self.path == "/ask": return self.do_ask(self.rfile.read(int(length)))
+            if self.path == "/order": return self.do_order(self.rfile.read(int(length)))
             jpeg = self.rfile.read(int(length))
             if len(jpeg) != int(length) or not is_jpeg(jpeg): return self.answer(400, {"error": "not a readable JPEG"})
             try: reply = desk.identify(jpeg, self.headers.get("X-Guess"))
@@ -291,6 +328,17 @@ def make_server(desk, code, port=PORT, host=""):
             except Exception as error:
                 print("Qwen failed:", error, flush=True)
                 self.answer(500, {"error": "the AI failed on this question"})
+
+        def do_order(self, body):
+            try:
+                job = json.loads(body)
+                texts = lambda v: isinstance(v, list) and all(isinstance(t, str) for t in v)
+                if not (isinstance(job["said"], str) and job["said"].strip() and texts(job["talk"]) and texts(job["places"])): raise ValueError
+            except (ValueError, KeyError, TypeError): return self.answer(400, {"error": "not a readable order"})
+            try: self.answer(200, desk.understand(job))
+            except Exception as error:
+                print("Qwen failed:", error, flush=True)
+                self.answer(500, {"error": "the AI failed on this order"})
 
         def log_message(self, *args): pass
 

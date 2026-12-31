@@ -21,6 +21,13 @@ struct MacReply: Decodable {
     var unsure: Bool?                   // it can't see what this is; the name is only the scanner's guess
 }
 
+/// What the Mac makes of an order (training, "Lead the team")
+struct MacOrders: Decodable {
+    struct Order: Decodable { let who: String?, `do`: String, place: String? }
+    let orders: [Order]
+    let unclear: String?                // its question back to you
+}
+
 enum MacError: LocalizedError, Equatable {
     case notReached, wrongCode, photoFailed, photoRefused, oddAnswer
 
@@ -106,6 +113,16 @@ struct MacLink: Equatable {
         }
         guard let choice = try? JSONDecoder().decode(MacChoice.self, from: data) else { throw MacError.oddAnswer }
         return choice
+    }
+
+    /// Training: what you told a teammate, when plain word matching couldn't work it out
+    func order(said: String, talk: [String], places: [String]) async throws -> MacOrders {
+        struct Job: Encodable { let said: String, talk: [String], places: [String] }
+        let (status, data) = try await send("order", photo: JSONEncoder().encode(Job(said: said, talk: talk, places: places)), type: "application/json", seconds: 12)
+        if status == 401 { throw MacError.wrongCode }
+        guard status == 200 else { throw status == 500 ? MacError.photoFailed : MacError.oddAnswer }
+        guard let orders = try? JSONDecoder().decode(MacOrders.self, from: data) else { throw MacError.oddAnswer }
+        return orders
     }
 
     private func send(_ path: String, photo: Data?, type: String = "image/jpeg", guess: String? = nil, seconds: TimeInterval) async throws -> (Int, Data) {

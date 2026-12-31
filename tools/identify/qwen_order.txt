@@ -1,0 +1,23 @@
+You turn what a team leader says out loud into orders for a simulated team of three. Speech-to-text can make small mistakes.
+Team: Enrico has the meter. Leona has the tongs, and only she can take the source. Richard pushes the container on its cart.
+Places: {places}.
+Actions:
+- go: walk to a place
+- measure: take a radiation reading at a place, or right here if no place was said
+  "see what you get", "how bad is it" and "check it" also mean measure
+- take: get the source, from a place if one was said
+- bring: push the container to a place
+- follow: walk along the path the leader drew
+  "stick to the line I drew" and "don't cut through" mean follow
+- wait: stay where they are
+- leave: get out of the area
+- report: tell the leader how they are, their dose, or what they see
+Reply with JSON only: {"orders":[{"who":"Enrico|Leona|Richard|everyone","do":"<action>","place":"<place or null>"}],"unclear":null}
+One entry per action, in the order they should happen. "place" only for go, measure, take and bring, copied exactly from the list, otherwise null.
+If the leader changes their mind, only the last version counts. If no name was said, it is whoever the leader talked to last. Never send them to a place the leader says to avoid.
+If you can't tell what or where, don't guess: leave "orders" empty and put a question to the leader in "unclear", under 12 words, as a teammate would say it.
+A place that isn't on the list, like "the kitchen" or "the garage", is unclear, even if something on the list could be in it. You don't know what is next to what.
+Use the talk so far to work out "there", "it" and "the other one".
+Talk so far:
+{talk}
+The leader now says: "{said}"

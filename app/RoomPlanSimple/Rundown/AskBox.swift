@@ -2,7 +2,8 @@
 AskBox.swift
 Ask Poppy in your own words: a text field and a microphone, at the top of the question card.
   VoiceListener = your voice -> text, on this iPhone only. If the iPhone can't do that by itself, there's no voice: the sound never leaves the phone
-  AskBox        = shows the words as you say them, and sends the question when you stop talking
+  AskBox        = shows the words as you say them, and sends the question when you stop talking.
+                  With `wide` the microphone is a wide button instead
 What happens with the question: WorkspaceARViewController.askInWords.
 */
 import AVFoundation
@@ -11,12 +12,18 @@ import UIKit
 
 final class VoiceListener {
     enum Problem: LocalizedError {
-        case notAllowed, notHere, failed, nothingHeard
+        case notAllowed, notHere, failed, noSpeechModel, nothingHeard
         var errorDescription: String? {
             switch self {
             case .notAllowed: return "To ask out loud, allow Microphone and Speech Recognition for this app in the iPhone's Settings."
             case .notHere: return "This iPhone can't turn speech into text by itself. Type your question."
             case .failed: return "The microphone didn't work. Try again, or type your question."
+            case .noSpeechModel:
+                #if targetEnvironment(simulator)
+                return "Voice doesn't work in the iPhone simulator. Type it here, or use a real iPhone."
+                #else
+                return "This iPhone couldn't start turning speech into text. Try again, or type it."
+                #endif
             case .nothingHeard: return "I didn't hear anything. Tap the microphone and try again."
             }
         }
@@ -26,7 +33,7 @@ final class VoiceListener {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var quiet: Timer?
-    private var text = ""
+    private var text = "", before = ""      // `before`: what you said ahead of a long pause
     private var done: ((Result<String, Problem>) -> Void)?
 
     static func isAllowed() async -> Bool {
@@ -39,7 +46,7 @@ final class VoiceListener {
     func start(names: [String], heard: @escaping (String) -> Void, done: @escaping (Result<String, Problem>) -> Void) {
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")), recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else { done(.failure(.notHere)); return }
         self.done = done
-        text = ""
+        text = ""; before = ""
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
@@ -58,11 +65,17 @@ final class VoiceListener {
             DispatchQueue.main.async {
                 guard let self, self.request === request else { return }                    // an old one
                 if let result {
-                    self.text = result.bestTranscription.formattedString
+                    let new = result.bestTranscription.formattedString, old = String(self.text.dropFirst(self.before.count))
+                    // After a pause the iPhone may start again from nothing. Keep what came before
+                    if old.count > 10, new.count < old.count / 2 { self.before = self.text + " " }
+                    if !new.isEmpty { self.text = self.before + new }
                     heard(self.text)
                     self.wait(1.4)
                     if result.isFinal { self.finish() }
-                } else if error != nil { self.finish() }
+                } else if let error { print("⚠️ Speech: \(error)")
+                    // It never started: that isn't "you said nothing"
+                    if self.text.isEmpty, (error as NSError).domain == "kLSRErrorDomain" { self.end(.failure(.noSpeechModel)) } else { self.finish() }
+                }
             }
         }
         wait(6)                                             // nobody says anything
@@ -103,13 +116,14 @@ final class AskBox: UIStackView {
     private let ask: (String) -> Void
     private var isListening = false { didSet { showMic() } }
     private var isClosed = false
+    private var talkButton: UIButton?
 
-    init(ask: @escaping (String) -> Void) {
+    init(placeholder: String = "Ask in your own words", wide: Bool = false, ask: @escaping (String) -> Void) {
         self.ask = ask
         super.init(frame: .zero)
         axis = .vertical
         spacing = 6
-        field.attributedPlaceholder = NSAttributedString(string: "Ask in your own words", attributes: [.foregroundColor: UIColor.lightGray])
+        field.attributedPlaceholder = NSAttributedString(string: placeholder, attributes: [.foregroundColor: UIColor.lightGray])
         field.textColor = .white
         field.font = .preferredFont(forTextStyle: .body)
         field.adjustsFontForContentSizeCategory = true
@@ -128,6 +142,11 @@ final class AskBox: UIStackView {
         addArrangedSubview(row)
         addArrangedSubview(status)
         status.isHidden = true
+        guard wide else { return }
+        mic.isHidden = true
+        let button = PlanCard.button("Tap to talk", "mic.fill", main: true) { [weak self] in self?.micTapped() }
+        talkButton = button
+        addArrangedSubview(button)
     }
 
     required init(coder: NSCoder) { fatalError("not used") }
@@ -140,11 +159,16 @@ final class AskBox: UIStackView {
         UIAccessibility.post(notification: .announcement, argument: text)
     }
 
+    func clear() { field.text = ""; status.isHidden = true }
+
     func think() {
         tell("Thinking…")
         field.isEnabled = false
         mic.isEnabled = false
     }
+
+    /// You can keep talking meanwhile: "stop" never waits for an AI
+    func think(_ text: String) { tell(text) }
 
     func stop() {
         isClosed = true
@@ -171,13 +195,17 @@ final class AskBox: UIStackView {
             self.field.text = ""
             self.tell("Listening…")
             self.isListening = true
-            self.listener.start(names: self.names(), heard: { [weak self] in self?.field.text = $0 }) { [weak self] result in
-                guard let self else { return }
-                self.isListening = false
-                switch result {
-                case .success: self.send()
-                case .failure(let problem): self.tell(problem.localizedDescription)
-                }
+            self.listen()
+        }
+    }
+
+    private func listen() {
+        listener.start(names: names(), heard: { [weak self] in self?.field.text = $0 }) { [weak self] result in
+            guard let self else { return }
+            self.isListening = false
+            switch result {
+            case .success: self.send()
+            case .failure(let problem): self.tell(problem.localizedDescription)
             }
         }
     }
@@ -185,6 +213,8 @@ final class AskBox: UIStackView {
     private func showMic() {
         mic.configuration?.image = UIImage(systemName: isListening ? "stop.circle.fill" : "mic.fill")
         mic.configuration?.baseForegroundColor = isListening ? .systemRed : .white
+        talkButton?.configuration?.title = isListening ? "Listening… tap to send" : "Tap to talk"
+        talkButton?.configuration?.baseBackgroundColor = isListening ? .systemRed : RouteLayer.routeColor
         mic.accessibilityLabel = isListening ? "Stop listening" : "Ask out loud"
     }
 }

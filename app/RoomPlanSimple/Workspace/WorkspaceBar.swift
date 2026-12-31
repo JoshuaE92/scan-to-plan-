@@ -130,6 +130,7 @@ final class WorkspaceDock: UIStackView {
     // Plan panel: two parts. Route = a quick check of one path. Source = planning the whole job
     private let routeChoice = IconButton("Route", "point.topleft.down.to.point.bottomright.curvepath", .choice)
     let sourceButton = IconButton("Source", "shippingbox", .choice)
+    let leadButton = IconButton("Lead", "person.wave.2", .choice)          // training: tell a teammate what to do (LeadPlayer.swift)
     // ...Route
     let pickButton = IconButton("Pick start and end", "flag", .wide)
     let drawButton = IconButton("Draw it myself", "hand.draw")
@@ -201,7 +202,7 @@ final class WorkspaceDock: UIStackView {
         self?.show(nil)
     }
     private lazy var sourceHeader = PlanCard.header("Source") { [weak self] in self?.show(nil) }
-    private lazy var choiceRow = WorkspaceDock.row([routeChoice, sourceButton])
+    private lazy var choiceRow = WorkspaceDock.row([routeChoice, sourceButton, leadButton])
     private lazy var shapeRow = WorkspaceDock.row([drawButton, replayButton])
     private lazy var toolsPanel = PanelBox(content: WorkspaceDock.column([
         WorkspaceDock.row([tagButton, equipmentButton, measureButton, lifeSizeButton]),
@@ -246,6 +247,7 @@ final class WorkspaceDock: UIStackView {
         }
         routeChoice.detail = "Quick dose check"
         sourceButton.detail = "Plan the job"
+        leadButton.detail = "Train with a team"
         routeChoice.addAction(UIAction { [weak self] _ in self?.open(.route) }, for: .touchUpInside)
         sourceButton.addAction(UIAction { [weak self] _ in
             guard let self else { return }
