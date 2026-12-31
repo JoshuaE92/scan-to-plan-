@@ -1,46 +1,49 @@
-# Handoff: where the build stands (refreshed Dec 17)
+# Handoff: where the build stands (Dec 31, 2026)
 
-Read CLAUDE.md first, then this. Refresh or delete this file as things move on.
+The lead keeps this page current. Rules for agents: `AGENTS.md`. Full history: the log in `docs/PLAN.md`.
 
-## Done and working on Joshua's phone (iPhone 15 Plus, iOS 17.1)
-- **Checkpoint A:** saved scan opens in AR (Workspace → Import scan → tap a scan → tap a floor to place; pinch / twist / drag; Re-place).
-- **Checkpoint B (by eye on the phone):** simulated survey readings, floor heat map with **wall shielding**, Key tab, **Suggest route** (animated violet trail, white pulse in the hottest zone, objective sphere, round-trip dose label), **layer toggles** (Room / Heat map / Readings / Walk path / Route / Tags), **Set start / Set objective** (tap the model floor).
-- **Manual tags** (no AI): `+ Tag`, tap an object or the floor, edit label and notes, saved as `tags.json`. Labels turn to face the camera. A tag can say **Route avoids this** (small 0.8 / medium 1.6 / large 3 m, plus 0.4 m clearance; red pin + red floor zone) for things the scan missed.
-- **route.json** is saved every time a route is planned (ARCHITECTURE format + anchors, objective_anchor, edited, follows_drawing, avoided_tags).
-- **Reshape the route:** press-and-hold a white handle, drag. Dragging onto a blocked spot = "I can pass here" (cut through). Edits save and come back ("Show saved route").
-- **Draw route:** `✎ Draw route`, drag a finger on the floor. The stroke is simplified (drops wobble), points on boxes snap to free floor, and the route **follows the drawn line** (A* only where the line hits a wall/box). First point = entry, last = objective, and the way back **retraces the drawn path in reverse** (Dec 17: the old "find the cheapest way back" crossed the drawing and confused).
+**Fixed dates:** feature freeze Jan 2 in the evening, record Jan 3, demo Jan 7.
 
-## Not yet confirmed by eye on the phone
-Drag handles, Draw route and its retrace (built Dec 16–17, Mac-tested only). The model slowly **drifts** in AR after re-placing a lot (likely ARKit plane tracking; idea: pin to a fully detected plane, add a "hold still" message). Ask Joshua whether it drifts while walking or after Re-place.
+## Right now: refining the training mode
+Work happens on the branch `lead-the-team`. It holds everything newest: Lead the team, the Ask improvements and the dose colors. It is **not merged into `main`**; that is Joshua's call.
 
-## Next (in this order; PRD M6 + PLAN)
-1. Check the drawing/retrace/handles on the phone; fix what he reports.
-2. Draw route, part 2 (docs/IDEAS.md): entry and exit can differ (the way in may not be the way out); objective set somewhere ALONG a drawn path, not only at the end.
-3. AR drift fix (above).
-4. Record the fallback video of everything working (PLAN Dec 27).
-5. Checkpoint C (Jan 3): AI identify (tap an object → keyframe crop + DOE context → image LLM → suggestion to accept/reject). Tags already have `source` / `status` fields for it; needs an API key kept out of git.
+**Now: Poppy, the main robot, gives the briefing out loud** (Joshua, Dec 31). They stand big on the training card, talk with their hands and say what the card says. The lead builds this. Files: `LeadPlayer.swift` (what they say), `RoomGuide.swift` and `GuideIdles.swift` (how they move), `Narrator` in `RundownView.swift` (the voice, offline). After that, Joshua's feedback decides the next task.
 
-## Where things are (one repo now)
-- The app lives in `app/` **inside this repo** (it was a nested clone of holg/RoomPlanExampleApp; its old git history is saved at `~/Projects/scan-to-plan-app-history.git`, outside the repo). Keep `app/LICENSE/`. Push goes to `JoshuaE92/scan-to-plan-` only.
-- App files we wrote (app/RoomPlanSimple/): RadiationModel, SurveySimulator, HeatMap, **RoomLayout** (room.json → walls/doors/objects, shielding), **Router** (A*, planThrough, sketch clean-up, RouteFile), SurveyLayer, HeatMapLayer, RouteLayer (trail, handles), **Tags**, TagLayer, RoomModelBuilder, WorkspaceARViewController.
-- Names we can't use: `FloorPlan*` (the sample has them), `RoomGeometry` (RealityKit).
-- Mac tests: `tools/tests/run_radiation_selftest.sh` (all pass). All tests at once: `tools/run_tests.sh`. Mac tools, in `tools/scan/`: `run_survey.sh`, `run_heatmap.sh`, `run_route.sh <scan> [x z]` (reads tags.json too), `plot_topdown.py`.
-- Wall shielding = assumed 10 cm concrete (NIST), labeled in the Key and docs/SOURCES.md.
+## What "Lead the team" is
+**The skill it trains is communication.** You learn a room, then lead three simulated teammates to a hidden radiation source, by typing or talking. Understanding shows in how well you guide others; it is not a quiz.
 
-## Run it on the phone (works even when Xcode's Run button is stale)
-Xcode MCP's RunProject kept building old file contents. This works every time (phone unlocked, UDID from `xcrun devicectl list devices`):
-```
-xcodebuild -project RoomPlanSimple.xcodeproj -scheme RoomPlanSimple -destination 'id=<UDID>' -derivedDataPath <dir> build
-xcrun devicectl device install app --device <UDID> <dir>/Build/Products/Debug-iphoneos/RoomPlanSimple.app
-xcrun devicectl device process launch --device <UDID> com.josh.RoomPlanSimple
-```
-See what Joshua saved (read-only copy of the app's files): `xcrun devicectl device copy from --device <UDID> --domain-type appDataContainer --domain-identifier com.josh.RoomPlanSimple --source Documents --destination <dir>` (tags.json, route.json, heatmap.json per scan).
+- **Enrico** takes readings and does exactly what you say. **Leona** gets the source out and questions everything. **Richard** brings the container and takes shortcuts.
+- **The flow:** Plan → Lead → pick a goal → briefing (6 steps, can be skipped) → lead the team → End → results → look back at the moments.
+- **The trainer** taps Good call or Flag to mark a moment, or Surprise to make something happen. For now this is on the same screen.
+- **Words to orders:** plain code reads clear orders. Tricky ones go to Qwen running on the Mac, which may only answer with an order from a fixed list. Our code does dose, movement and what they say.
+- Joshua wants to decide the game rules himself. Don't add scoring or new rules on your own.
 
-## Gotchas learned
-- **iOS 17.1 phone:** ModelSortGroup and material.faceCulling are iOS 18+, so they are guarded; meshes carry both windings instead. No BillboardComponent (iOS 18), so tag labels are turned toward the camera by hand every frame.
-- **New Swift files must be added to `project.pbxproj` by hand** (IDs `CC00000{1,2}DEADBEEF000000NN`, last used 54).
-- **Never commit Joshua's signing edits** (DEVELOPMENT_TEAM, PRODUCT_BUNDLE_IDENTIFIER, `RoomPlanSimple.entitlements`, and the deployment target 17.1). They show as modified in git; stage only our hunks / files by name, never `git add .` or `-A` on RoomPlanExampleApp. (Committed values are holg's originals.)
-- **Do not chain build + commit with `;`**: a failed build once got pushed. Use `&&`.
-- zsh does not word-split unquoted variables (`$e`), so pass arguments explicitly.
-- Translucent surfaces need a fixed draw order (iOS 18); coplanar boxes need different thicknesses.
-- Weekly usage is limited: keep sessions short. No Claude co-author trailers in commits (Joshua's rule).
+**Not built:** the trainer on a second phone, saved setups.
+
+## The training files (`app/RoomPlanSimple/`)
+| File | What it does |
+|---|---|
+| `Rundown/LeadPlayer.swift` | The whole flow: setup, briefing, leading, surprises, results, look back |
+| `Rundown/Teammate.swift` | One teammate: their steps, walking, pose |
+| `Rundown/CrewOrders.swift` | Turns words into orders, without AI |
+| `Rundown/LeadSession.swift` | The recording of a round, for looking back |
+| `Rundown/Mission.swift` | The goals and the hidden source |
+| `Rundown/AskBox.swift` | The text box and Tap to talk, shared with Ask |
+| `Tags/MacLabeler.swift` | Talks to Qwen on the Mac |
+| `tools/identify/qwen_server.py`, `qwen_order.txt` (from the repo's top folder) | The Mac side, and what Qwen is told |
+
+`Rundown/TrainingPlayer.swift` is the older training, **Practice a job**. It is a separate feature.
+
+## Checked and not checked
+- **Works in the iPhone simulator:** setup, skipping the briefing, a two-person order, the results screen with the new floor colors. All Mac tests pass, but none of them covers Lead the team yet.
+- **Not checked in this version:** surprises, talking, stepping through the look back, and any of training on the phone.
+- **Known problem:** name signs overlap in crowded rooms.
+
+## Gotchas
+- The phone runs iOS 17.1 and the project's setting is newer, so a simulator build passing doesn't prove the phone build does. The lead does phone builds.
+- iOS 18-only things to avoid or guard: `ModelSortGroup`, `BillboardComponent`, `material.faceCulling`, `OpacityComponent`, `UnlitMaterial(applyPostProcessToneMap:)`.
+- See-through surfaces need a fixed draw order. Flat boxes at the same height need different thicknesses, or they flicker.
+- Names already taken: `FloorPlan*` (the sample app) and `RoomGeometry` (RealityKit).
+- Signing changes are never committed. Stage files by name, never `git add -A`.
+- Join build and commit with `&&`, never `;`, or a failed build can get committed.
+- The app came from holg/RoomPlanExampleApp. Keep `app/LICENSE`.

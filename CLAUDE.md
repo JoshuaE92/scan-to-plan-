@@ -3,7 +3,7 @@
 ## Who / what
 Joshua Estime, UCF CS student, solo, building **Scan-to-Plan AR** for the METIL Quickstart Winternship (DOE/NNSA problem statements). Demo **Jan 7, 2027** (recorded). New to Swift and iOS; comfortable with Python.
 
-Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (milestones; take the next open item) → `docs/ARCHITECTURE.md` (how, file formats). Sources: `docs/SOURCES.md`. Review: `docs/REVIEW.md`. Real robot data: `data/manchester/`. Where everything is: `README.md`. All tests: `tools/run_tests.sh`.
+Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (milestones; take the next open item) → `docs/ARCHITECTURE.md` (how, file formats). Sources: `docs/SOURCES.md`. Review: `docs/REVIEW.md`. Real robot data: `data/manchester/`. Where the build stands today: `docs/HANDOFF.md`. Where everything is: `README.md`. All tests: `tools/run_tests.sh`.
 
 ## How to work with me
 - **Plain language, short.** Explain why, not just what. I want to understand, not just paste.
@@ -13,6 +13,11 @@ Read in this order: `docs/PRD.md` (what) → `docs/PLAN.md` (milestones; take th
 - After something works, remind me to **commit to git** and check off PLAN.md.
 - If a request isn't in PRD.md, say so and ask before building it (scope creep is the #1 risk).
 - If you're not sure an Apple API exists or works that way, **say so** and suggest a quick test. Don't invent APIs.
+
+## Two agents (Joshua, Dec 31)
+- **Claude leads:** talks with Joshua, thinks and designs, does 3D models, assets and looks, reviews and commits. **Antigravity builds:** the well-defined "just get it done" work that would otherwise go to Sonnet, handed over as a T3 `delegate_task`.
+- Both read `AGENTS.md` (the builder's rules) and `docs/HANDOFF.md` (where we are). **Keep HANDOFF.md current** whenever a decision is made or a piece is finished; the builder can't see our chats.
+- A task says: the goal and why, the files, what "done" looks like, and what to leave alone. One builder at a time, and never edit the files it is working on. Review its diff and rerun the checks before telling Joshua it works.
 
 ## Current decisions (Joshua can reopen any of these; don't treat them as reasons to resist a change he asks about. Weigh his idea on its merits, then update this list when he decides)
 - Native iOS: Swift + SwiftUI + RealityKit + ARKit + RoomPlan. **No Unity, no web app.**
