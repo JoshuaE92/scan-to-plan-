@@ -72,6 +72,16 @@ extension PersonFigure {
         if let open { openEyes(1 + (open - 1) * e) }
     }
 
+    /// Talking to you, over the standing pose: the hands take turns, the head moves along with the words. `e` 0...1 = how much of it
+    func talk(_ e: Float, loud: Float, time: Double) {
+        let t = Float(time.truncatingRemainder(dividingBy: 1000)), tilt = 0.10 * sin(t * 0.9) + 0.05 * sin(t * 2.3)
+        let to: [SIMD3<Float>] = [Float(-1), 1].map { side in
+            let turn = max(0, sin(t * 1.5 + (side < 0 ? 0 : .pi))), up = turn * turn * (3 - 2 * turn)                  // one hand at a time
+            return [0.12 + 0.24 * up, 0.80 + 0.30 * up + 0.05 * loud * up, side * (0.31 + 0.09 * up)]
+        }
+        lay(e, hands: to, head: Self.turn(0.16 * sin(t * 0.7), 0.02 + 0.07 * loud, tilt), lift: 0.012 * loud, lean: simd_quatf(angle: 0.03 * sin(t * 1.5), axis: [1, 0, 0]))
+    }
+
     /// Call after the standing pose (`wait`), every frame. hands[0] is on your right, hands[1] on your left
     func play(_ idle: GuideIdle, _ t: Float, _ props: IdleProps) {
         let e = min(Self.ramp(t, 0, 0.35), 1 - Self.ramp(t, idle.seconds - 0.35, idle.seconds))

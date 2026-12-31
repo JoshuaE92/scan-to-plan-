@@ -3,6 +3,7 @@ Scan-to-Plan addition: Poppy, the little robot who works with you.
 
  - They live on the SCREEN, standing on the menu, out of the room's way. Tap them to make a plan. Left alone, they pass the time
    (GuideIdles.swift) and in the end nod off.
+ - Lead the team (LeadPlayer.swift): they give the briefing out loud, big, standing on its card.
  - The Rundown: they fly into the room, act out what the card says, and fly back to the menu when it closes. They never say anything
    themselves: the words are the Rundown's (RoomFacts.swift, plain code from the scan), so nothing here can be made up.
  - A plan (PlanPlayer.swift): they fly to the way in and stay for the whole plan. One trip in, one trip out.
@@ -49,6 +50,9 @@ enum Flight {
     private var path: [SIMD2<Float>] = [], pathLength: Float = 0, facing = SIMD2<Float>(1, 0)       // the route they walk
     private var resting: (door: SIMD2<Float>, spot: SIMD2<Float>?)?
     private var firstSeen: Double?, cheerFrom = -10.0
+    /// Set every frame by whoever lets them speak: how loud right now, nil = quiet
+    var voice: Float?
+    private var talking: Float = 0                                          // 0...1, so the hands come up and go down smoothly
     // Passing the time
     private lazy var props = IdleProps(on: figure.root)
     private var idle: (kind: GuideIdle, since: Double)?, bag: [GuideIdle] = [], lastIdle: GuideIdle?, played = 0
@@ -72,8 +76,8 @@ enum Flight {
     var spot: SIMD2<Float>? { at == nil ? nil : SIMD2(figure.root.position.x, figure.root.position.z) }
 
     /// A place on the screen as a place in the room: very close to the camera, and very small
-    func menuPlace(in arView: ARView, feet at: CGPoint) -> Transform? {
-        let camera = arView.cameraTransform, turn = simd_float3x3(camera.rotation), ahead = -turn.columns.2, depth: Float = 0.2, tall: CGFloat = 64
+    func menuPlace(in arView: ARView, feet at: CGPoint, tall: CGFloat = 64) -> Transform? {
+        let camera = arView.cameraTransform, turn = simd_float3x3(camera.rotation), ahead = -turn.columns.2, depth: Float = 0.2
         func spot(_ y: CGFloat) -> SIMD3<Float>? { arView.ray(through: CGPoint(x: at.x, y: y)).map { $0.origin + $0.direction * (depth / simd_dot($0.direction, ahead)) } }
         guard root.scene != nil, let feet = spot(at.y), let top = spot(at.y - tall), (feet + top).sum().isFinite else { return nil }     // no picture yet = no numbers yet
         let upright = simd_quatf(simd_float3x3(columns: (turn.columns.2, turn.columns.1, -turn.columns.0)))         // their front to you, their up = the screen's up
@@ -110,6 +114,9 @@ enum Flight {
         let next = bag.removeLast()
         idle = (next, now); lastIdle = next; played += 1
     }
+
+    /// Hello again, from where they stand on the menu
+    func wave() { idle = nil; asleepFrom = nil; firstSeen = CACurrentMediaTime() - 0.6 }
 
     func cheer() { idle = nil; if !UIAccessibility.isReduceMotionEnabled { cheerFrom = CACurrentMediaTime() } }
 
@@ -171,6 +178,8 @@ enum Flight {
     /// Every frame while they're shown. `menu` = their place on the screen, `door` = the way in, `busy` = you're doing something, so no idles
     func tick(menu: Transform, door: SIMD2<Float>, eye world: SIMD3<Float>, busy: Bool) {
         let now = CACurrentMediaTime(), eye = root.convert(position: world, from: nil), still = UIAccessibility.isReduceMotionEnabled
+        figure.lightSpeaker(voice)
+        talking += ((voice == nil ? 0 : 1) - talking) * 0.12
         if let scan { scan.pose(figure, form, menu: menu, eye: eye, comesUp: firstSeen == nil, time: now); return }
         defer {
             if let since = unfolds {
@@ -207,6 +216,7 @@ enum Flight {
             if !still { spot.translation -= menu.rotation.act([0, 1, 0]) * (PersonFigure.height * menu.scale.x * 1.1 * (1 - Flight.smooth(since / 0.6))) }
             figure.stand(on: spot, time: now, cheer: cheer < 1 ? cheer : 0, wave: !still && wave > 0 && wave < 1 ? wave : 0) {
                 guard !still, wave >= 1, cheer >= 1 else { props.hide(); return }
+                if talking > 0.02 { props.hide(); figure.talk(talking, loud: voice ?? 0, time: now); return }
                 passTime(now, busy: busy || step != nil)
                 if let idle { figure.play(idle.kind, Float(now - idle.since), props) }
                 else if let asleepFrom { figure.sleep(Float(now - asleepFrom), props) }

@@ -7,7 +7,7 @@ The lead keeps this page current. Rules for agents: `AGENTS.md`. Full history: t
 ## Right now: refining the training mode
 Work happens on the branch `lead-the-team`. It holds everything newest: Lead the team, the Ask improvements and the dose colors. It is **not merged into `main`**; that is Joshua's call.
 
-**Now: Poppy, the main robot, gives the briefing out loud** (Joshua, Dec 31). They stand big on the training card, talk with their hands and say what the card says. The lead builds this. Files: `LeadPlayer.swift` (what they say), `RoomGuide.swift` and `GuideIdles.swift` (how they move), `Narrator` in `RundownView.swift` (the voice, offline). After that, Joshua's feedback decides the next task.
+**Done: Poppy, the main robot, gives the briefing out loud** (Joshua said yes, Dec 31). They stand big on the training card, talk with their hands and say what the card says. Files: `LeadPlayer.swift` (what they say), `RoomGuide.swift` and `GuideIdles.swift` (how they move), `Narrator` in `RundownView.swift` (the voice, offline). **Next: Joshua's feedback on the voice, the pace and the flow decides the next task.** A good builder task meanwhile: Mac tests for `CrewOrders`, `Mission` and `LeadSession`.
 
 ## What "Lead the team" is
 **The skill it trains is communication.** You learn a room, then lead three simulated teammates to a hidden radiation source, by typing or talking. Understanding shows in how well you guide others; it is not a quiz.
@@ -35,8 +35,8 @@ Work happens on the branch `lead-the-team`. It holds everything newest: Lead the
 `Rundown/TrainingPlayer.swift` is the older training, **Practice a job**. It is a separate feature.
 
 ## Checked and not checked
-- **Works in the iPhone simulator:** setup, skipping the briefing, a two-person order, the results screen with the new floor colors. All Mac tests pass, but none of them covers Lead the team yet.
-- **Not checked in this version:** surprises, talking, stepping through the look back, and any of training on the phone.
+- **Works in the iPhone simulator:** setup, Poppy's whole spoken briefing with sound off and on, skipping the briefing, a two-person order, the results screen with the new floor colors. All Mac tests pass, but none of them covers Lead the team yet.
+- **Not checked in this version:** surprises, talking, stepping through the look back, closing in the middle of the briefing, and any of training on the phone (it is installed and opens; how the voice sounds and the microphone right after the briefing still need a try).
 - **Known problem:** name signs overlap in crowded rooms.
 
 ## Gotchas

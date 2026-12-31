@@ -30,6 +30,7 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
 
     var onFinish: (() -> Void)?
     var onFail: (() -> Void)?
+    var onWord: ((String) -> Void)?                      // each word, as it's being said
 
     private let log = Logger(subsystem: "ScanToPlan", category: "Voice")
     private let work = DispatchQueue(label: "voice", qos: .userInitiated)      // one job at a time, in order
@@ -41,6 +42,22 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
     private var current: AVSpeechUtterance?
     private var startedAt: Date?
     private var isRetry = false
+    private var lastWord: Double?
+
+    /// 0...1 while you hear it, nil when it's quiet. The voice doesn't tell how loud it is, so this follows the words: strong as one starts, then fading
+    var loudness: Float? {
+        guard current != nil, startedAt != nil else { return nil }
+        let now = CACurrentMediaTime(), flutter = Float(0.5 + 0.5 * sin(now * 23))
+        guard let lastWord else { return 0.3 + 0.5 * flutter }                 // not every voice tells its words
+        return min(1, exp(-Float(now - lastWord) * 4) + 0.35 * flutter)
+    }
+
+    /// A better voice you downloaded in Settings, or else the one every iPhone has (which sounds like a machine)
+    private static func bestVoice() -> AVSpeechSynthesisVoice? {
+        AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "en-US" && $0.quality != .default }.max { $0.quality.rawValue < $1.quality.rawValue }
+            ?? AVSpeechSynthesisVoice(language: "en-US")
+            ?? AVSpeechSynthesisVoice.speechVoices().first { $0.language.hasPrefix("en") }
+    }
 
     override private init() { super.init() }
 
@@ -49,8 +66,7 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
         preparing = true
         let began = Date()
         work.async {
-            let voice = AVSpeechSynthesisVoice(language: "en-US")
-                ?? AVSpeechSynthesisVoice.speechVoices().first { $0.language.hasPrefix("en") }
+            let voice = Self.bestVoice()
             let new = AVSpeechSynthesizer()
             let word = AVSpeechUtterance(string: "Ready")
             word.voice = voice
@@ -92,6 +108,7 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
         stop()
         onFinish = nil
         onFail = nil
+        onWord = nil
         work.async {
             do { try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
             catch { self.log.error("Audio session off: \(error.localizedDescription, privacy: .public)") }
@@ -131,6 +148,7 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
         if !retry { u.voice = english }
         current = u
         startedAt = nil
+        lastWord = nil
         isRetry = retry
         speaker?.speak(u)
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
@@ -155,6 +173,14 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
             guard self.current === utterance else { return }
             self.startedAt = Date()
             self.log.info("Speaking")
+        }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async {
+            guard self.current === utterance else { return }
+            self.lastWord = CACurrentMediaTime()
+            if let r = Range(range, in: utterance.speechString) { self.onWord?(String(utterance.speechString[r])) }
         }
     }
 

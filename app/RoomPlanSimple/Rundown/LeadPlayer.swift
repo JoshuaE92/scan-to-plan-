@@ -57,7 +57,16 @@ import simd
     private var path: [SIMD2<Float>] = [], lastDot: SIMD2<Float>?
     private var readings = 0, wrongTries = 0, reasons: [(place: String, why: String)] = [], explained: Set<String> = []
     private var known: [LeadSession.Reading] { session.readings }
-    private var lastTick = CACurrentMediaTime(), waveFrom: Double?, demoReading = false
+    private var lastTick = CACurrentMediaTime(), waveFrom: Double?, waves: [String: Double] = [:], demoReading = false
+    private static let mutedKey = "rundownMuted"            // the same switch as the Rundown's
+    private var muted = UserDefaults.standard.bool(forKey: mutedKey), hasVoice = false, line = ""
+    private lazy var soundButton = PlanCard.symbol("speaker.wave.2.fill", "Sound") { [weak self] in
+        guard let self else { return }
+        self.muted.toggle()
+        UserDefaults.standard.set(self.muted, forKey: Self.mutedKey)
+        self.showSound(!self.muted)
+        self.tell(self.line)                                                // on again: they repeat it
+    }
 
     private static let near: Float = 1.2                    // naming the thing right next to it counts too, m
     private static let tongs: Float = 1.1                   // how far they reach, m
@@ -130,6 +139,49 @@ import simd
 
     private func close() { thinking?.cancel(); box.stop(); onClose?() }
 
+    // MARK: Poppy's voice. They say what the card says: hello, then the briefing. Once you lead, it's between you and your team
+
+    /// How tall they stand on the card, in points. Smaller when there's something to watch in the room
+    var poppyTall: CGFloat { phase == .setup || (phase == .briefing && !demoReading) ? 150 : phase == .briefing ? 96 : 64 }
+    var voice: Float? { Narrator.shared.loudness }
+
+    func start() {
+        turnOnVoice()
+        tell("Hi, I'm Poppy. Welcome to training. Pick what you want to practice, and I'll brief you.")
+    }
+
+    private func turnOnVoice() {
+        Narrator.shared.begin()
+        Narrator.shared.onFail = { [weak self] in self?.showSound(false) }
+        Narrator.shared.onWord = { [weak self] word in                      // whoever they introduce waves at their own name
+            guard let self, self.waveFrom != nil, let m = self.crew.first(where: { word.hasPrefix($0.name) }) else { return }
+            self.waves[m.name] = CACurrentMediaTime()
+        }
+        hasVoice = true
+    }
+
+    /// The microphone needs the sound to itself, so the voice lets go of it before you lead
+    func hush() {
+        guard hasVoice else { return }
+        hasVoice = false; line = ""
+        Narrator.shared.end()
+    }
+
+    private func tell(_ s: String) {
+        line = s
+        if !hasVoice { turnOnVoice() }
+        if muted { Narrator.shared.stop() } else { Narrator.shared.say(RundownStep(text: s, target: .none).spoken) }
+    }
+
+    private func showSound(_ on: Bool) { soundButton.configuration?.image = UIImage(systemName: on ? "speaker.wave.2.fill" : "speaker.slash.fill") }
+
+    private func header(_ title: String) -> UIView {
+        let row = PlanCard.header(title) { [weak self] in self?.close() }
+        (row as? UIStackView)?.insertArrangedSubview(soundButton, at: 1)
+        showSound(!muted)
+        return row
+    }
+
     // MARK: 1. Set up
 
     /// Things it can be hidden in: you can walk up to them, and not right at the door
@@ -165,7 +217,7 @@ import simd
         field.addAction(UIAction { [weak self] a in self?.note = (a.sender as? UITextField)?.text ?? "" }, for: .editingChanged)
         field.addAction(UIAction { a in (a.sender as? UITextField)?.resignFirstResponder() }, for: .primaryActionTriggered)
         card.fill([
-            PlanCard.header("Set up the training") { [weak self] in self?.close() },
+            header("Set up the training"),
             menu(mission.goal.title, Mission.Goal.allCases.map { g in (g.title, { [weak self] in self?.mission.goal = g }) }),
             menu("Hidden: \(mission.hiding ?? "surprise me")", [("Surprise me", { [weak self] in self?.mission.hiding = nil })] + hidingPlaces.map { p in (p.name, { [weak self] in self?.mission.hiding = p.name }) }),
             menu("Limit: \(DoseWords.whole(mission.limit)) µSv each", [30.0, 50, 100].map { v in ("\(DoseWords.whole(v)) µSv each", { [weak self] in self?.mission.limit = v }) }),
@@ -198,19 +250,22 @@ import simd
         let titles = ["Your job", "This room", "Distance", "Walls", "Your team", "How to lead"]
         guard page < titles.count else { startLeading(); return }
         demoReading = false; ball.isEnabled = false; signs.isEnabled = page < 2 || page > 3
-        hidden.isShut = true; waveFrom = nil
+        hidden.isShut = true; waveFrom = nil; waves = [:]
         for m in crew { m.clear() }
         lineUp(); for m in [leona, richard] { m.figure.root.isEnabled = page != 2 && page != 3 }
 
         let next = PlanCard.button(page == titles.count - 1 ? "Start" : "Next", main: true) { [weak self] in self?.brief(page + 1) }
+        var saying: [String] = []
+        /// What's written is also what Poppy says
         func show(_ rows: [UIView]) {
-            card.fill([PlanCard.header("Briefing \(page + 1) of \(titles.count): \(titles[page])") { [weak self] in self?.close() }] + rows)
+            card.fill([header("Briefing \(page + 1) of \(titles.count): \(titles[page])")] + rows)
+            tell(saying.joined(separator: " ")); saying = []
         }
-        func words(_ s: String) -> UILabel { PlanCard.text(s, .body) }
+        func words(_ s: String) -> UILabel { saying.append(s); return PlanCard.text(s, .body) }
         /// One question about what you just saw. Both answers explain, and either way you go on
         func check(_ question: String, right: String, wrong: String, yes: String, no: String, rightFirst: Bool) {
-            func tell(_ s: String) { show([words(s), next]) }
-            let a = PlanCard.button(right) { tell(yes) }, b = PlanCard.button(wrong) { tell(no) }
+            func answer(_ s: String) { show([words(s), next]) }
+            let a = PlanCard.button(right) { answer(yes) }, b = PlanCard.button(wrong) { answer(no) }
             show([words("Your turn. " + question)] + (rightFirst ? [a, b] : [b, a]))
         }
 
@@ -263,7 +318,9 @@ import simd
                   words("Leona has the tongs. \(mission.goal == .find ? "She doesn't need them today." : "Only she can bring the source out.") She wants to know why."),
                   words("Richard pushes the container. He's in a hurry and likes shortcuts. You can say no."), next])
         default:
-            show([words("Talk or type. Say who, what and where:"),
+            let say = words("Talk or type. Say who, what and where:")
+            saying.append("For example: Enrico, go to \(hidingPlaces.first?.said ?? "the door") and measure it.")
+            show([say,
                   PlanCard.text("\"Enrico, go to \(hidingPlaces.first?.said ?? "the door") and measure it\"\n\"Richard, bring the container to \(hidingPlaces.first?.said ?? "the door")\"\n\"Leona, what do you think?\"" + (mission.goal == .find ? "\n\"It's in \(hidingPlaces.last?.said ?? "the oven")\"" : "\n\"Leona, get the source from \(hidingPlaces.last?.said ?? "the oven")\""), .subheadline, color: .lightGray),
                   words("Tap the floor to draw a path, then say \"Enrico, follow the path\". They'll ask you things too. Just answer."), next])
         }
@@ -307,6 +364,7 @@ import simd
         guard let place = options.first(where: { $0.name == mission.hiding }) ?? options.filter({ $0.name != lastAnswer }).randomElement() ?? options.first else {
             card.fill([PlanCard.header("Lead the team") { [weak self] in self?.close() }, PlanCard.text("There's nothing in this room your team can bring out within that limit. Try a higher one.", .body)]); return
         }
+        hush()
         phase = .lead
         answer = place.name; lastAnswer = place.name
         session = LeadSession(title: mission.goal.title, limit: mission.limit, answer: answer, goal: mission.goal)
@@ -690,7 +748,7 @@ import simd
 
     private func report(_ m: Teammate) -> String {
         let by = places.min { simd_distance($0.spot, m.at) < simd_distance($1.spot, m.at) }?.said ?? "the door", rate = hidden.rate(at: m.at)
-        return "I'm by \(by). " + (m.role == .surveyor ? "Meter says \(sv(rate)) an hour, that's \(DoseWords.level(rate)). " : "") + "I've taken \(sv(m.dose)) so far."
+        return "I'm by \(by). " + (m.role != .surveyor ? "" : session.meterDied != nil ? "My meter is dead. " : "Meter says \(sv(rate)) an hour, that's \(DoseWords.level(rate)). ") + "I've taken \(sv(m.dose)) so far."
     }
 
     private func said(_ name: String) -> String { places.first { $0.name == name }?.said ?? name.lowercased() }
@@ -793,8 +851,9 @@ import simd
         case .review: play(dt, you)
         case .briefing:
             let wave = waveFrom.map { Float(min(max((now - $0) / 1.6, 0), 1)) } ?? 0
-            for m in [leona, richard] { m.stand(you, wave: wave < 1 ? wave : 0) }
-            if case .walk(let way, _)? = enrico.steps.first { if enrico.walk(way, dt * 0.6) { enrico.steps = [] } } else if demoReading { enrico.pose(moving: false) } else { enrico.stand(you, wave: wave < 1 ? wave : 0) }
+            func hand(_ m: Teammate) -> Float { let w = waves[m.name].map { Float((now - $0) / 1.6) } ?? wave; return w < 1 ? w : 0 }
+            for m in [leona, richard] { m.stand(you, wave: hand(m)) }
+            if case .walk(let way, _)? = enrico.steps.first { if enrico.walk(way, dt * 0.6) { enrico.steps = [] } } else if demoReading { enrico.pose(moving: false) } else { enrico.stand(you, wave: hand(enrico)) }
             if demoReading { meterText.text = "Enrico's meter: \(DoseWords.whole(hidden.rate(at: enrico.at))) µSv an hour" }
         case .lead:
             clock += dt

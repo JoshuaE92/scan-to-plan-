@@ -62,6 +62,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private var routeResultBeforeRundown: RouteResult?
     private var labelBeforePlayer: String?
     private var guide: RoomGuide?                        // the little robot: stands on the menu, and flies into the room for the Rundown or a plan
+    private var guideTall: CGFloat = 64                    // and how big they are there
     private var menuTop: CGFloat?                        // the height they stand at on the screen
     private var player: (any RoomPlayer)?                      // "Get the source out" (PlanPlayer.swift): puts everything else away too
     private var placedAnchor: AnchorEntity?
@@ -1294,9 +1295,11 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     /// The robot's place on the screen (on top of the menu, on the right) as a place in the room: very close to the camera, and very small
     private func menuSpot() -> Transform? {
         guard let guide, guide.root.scene != nil else { return nil }
-        if let under = askCard ?? (dock.isHidden ? nil : dock), under.frame.height > 0 { menuTop = menuTop.map { $0 + (under.frame.minY - $0) * 0.2 } ?? under.frame.minY }     // a panel opened: they ride up on it
+        let lead = player as? LeadPlayer                      // training: they stand on its card, bigger while they brief you
+        if let under = askCard ?? lead?.card ?? (dock.isHidden ? nil : dock), under.frame.height > 0 { menuTop = menuTop.map { $0 + (under.frame.minY - $0) * 0.2 } ?? under.frame.minY }     // a panel opened: they ride up on it
         guard let menuTop else { return nil }
-        return guide.menuPlace(in: arView, feet: view.convert(CGPoint(x: view.bounds.maxX - 52, y: menuTop), to: arView))
+        guideTall += ((lead?.poppyTall ?? 64) - guideTall) * 0.12
+        return guide.menuPlace(in: arView, feet: view.convert(CGPoint(x: view.bounds.maxX - 20 - guideTall / 2, y: menuTop), to: arView), tall: guideTall)
     }
 
     /// Every frame. While a plan plays, its first person is the robot, so this one is away
@@ -1308,9 +1311,10 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         let eye = arView.cameraTransform.translation
         player?.tick(eye: eye)
         guard let guide else { return }
-        guard player == nil, let wayIn, let menu = menuSpot() else { guide.root.isEnabled = false; askHint?.isHidden = true; return }
+        guide.voice = (player as? LeadPlayer)?.voice
+        guard player == nil || player is LeadPlayer, let wayIn, let menu = menuSpot() else { guide.root.isEnabled = false; askHint?.isHidden = true; return }
         guide.root.isEnabled = true
-        guide.tick(menu: menu, door: wayIn, eye: eye, busy: askCard != nil || dock.openPanel != nil || dock.mode != nil || equipment?.isWaitingForTap == true)
+        guide.tick(menu: menu, door: wayIn, eye: eye, busy: player != nil || askCard != nil || dock.openPanel != nil || dock.mode != nil || equipment?.isWaitingForTap == true)
         moveAskHint()
     }
 
@@ -1492,6 +1496,8 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
         leaveModes()
         dock.show(nil)
         open(new, label: "SIMULATED: a practice source")
+        guide?.wave()
+        new.start()
     }
 
     /// The training made from this version, or a new one
@@ -1570,6 +1576,7 @@ final class WorkspaceARViewController: UIViewController, UIGestureRecognizerDele
     private func endPlayer() {
         guard let old = player else { return }
         player = nil
+        (old as? LeadPlayer)?.hush()
         if let plan = old as? PlanPlayer { guide?.comeBack(from: plan.wayIn); showLesson() }
         old.card.removeFromSuperview()
         old.stageRoot.removeFromParent()

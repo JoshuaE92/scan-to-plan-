@@ -69,7 +69,7 @@ enum PebbleShape {
     let body: ModelEntity
     private let eyes: [ModelEntity], rim: ModelEntity, speaker: ModelEntity?, pole: ModelEntity
     private let color: EquipmentColor
-    private var alarmed = false
+    private var alarmed = false, light = -1
     static let helmetY: Float = 1.37
     private static let glow = EquipmentModels.color(0.55, 0.93, 1)
 
@@ -111,6 +111,15 @@ enum PebbleShape {
         root.addChild(float)
         shadow.position.y = 0.045
         root.addChild(shadow)
+    }
+
+    /// Poppy's speaker: darker between words and white on them. nil = not talking
+    func lightSpeaker(_ loud: Float?) {
+        let step = loud.map { Int((min(max($0, 0), 1) * 8).rounded()) } ?? -1                 // a new surface only when you'd see it
+        guard let speaker, step != light else { return }
+        light = step
+        speaker.model?.materials = [EquipmentModels.material(step < 0 ? Self.pale(color) : Self.pale(color, by: 0.25 + 0.75 * CGFloat(step) / 8))]
+        speaker.scale = step < 0 ? .one : [1 + 0.004 * Float(step), 1, 1 + 0.004 * Float(step)]
     }
 
     /// The pole is in room coordinates, so it goes next to the figure and not inside it
@@ -349,10 +358,10 @@ enum PebbleShape {
     }
 
     /// The color of the speaker: theirs, mixed with white
-    private static func pale(_ c: EquipmentColor) -> EquipmentColor {
+    private static func pale(_ c: EquipmentColor, by k: CGFloat = 0.62) -> EquipmentColor {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         c.getRed(&r, green: &g, blue: &b, alpha: &a)
-        return EquipmentModels.color(r + (1 - r) * 0.62, g + (1 - g) * 0.62, b + (1 - b) * 0.62)
+        return EquipmentModels.color(r + (1 - r) * k, g + (1 - g) * k, b + (1 - b) * k)
     }
 
     /// Both sides of every triangle, so it shows whichever way it is wound. `pieces` = grids of the same size, one after the other
