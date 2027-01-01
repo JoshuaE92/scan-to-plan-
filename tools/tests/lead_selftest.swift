@@ -400,6 +400,72 @@ do {
     check("map: looks into the room from any wall, also without walls", TeamFacts.inward(from: [0, 0], things: [[1, -5]], walls: [Segment2D(a: [-2, 0], b: [2, 0])]) == [0, -1] && TeamFacts.inward(from: [0, 0], things: [[0, 3]], walls: []) == [0, 1])
     check("time: over the limit, seconds, hours", TeamFacts.time(left: 0, at: 10) == "none" && TeamFacts.time(left: 5, at: 1000) == "18 seconds" && TeamFacts.time(left: 50, at: 1) == "hours")
     check("AI order: the final answer", CrewWords.orders([("call", "sofa")], places: places) == [.call("Sofa")] && CrewWords.orders([("call", nil)], places: places) == nil)
+
+    let single = TeamFacts.lines([], readings: [], stops: [.init(names: ["Sofa"], at: [0, 0], rate: 2.9)], places: places, limit: 50).joined(separator: " ")
+    check("facts: one reading is never called the highest", single.contains("only reading so far") && !single.contains("HIGHEST"), single)
+
+    // 3-layer snapshot: walls (including wall-mounted TV), live moved container, blocked places, segment hot-zone path, size tags, non-first Enrico, and per-line cross-round memory
+    var walledRoom = RoomLayout()
+    walledRoom.walls = [Segment2D(a: [2, -2], b: [2, 2]), Segment2D(a: [-2, 2], b: [2, 2])]
+    let wPlaces = [
+        CrewPlace(kind: "Door", number: nil, spot: [0, 0]),
+        CrewPlace(kind: "Desk", number: nil, spot: [1.5, 0]),
+        CrewPlace(kind: "Television", number: nil, spot: [1.5, 2.0]),       // centered right on the north wall
+        CrewPlace(kind: "Shelf", number: nil, spot: [2.5, 0]),              // across the east wall
+        CrewPlace(kind: "Cabinet", number: 1, spot: [4, 1]),
+        CrewPlace(kind: "Container", number: nil, spot: [0.5, 0])
+    ]
+    let bp = TeamFacts.Blueprint(places: wPlaces, room: walledRoom, blocked: ["Cabinet 1"], sizes: ["Shelf": "large"])
+    var movedPlaces = wPlaces
+    movedPlaces[5] = CrewPlace(kind: "Container", number: nil, spot: [3.2, 0])   // Richard pushed the container
+    let swappedTeam = [
+        TeamFacts.Member(name: "Leona", at: [3.1, 0], doing: "waiting", dose: 0, isOut: false),
+        TeamFacts.Member(name: "Enrico", at: [1.2, 0], doing: "waiting", dose: 5, isOut: false)
+    ]
+    let state = TeamFacts.RoundState(
+        team: swappedTeam,
+        places: movedPlaces,
+        readings: [.init(t: 1, at: [1.5, 0], rate: 250), .init(t: 2, at: [2.0, 0.5], rate: 5000)],
+        stops: [.init(names: ["Desk"], at: [1.5, 0], rate: 250)],
+        empty: ["Desk"], noWay: ["Cabinet 1"],
+        path: [[0, 0], [4, 1]],                                             // 5000 reading is halfway along segment, far from endpoints
+        containerNear: "the shelf", containerShut: false, meterDead: false, spokenTo: "Enrico",
+        habits: ["Keep Leona by the door until we find it", "Never skip the back wall"],
+        recentRounds: ["Round 1 (Find): succeeded"], limit: 50
+    )
+    let full = TeamFacts.lines(blueprint: bp, state: state).joined(separator: "\n")
+    check("blueprint: wall between Enrico and Shelf is flagged, and Shelf is across a wall from Desk",
+          full.contains("Shelf:") && full.contains("large") && full.contains("behind wall from Enrico") && full.contains("Across a wall: Desk") && !full.contains("Beside it: Desk"), full)
+    check("blueprint: wall-mounted TV is NOT falsely behind its own wall",
+          full.contains("Television:") && !full.components(separatedBy: "\n").first(where: { $0.hasPrefix("Television:") })!.contains("behind wall"), full)
+    check("live state: moved container position is used for teammate location",
+          full.contains("Leona: by the container, waiting."), full)
+    check("blueprint: pre-computed blocked spot is marked on map and in blocked list",
+          full.contains("Cabinet 1:") && full.contains("can't walk up to it") && full.contains("No room to walk up to: Cabinet 1."), full)
+    check("round state: drawn path detects hot reading halfway along segment",
+          full.contains("The leader drew a path from the door to cabinet 1. Passes near a known high reading (5,000 µSv/h)."), full)
+    check("round state: memory notes are emitted on separate lines and medium stop keeps time-to-limit",
+          full.contains("Remembered habit from earlier rounds: Keep Leona by the door until we find it.\nRemembered habit from earlier rounds: Never skip the back wall.\nEarlier round: Round 1 (Find): succeeded.") &&
+          full.contains("0.3 from Enrico, read 250, medium, time until the limit there:"), full)
+
+    // Layer 3: TeamMemory JSON persistence, separate habits vs round summaries, dedupe, and cap
+    let roomA = URL(fileURLWithPath: "/Scans/scan_A"), roomB = URL(fileURLWithPath: "/Scans/scan_B")
+    check("memory: a room's versions and drafts share its file, another room's v1 doesn't",
+          TeamMemory.file(for: roomA) == TeamMemory.file(for: roomA.appendingPathComponent("versions/v1")) &&
+          TeamMemory.file(for: roomA) == TeamMemory.file(for: roomA.appendingPathComponent("drafts/d1")) &&
+          TeamMemory.file(for: roomA.appendingPathComponent("versions/v1")) != TeamMemory.file(for: roomB.appendingPathComponent("versions/v1")))
+    let memURL = tempRoot.appendingPathComponent("LeadMemory/room1.json")
+    var mem = TeamMemory.load(from: memURL)
+    check("memory: missing file starts empty", mem.rounds == 0 && mem.habits.isEmpty && mem.recentRounds.isEmpty)
+    mem.remember("Keep Leona by the door")
+    mem.remember("empty"); mem.remember("None")                                     // placeholders ignored
+    for i in 1...10 { mem.recordRound(goal: "Find & bring out", found: true, ended: false, overLimit: [], highestDose: ("Leona", Double(20 + i)), limit: 50) }
+    mem.remember("  keep leona by the door  ")                                      // case-insensitive dedupe
+    mem.save(to: memURL)
+    let reloaded = TeamMemory.load(from: memURL)
+    check("memory: saves/loads JSON, 10 rounds don't evict habits, rounds capped at maxRounds",
+          reloaded == mem && reloaded.rounds == 10 && reloaded.habits == ["keep leona by the door"] &&
+          reloaded.recentRounds.count == TeamMemory.maxRounds && reloaded.recentRounds.last!.contains("Round 10 (Find & bring out): succeeded, max dose Leona 30/50 µSv"), "\(reloaded)")
 }
 
 // Clean up temporary folders before exit

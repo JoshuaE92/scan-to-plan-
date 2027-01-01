@@ -98,6 +98,12 @@ def usable(text, job=job):
     try: return b.to_reply(text, job)
     except ValueError: return None
 r = usable(tells([("enrico", "measure", "sofa")])); check("team: order, line and plan come through, place as on the list", r == {"orders": [{"who": "Enrico", "do": "measure", "place": "Sofa"}], "say": [{"who": "Enrico", "text": "On it."}], "plan": "Sofa first"})
+r_many = usable(json.dumps({"heard": [], "orders": [{"who": "Enrico", "do": "measure", "places": ["Sofa", "chair 1"]}, {"who": "Enrico", "do": "measure", "places": []}], "say": [{"who": "Enrico", "text": "On it."}]}))
+check("team: one order with several places becomes one for each, in that order; none = where they are", r_many and [o["place"] for o in r_many["orders"]] == ["Sofa", "Chair 1", None])
+r_mem = usable(json.dumps({"orders": [], "say": [{"who": "Leona", "text": "Got it."}], "plan": "", "remember": "  Always keep Leona by the door  "}))
+r_quiet_mem = usable(json.dumps({"orders": [], "say": [{"who": "Leona", "text": "Ready."}], "plan": "", "remember": "Don't save when quiet"}), {**job, "said": ""})
+r_none_mem = usable(json.dumps({"orders": [], "say": [{"who": "Leona", "text": "Ready."}], "plan": "", "remember": "None"}))
+check("team: remember note is trimmed, ignored when quiet or placeholder", r_mem and r_mem.get("remember") == "Always keep Leona by the door" and "remember" not in r and "remember" not in r_quiet_mem and "remember" not in r_none_mem)
 check("team: a made-up place, action or person isn't usable", all(usable(tells([o])) is None for o in (("Enrico", "go", "Kitchen"), ("Enrico", "fly", "Sofa"), ("Bob", "go", "Sofa"), ("Enrico", "go", None))))
 check("team: nonsense isn't usable", all(usable(x) is None for x in ("", None, "hello", "[]", "{}", '{"orders": 3, "say": "x"}')))
 check("team: when the leader is quiet nobody gets an order", usable(tells([("Leona", "take", "Sofa")]), {**job, "said": ""})["orders"] == [])

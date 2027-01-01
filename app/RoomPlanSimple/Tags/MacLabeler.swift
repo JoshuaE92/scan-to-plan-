@@ -42,6 +42,7 @@ struct TeamReply: Decodable {
     struct Order: Decodable { let who, `do`: String, place: String? }
     struct Say: Decodable { let who, text: String }
     let orders: [Order], say: [Say], plan: String
+    let remember: String?               // optional short note saved for future rounds
     let by: String?                     // which AI answered
 }
 

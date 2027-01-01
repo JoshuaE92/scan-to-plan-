@@ -38,13 +38,14 @@ import simd
     private let enrico: Teammate, leona: Teammate, richard: Teammate
     private var crew: [Teammate] { [enrico, leona, richard] }
     private var places: [CrewPlace]
+    private let blueprint: TeamFacts.Blueprint
     private let heat: HeatMapGrid, grid: RouteGrid, room: RoomLayout, reachable: [Bool], ground: CrewFloor
     private let door: SIMD2<Float>, leonaSpot: SIMD2<Float>, richardSpot: SIMD2<Float>, containerStart: SIMD2<Float>, hazards: [String], folder: URL
     private var containerSpot: SIMD2<Float> { didSet { if let k = places.firstIndex(where: { $0.kind == "Container" }) { places[k] = CrewPlace(kind: "Container", number: nil, spot: containerSpot) } } }
     private var hidden: HiddenSource, answer = "", lastAnswer = ""
     private let ball = PlanFigures.source(), box3D = PlanFigures.container()
     private let trail = Entity(), marker = Entity(), signs = Entity(), pathLayer = Entity(), reveal = Entity()
-    private let talk = UIStackView(), status = PlanCard.text("", .footnote, color: .lightGray), pathRow = UIStackView()
+    private let talk = TalkLog(), status = PlanCard.text("", .footnote, color: .lightGray), pathRow = UIStackView()
     let panel = TeamStatusPanel(people: 3)                  // top right corner: who is doing what, and how close to the limit
     private var box: AskBox!
 
@@ -56,6 +57,7 @@ import simd
     private let slider = UISlider(), replayText = PlanCard.text("", .subheadline)
     private var asked: Asked?, thinking: Task<Void, Never>?, spokenTo: Teammate, lastPlace: String?
     private var plan = ""                                   // your plan as the AI remembers it
+    private var memory = TeamMemory()                       // Layer 3: short notes kept per room across rounds
     private var noAIUntil = 0.0, toldQuietly = 0            // the Mac didn't answer: plain words for a minute. Readings they already spoke up about
     private var path: [SIMD2<Float>] = [], lastDot: SIMD2<Float>?
     private var readings = 0, wrongTries = 0, reasons: [(place: String, why: String)] = [], explained: Set<String> = []
@@ -111,17 +113,26 @@ import simd
             let label = RoomFacts.identity(of: o, tags: tags).name ?? (o.category == "storage" ? "Storage" : o.category)
             found[label.prefix(1).uppercased() + label.dropFirst(), default: []].append(o)
         }
+        var sizes: [String: String] = [:]
         for (kind, all) in found.sorted(by: { $0.key < $1.key }) {
             let near = all.map { (o: $0, spot: SIMD2($0.center.x, $0.center.z)) }.sorted { simd_distance($0.spot, start) < simd_distance($1.spot, start) }
             for (k, thing) in near.enumerated() {
                 let place = CrewPlace(kind: kind, number: near.count > 1 ? k + 1 : nil, spot: thing.spot)
                 places.append(place)
+                let s = thing.o.size
+                if max(s.x, s.z) >= 1.4 || s.y >= 1.4 { sizes[place.name] = "large" }
+                else if max(s.x, max(s.y, s.z)) <= 0.6 { sizes[place.name] = "small" }
                 let sign = TagLayer.sign(place.name, "", UIColor(white: 0.15, alpha: 1))
                 sign.position = [thing.spot.x, thing.o.center.y + thing.o.size.y / 2 - floorY + 0.25, thing.spot.y]
                 signs.addChild(sign)
             }
         }
-        self.places = places + [CrewPlace(kind: "Container", number: nil, spot: containerStart)]
+        let allPlaces = places + [CrewPlace(kind: "Container", number: nil, spot: containerStart)]
+        self.places = allPlaces
+        let floorMap = ground
+        let blocked = Set(allPlaces.filter { !["Door", "Container"].contains($0.kind) && floorMap.standing(by: $0.spot) == nil }.map(\.name))
+        self.blueprint = TeamFacts.Blueprint(places: allPlaces, room: layout, blocked: blocked, sizes: sizes)
+        self.memory = TeamMemory.load(from: TeamMemory.file(for: folder))
 
         stageRoot.name = PlanStage.name
         stageRoot.position.y = floorY
@@ -135,7 +146,6 @@ import simd
         box3D.root.position = [containerSpot.x, 0, containerSpot.y]; box3D.lid.position = [0, 0.62, 0]
         for e in [reveal, trail, pathLayer, marker, signs, ball, box3D.root] + crew.flatMap({ [$0.figure.root, $0.figure.poleEntity] }) { stageRoot.addChild(e) }
 
-        talk.axis = .vertical; talk.spacing = 6
         slider.accessibilityLabel = "Moment in the round"
         slider.addAction(UIAction { [weak self] _ in guard let self else { return }; self.isDragging = true; self.replay = Double(self.slider.value); self.replayEnd = self.replay }, for: .valueChanged)
         slider.addAction(UIAction { [weak self] _ in guard let self else { return }; self.isDragging = false; self.replayEnd = self.session.length }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
@@ -395,7 +405,7 @@ import simd
         ball.isEnabled = false; demoReading = false; signs.isEnabled = true; waveFrom = nil
         box3D.lid.position = [0, 0.62, 0]
         for layer in [trail, reveal, pathLayer] { layer.children.removeAll() }
-        plan = ""; noAIUntil = 0; toldQuietly = 0
+        plan = ""; memory = TeamMemory.load(from: TeamMemory.file(for: folder)); noAIUntil = 0; toldQuietly = 0
         path = []; lastDot = nil; readings = 0; stops = []; empty = []; noWay = []; wrongTries = 0; reasons = []; explained = []; asked = nil; lastPlace = nil; spokenTo = enrico
         for m in crew { m.clear(); m.dose = 0; m.isOut = false; m.isCarrying = false; m.isPushing = false; m.isGone = false; m.overLimit = false; m.warned = false; m.place = nil; m.reaching = nil; m.figure.root.isEnabled = true }
         lineUp()
@@ -417,6 +427,7 @@ import simd
         pathRow.addArrangedSubview(clearPath)
         pathRow.alignment = .center
         box.clear()
+        talk.show(session.lines)
         let trainer = UIStackView(arrangedSubviews: [
             small("Good call", "hand.thumbsup") { [weak self] in self?.mark(.good) },
             small("Flag", "flag") { [weak self] in self?.mark(.talk) },
@@ -534,9 +545,6 @@ import simd
             let asks = worst === leona ? richard : leona
             if !asks.isGone { ask(.open(asks, byOrder: true), asks, "\(worst.name) has taken \(sv(worst.dose)) of \(DoseWords.whole(mission.limit)). How much longer do you need them in there?"); return }
         }
-        if !richard.isGone, !richard.overLimit, let next = things.filter({ t in standing(by: t.spot) != nil && !known.contains { simd_distance($0.at, t.spot) < 2 } }).min(by: { simd_distance($0.spot, richard.at) < simd_distance($1.spot, richard.at) }), once("bored") {
-            ask(.sure(richard, [.go(next.name)]), richard, "I'm just standing here. Should I go look around \(next.said)?"); return
-        }
         if !leona.isGone, once("next") { ask(.open(leona, byOrder: true), leona, "What are we waiting for?") }
     }
 
@@ -593,22 +601,37 @@ import simd
         func doing(_ m: Teammate) -> String {
             if m.isGone { return "went home, can't help anymore" }
             var what = m.steps.isEmpty ? "waiting" : m.steps.contains { if case .walk = $0 { return true }; return false } ? "on the way to \(m.place.map(said) ?? "the place they were sent")" : "busy"
-            let list = m.steps.flatMap { step -> [String] in if case .measure(let names) = step { return names }; return [] }
-            if !list.isEmpty { what = "busy, still to measure in this order: \(list.joined(separator: ", "))" }
+            let measures = m.steps.flatMap { step -> [String] in if case .measure(let names) = step { return names }; return [] }
+            if !measures.isEmpty {
+                what = "busy, still to measure in this order: \(measures.joined(separator: ", "))"
+            } else if !m.steps.isEmpty {
+                let queue: [String] = m.steps.compactMap { step in
+                    switch step {
+                    case .take(let p): return "get source from \(said(p))"
+                    case .putDown: return "put source in container"
+                    case .grabCart: return "grab container"
+                    case .leaveCart: return "leave container at \(m.place.map(said) ?? "destination")"
+                    case .out: return "head out"
+                    default: return nil
+                    }
+                }
+                if !queue.isEmpty { what = "busy, still to do: \(queue.joined(separator: ", then "))" }
+            }
             if m.isCarrying { what += ", carrying the source in the tongs" }
             if m.isPushing { what += ", pushing the container" }
             if m.overLimit { what += ", over the limit and has to stay out" }
             return what
         }
-        var all = TeamFacts.lines(crew.map { .init(name: $0.name, at: $0.at, doing: doing($0), dose: $0.dose, isOut: $0.isOut) }, readings: known, stops: stops, places: places, walls: room.walls, limit: mission.limit)
         let beside = places.filter { $0.kind != "Container" }.min { simd_distance($0.spot, containerSpot) < simd_distance($1.spot, containerSpot) }
-        all.append("The container is by \(beside?.said ?? "the door")." + (hidden.isShut ? " The source is inside, with the lid on." : ""))
-        if !empty.isEmpty { all.append("Leona looked for the source here and it was not there: \(empty.joined(separator: ", ")).") }
-        if !noWay.isEmpty { all.append("No room to walk up to: \(noWay.joined(separator: ", ")).") }
-        if session.meterDied != nil { all.append("Enrico's meter is dead. Its last reading may be wrong.") }
-        if !path.isEmpty { all.append("The leader drew a path on the floor.") }
-        all.append("The leader was last talking to \(spokenTo.name).")
-        return all
+        let state = TeamFacts.RoundState(
+            team: crew.map { .init(name: $0.name, at: $0.at, doing: doing($0), dose: $0.dose, isOut: $0.isOut) },
+            places: places,
+            readings: known, stops: stops, empty: empty, noWay: noWay, path: path,
+            containerNear: beside?.said ?? "the door", containerShut: hidden.isShut,
+            meterDead: session.meterDied != nil, spokenTo: spokenTo.name,
+            habits: memory.habits, recentRounds: memory.recentRounds, limit: mission.limit
+        )
+        return TeamFacts.lines(blueprint: blueprint, state: state)
     }
 
     /// `without` = no AI could answer: go on with plain words. `words` empty = you're quiet, and someone speaks up
@@ -631,6 +654,7 @@ import simd
             }
             self.jot("AI", String(format: "%.1f s, ", CACurrentMediaTime() - start) + "\(reply.by ?? "?"). Orders: " + (reply.orders.isEmpty ? "none" : reply.orders.map { "\($0.who) \($0.do) \($0.place ?? "")" }.joined(separator: ", ")) + ". Plan: \(reply.plan)")
             if !reply.plan.isEmpty { self.plan = reply.plan }
+            if let note = reply.remember, !note.isEmpty { self.memory.remember(note); self.memory.save(to: TeamMemory.file(for: self.folder)) }
             self.carryOut(reply, words)
         }
     }
@@ -939,13 +963,7 @@ import simd
     private func add(_ who: String, _ text: String) {
         session.lines.append(.init(t: clock, who: who, text: text)); lastSpoke = clock
         if who != "You" { jot(who, text); sayAloud(as: who, text) }
-        talk.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let shown = session.lines.suffix(3)                         // more would cover the room
-        for (k, line) in shown.enumerated() {
-            let label = PlanCard.text("\(line.who): \(line.text)", .subheadline, bold: k == shown.count - 1, color: line.who == "You" ? .lightGray : .white)
-            label.preferredMaxLayoutWidth = max(card.bounds.width - 28, 0)
-            talk.addArrangedSubview(label)
-        }
+        talk.add(session.lines[session.lines.count - 1])
         if who != "You" { UIAccessibility.post(notification: .announcement, argument: text) }
     }
 
@@ -1124,7 +1142,7 @@ import simd
             guard let spot = places.first(where: { $0.name == name })?.spot else { m.steps = []; return }
             if m.reaching == nil { m.facing = simd_normalize(spot - m.at + SIMD2(1e-4, 0)); m.reaching = [spot.x, 0.8, spot.y]; m.busyUntil = now + Self.pickUp; m.pose(moving: false); return }
             m.steps = []
-            guard isRight(name) else { m.reaching = nil; wrongTries += 1; empty.append(name); note(.app, "Leona went to \(said(name)), and it wasn't there"); say(m, "Nothing in \(said(name)). It isn't here."); return }
+            guard isRight(name) else { m.reaching = nil; wrongTries += 1; if !empty.contains(name) { empty.append(name) }; note(.app, "Leona went to \(said(name)), and it wasn't there"); say(m, "Nothing in \(said(name)). It isn't here."); return }
             m.isCarrying = true; ball.isEnabled = true
             say(m, name == answer ? "Got it. Bringing it out." : "It's in \(said(answer)), right next to it. Got it. Bringing it out.")
             if let way = way(from: m.at, to: containerSpot) { m.steps = [.walk(way, ""), .putDown]; m.next = 1 }
@@ -1189,6 +1207,10 @@ import simd
         for m in crew { m.clear(); if !m.isCarrying { m.reaching = nil } }
         session.frames.append(frameNow)
         session.save(for: folder)
+        let over = crew.filter { $0.dose > mission.limit }.map(\.name)
+        let topDose = crew.max(by: { $0.dose < $1.dose }).map { ($0.name, $0.dose) }
+        memory.recordRound(goal: mission.goal.title, found: found, ended: ended, overLimit: over, highestDose: topDose, limit: mission.limit)
+        memory.save(to: TeamMemory.file(for: folder))
         jot("END", what + " " + crew.map { "\($0.name) \(sv($0.dose))" }.joined(separator: ", "))
         showRadiation()
         showResult(!found ? ended ? "Round over" : "Not this time" : crew.contains { $0.dose > mission.limit } ? "Found, but over the limit" : "Mission done", what)
@@ -1215,6 +1237,7 @@ import simd
                     PlanCard.text("\(what) The source was in \(said(answer)). The floor now shows the radiation that was there.", .body),
                     PlanCard.text(crew.map { "\($0.name): \(sv($0.dose))" }.joined(separator: "   ") + "   Limit: \(DoseWords.whole(mission.limit)) each", .subheadline, bold: true),
                     PlanCard.text(facts, .subheadline)]
+        if !session.lines.isEmpty { rows += [PlanCard.text("What everyone said", .subheadline, bold: true), talk] }
         rows.append(PlanCard.text("SIMULATED: a made-up source, for practice.", .footnote, color: .lightGray))
         rows.append(PlanCard.button("Look back at \(session.moments.count) moment\(session.moments.count == 1 ? "" : "s")", "play.circle", main: true) { [weak self] in self?.review(0) })
         rows.append(PlanCard.button("Play again") { [weak self] in self?.startLeading() })
@@ -1324,5 +1347,56 @@ import simd
         diary = PlayLog(); jot("ROUND", "Went back to \(LeadSession.clock(t)) and went on from there. " + crew.map { "\($0.name) at \(spot($0.at))" }.joined(separator: ", "))
         showLead()
         say(enrico.isGone ? leona : enrico, "We're back where we were. What do you want to do differently?")
+    }
+}
+
+/// The conversation on the card. Scroll up to read what was said earlier: it stays there until you scroll back down or say something
+@MainActor private final class TalkLog: UIScrollView, UIScrollViewDelegate {
+    private let stack = UIStackView()
+    private var atEnd = true
+
+    init() {
+        super.init(frame: .zero)
+        delegate = self
+        stack.axis = .vertical; stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        let inside = contentLayoutGuide, fits = heightAnchor.constraint(equalTo: stack.heightAnchor)
+        fits.priority = .init(997)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: inside.topAnchor), stack.bottomAnchor.constraint(equalTo: inside.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: inside.leadingAnchor), stack.trailingAnchor.constraint(equalTo: inside.trailingAnchor),
+            stack.widthAnchor.constraint(equalTo: frameLayoutGuide.widthAnchor, constant: -8),      // room for the scroll bar
+            fits, heightAnchor.constraint(lessThanOrEqualToConstant: 150),                          // more would cover the room
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func show(_ lines: [LeadSession.Line]) {
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        atEnd = true
+        lines.forEach(add)
+    }
+
+    func add(_ line: LeadSession.Line) {
+        let label = PlanCard.text("\(line.who): \(line.text)", .subheadline, color: line.who == "You" ? .lightGray : .white)
+        label.preferredMaxLayoutWidth = max(bounds.width - 8, 0)
+        stack.addArrangedSubview(label)
+        if line.who == "You" { atEnd = true }
+        setNeedsLayout()
+        if stack.arrangedSubviews.count > 1 { flashScrollIndicators() }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard atEnd, !isTracking, !isDecelerating else { return }
+        stack.layoutIfNeeded()
+        let end = max(contentSize.height - bounds.height, 0)
+        if abs(contentOffset.y - end) > 0.5 { contentOffset.y = end }
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if isTracking || isDecelerating { atEnd = contentOffset.y >= contentSize.height - bounds.height - 12 }
     }
 }

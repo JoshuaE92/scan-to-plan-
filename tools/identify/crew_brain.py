@@ -17,8 +17,9 @@ NEEDS_PLACE = {"go", "bring", "call"}
 TIME = 9.0                                              # seconds for all tries together; the app waits 12
 resting = {}                                            # model -> when its free limit is over
 CALL = "call: the leader says where the source is as the final answer (\"it's in the oven\"), not as a guess or a plan. Only this ends the round."
-QUIET = ("The leader said nothing now: a job just got done and it's quiet. No orders. One person speaks: what the new reading means for the plan, "
-         "and offers the next step as a question. Don't repeat the number. Compare it with the HIGHEST so far; never call another place the highest.")
+QUIET = ("The leader said nothing now: a job just got done and it's quiet. No orders. One person speaks: what the new reading tells the team, in plain words, "
+         "and one useful next step as a question. Don't repeat the number. With a single reading there is nothing to compare yet: don't call it the highest, or the lowest. "
+         "With more, compare it with the HIGHEST, and never call another place the highest. Don't ask for permission to do what the leader already asked for.")
 
 
 def one_line(text, longest): return " ".join(str(text).split())[:longest]
@@ -35,7 +36,7 @@ def key():
 def instructions(job):
     quiet = not job["said"].strip()
     fill = {"goal": one_line(job["goal"], 120), "limit": one_line(job["limit"], 12), "places": ", ".join(one_line(p, 40) for p in job["places"][:80]),
-            "facts": "\n".join(one_line(f, 400) for f in job["facts"][:120]), "plan": one_line(job["plan"], 600) or "none yet",
+            "facts": "\n".join(one_line(f, 600) for f in job["facts"][:120]), "plan": one_line(job["plan"], 600) or "none yet",
             "talk": "\n".join(one_line(t, 300) for t in job["talk"][-16:]) or "(nothing yet)", "said": "(quiet)" if quiet else one_line(job["said"], 600),
             "quiet": QUIET if quiet else "", "call": CALL if job.get("mustCall") else ""}
     return re.sub(r"\{(goal|limit|places|facts|plan|talk|said|quiet|call)\}", lambda m: fill[m.group(1)], (HERE / "crew_talk.txt").read_text())
@@ -48,7 +49,11 @@ def to_reply(text, job):
     if not isinstance(answer, dict): raise ValueError("no answer")
     known, orders, say = {p.lower(): p for p in job["places"]}, [], []
     items = lambda name: [x for x in answer.get(name) or [] if isinstance(x, dict)] if isinstance(answer.get(name) or [], list) else []
-    for o in items("orders") if job["said"].strip() else []:
+    flat = []
+    for o in items("orders") if job["said"].strip() else []:        # one order can name several places. The app gets one for each
+        several = o.get("places") if isinstance(o.get("places"), list) else [o.get("place")]
+        flat += [{**o, "place": p} for p in several or [None]]
+    for o in flat:
         who, do, place = PEOPLE.get(str(o.get("who")).lower()), o.get("do"), o.get("place")
         place = None if place in (None, "", "null") else known.get(str(place).lower(), False)
         if not who or do not in DO or place is False or do in NEEDS_PLACE and not place: raise ValueError("an order that can't be carried out")
@@ -58,7 +63,10 @@ def to_reply(text, job):
         if who and isinstance(words, str) and words.strip(): say.append({"who": who, "text": one_line(words, 300)})
     if not orders and not say: raise ValueError("nothing said")
     plan = answer.get("plan")
-    return {"orders": orders, "say": say[:3], "plan": one_line(plan, 600) if isinstance(plan, str) else ""}
+    out = {"orders": orders, "say": say[:3], "plan": one_line(plan, 600) if isinstance(plan, str) else ""}
+    remember = one_line(answer.get("remember"), 120) if job["said"].strip() and isinstance(answer.get("remember"), str) else ""
+    if remember and remember.lower() not in {"none", "empty", "null", "n/a"}: out["remember"] = remember
+    return out
 
 
 def ask_groq(model, prompt, seconds):

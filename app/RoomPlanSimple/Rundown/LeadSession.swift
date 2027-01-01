@@ -80,3 +80,61 @@ struct LeadSession: Codable {
 
     static func load(_ url: URL) -> LeadSession? { (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(LeadSession.self, from: $0) } }
 }
+
+/// Short notes kept across rounds, saved as one tiny JSON file per room (no database).
+/// Habits and recent round outcomes are kept separate so round summaries never push out leader rules.
+/// Never stores where the current source is hidden.
+struct TeamMemory: Codable, Equatable {
+    static let maxHabits = 6
+    static let maxRounds = 3
+    static let maxNoteLength = 120
+
+    var rounds = 0
+    var habits: [String] = []
+    var recentRounds: [String] = []
+
+    static var defaultFile: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("LeadMemory/memory.json")
+    }
+
+    /// One file per room: its saved versions and drafts (versions/v1, drafts/d1) share the room's
+    static func file(for scan: URL) -> URL {
+        let above = scan.deletingLastPathComponent()
+        let room = ["versions", "drafts"].contains(above.lastPathComponent) ? above.deletingLastPathComponent() : scan
+        let name = room.pathComponents.suffix(2).joined(separator: "_")
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("LeadMemory/\(name).json")
+    }
+
+    static func load(from url: URL = defaultFile) -> TeamMemory {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(TeamMemory.self, from: $0) } ?? TeamMemory()
+    }
+
+    func save(to url: URL = defaultFile) {
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(self).write(to: url, options: .atomic)
+        } catch { print("⚠️ Team memory not saved: \(error.localizedDescription)") }
+    }
+
+    /// Save one standing leader habit/rule, deduping case-insensitively and keeping the newest `maxHabits`.
+    mutating func remember(_ raw: String) {
+        let clean = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !clean.isEmpty, !["none", "empty", "null", "n/a"].contains(clean.lowercased()) else { return }
+        let note = String(clean.prefix(Self.maxNoteLength))
+        habits.removeAll { $0.lowercased() == note.lowercased() }
+        habits.append(note)
+        if habits.count > Self.maxHabits { habits.removeFirst(habits.count - Self.maxHabits) }
+    }
+
+    /// Save a compact 1-line summary when a round ends (no extra AI call); stored apart from habits.
+    mutating func recordRound(goal: String, found: Bool, ended: Bool, overLimit: [String], highestDose: (name: String, dose: Double)?, limit: Double) {
+        rounds += 1
+        let outcome = found ? (overLimit.isEmpty ? "succeeded" : "found, over limit (\(overLimit.joined(separator: ", ")))") : (ended ? "ended early" : "missed")
+        let doseText = highestDose.map { ", max dose \($0.name) \(DoseWords.whole($0.dose))/\(DoseWords.whole(limit)) µSv" } ?? ""
+        let summary = String("Round \(rounds) (\(goal)): \(outcome)\(doseText)".prefix(Self.maxNoteLength))
+        recentRounds.append(summary)
+        if recentRounds.count > Self.maxRounds { recentRounds.removeFirst(recentRounds.count - Self.maxRounds) }
+    }
+}

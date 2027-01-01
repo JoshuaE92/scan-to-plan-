@@ -15,16 +15,106 @@ enum TeamFacts {
     /// Where Enrico stopped to read the meter, and for which things. One spot can count for several
     struct Stop { let names: [String], at: SIMD2<Float>, rate: Double }
 
+    /// Layer 1: Static room map built once when the room loads, held in RAM.
+    struct Blueprint {
+        struct Item {
+            let name: String
+            let spot: SIMD2<Float>
+            let deep, side, fromDoor: Float
+            let beside: [String]          // within 2 m with no wall between them
+            let acrossWall: [String]      // within 2.5 m with a wall between them
+            let blocked: Bool             // true if nobody can walk up to it
+            let sizeNote: String?         // optional short size label (e.g. "large")
+        }
+
+        let door, ahead, right: SIMD2<Float>
+        let maxLeft, maxRight, maxDeep: Float
+        let room: RoomLayout
+        let places: [CrewPlace]
+        let items: [Item]
+
+        init(places: [CrewPlace], room: RoomLayout = RoomLayout(), blocked: Set<String> = [], sizes: [String: String] = [:]) {
+            self.room = room
+            self.places = places
+            let things = places.filter { !["Door", "Container"].contains($0.kind) }
+            let doorSpot = places.first(where: { $0.kind == "Door" })?.spot ?? SIMD2<Float>(0, 0)
+            self.door = doorSpot
+            let ahead = TeamFacts.inward(from: doorSpot, things: things.map(\.spot), walls: room.walls)
+            let right = SIMD2(-ahead.y, ahead.x)
+            self.ahead = ahead
+            self.right = right
+
+            let coords = things.map { (deep: simd_dot($0.spot - doorSpot, ahead), side: simd_dot($0.spot - doorSpot, right)) }
+            self.maxLeft = max(0, -(coords.map(\.side).min() ?? 0))
+            self.maxRight = max(0, coords.map(\.side).max() ?? 0)
+            self.maxDeep = max(0, coords.map(\.deep).max() ?? 0)
+
+            var built: [Item] = []
+            for (t, at) in zip(things, coords) {
+                let others = things.filter { $0.name != t.name }.sorted { simd_distance($0.spot, t.spot) < simd_distance($1.spot, t.spot) }
+                let beside = others.filter { simd_distance($0.spot, t.spot) < 2 && !TeamFacts.wallBetween(room, t.spot, $0.spot) }.prefix(6).map(\.name)
+                let acrossWall = room.walls.isEmpty ? [] : others.filter { simd_distance($0.spot, t.spot) < 2.5 && TeamFacts.wallBetween(room, t.spot, $0.spot) }.prefix(3).map(\.name)
+                built.append(Item(name: t.name, spot: t.spot, deep: at.deep, side: at.side, fromDoor: simd_distance(t.spot, doorSpot),
+                                  beside: Array(beside), acrossWall: Array(acrossWall), blocked: blocked.contains(t.name), sizeNote: sizes[t.name]))
+            }
+            self.items = built
+        }
+
+        func mapLines(from enrico: SIMD2<Float>?, runtimeBlocked: Set<String> = [], read: (String) -> String) -> [String] {
+            guard !items.isEmpty, places.contains(where: { $0.kind == "Door" }) else { return [] }
+            func meters(_ v: Float) -> String { String(format: "%.1f", v) }
+            var lines = ["MAP, seen from the door looking in, in meters. Left side goes to \(meters(maxLeft)), right side to \(meters(maxRight)), the far end is \(meters(maxDeep)) in."]
+            for item in items {
+                var parts = [
+                    "\(meters(abs(item.side))) \(item.side < 0 ? "left" : "right")",
+                    item.deep < 0 ? "\(meters(-item.deep)) behind the door" : "\(meters(item.deep)) in",
+                    "\(meters(item.fromDoor)) from door"
+                ]
+                if let enrico { parts.append("\(meters(simd_distance(item.spot, enrico))) from Enrico") }
+                if let size = item.sizeNote { parts.append(size) }
+                if item.blocked || runtimeBlocked.contains(item.name) { parts.append("can't walk up to it") }
+                if let enrico, TeamFacts.wallBetween(room, enrico, item.spot) { parts.append("behind wall from Enrico") }
+                parts.append(read(item.name))
+                var line = "\(item.name): \(parts.joined(separator: ", ")). Beside it: \(item.beside.isEmpty ? "nothing" : item.beside.joined(separator: ", "))"
+                if !item.acrossWall.isEmpty { line += ". Across a wall: \(item.acrossWall.joined(separator: ", "))" }
+                lines.append(line)
+            }
+            return lines
+        }
+    }
+
+    /// Layer 2: Live round state bundled in one snapshot before formatting for the AI.
+    struct RoundState {
+        var team: [Member]
+        var places: [CrewPlace]? = nil      // live places (includes moved container); nil falls back to blueprint.places
+        var readings: [LeadSession.Reading] = []
+        var stops: [Stop] = []
+        var empty: [String] = []            // places Leona checked and found nothing
+        var noWay: [String] = []            // places nobody could walk up to at runtime
+        var path: [SIMD2<Float>] = []       // path drawn on the floor by the leader
+        var containerNear: String?          // e.g. "the door"
+        var containerShut = false
+        var meterDead = false
+        var spokenTo: String?
+        var habits: [String] = []           // Layer 3: standing leader habits from earlier rounds
+        var recentRounds: [String] = []     // Layer 3: recent round outcome summaries
+        var limit: Double
+    }
+
     private static let near: Float = 1.5                    // a reading this close to a thing is "near" it, m
 
-    static func lines(_ team: [Member], readings: [LeadSession.Reading], stops: [Stop] = [], places: [CrewPlace], walls: [Segment2D] = [], limit: Double) -> [String] {
+    /// Full 3-layer snapshot formatter (Blueprint + Live RoundState + Cross-round Memory).
+    static func lines(blueprint: Blueprint, state: RoundState) -> [String] {
+        let places = state.places ?? blueprint.places
         let things = places.filter { !["Door", "Container"].contains($0.kind) }
+        let team = state.team, readings = state.readings, stops = state.stops, limit = state.limit
         var facts = team.map { m in "\(m.name): \(m.isOut ? "out of the room" : "by \(closest(m.at, places)?.said ?? "the door")"), \(m.doing). Dose \(micro(m.dose)) of \(DoseWords.whole(limit)) µSv." }
         func times(_ rate: Double) -> String { team.map { "\($0.name) \(time(left: limit - $0.dose, at: rate))" }.joined(separator: ", ") }
         func said(_ names: [String]) -> String { names.isEmpty ? "the open floor" : names.map { n in places.first { $0.name == n }?.said ?? n }.joined(separator: " and ") }
         if let last = stops.last, let top = stops.max(by: { $0.rate < $1.rate }) {
             facts.append("Enrico's newest reading: \(micro(last.rate)) µSv/h at \(said(last.names)), \(DoseWords.level(last.rate)). Time until the limit when standing there: \(times(last.rate)).")
-            facts.append("The HIGHEST place he stopped at so far: \(said(top.names)), \(micro(top.rate)) µSv/h.")
+            if stops.count > 1 { facts.append("The HIGHEST place he stopped at so far: \(said(top.names)), \(micro(top.rate)) µSv/h. Time until the limit there: \(times(top.rate)).") }
+            else { facts.append("That is the only reading so far: nothing to compare it with yet.") }
         }
         if readings.isEmpty { facts.append("No readings yet.") }
         // Enrico measures all the way while he walks. The highest near each thing is enough
@@ -33,28 +123,90 @@ enum TeamFacts {
             guard let place = closest(r.at, things), simd_distance(place.spot, r.at) < near else { continue }
             passed[place.name] = max(passed[place.name] ?? 0, r.rate)
         }
-        facts += map(places, from: team.first?.at, walls: walls) { name in
-            if let stop = stops.last(where: { $0.names.contains(name) }) { return "read \(micro(stop.rate)), \(DoseWords.level(stop.rate)), time until the limit there: \(times(stop.rate))" }
-            if let rate = passed[name] { return "only walked past, highest \(micro(rate)), \(DoseWords.level(rate)), time until the limit there: \(times(rate))" }
+        let enricoAt = team.first(where: { $0.name == "Enrico" })?.at ?? team.first?.at
+        let runtimeBlocked = Set(state.noWay)
+        facts += blueprint.mapLines(from: enricoAt, runtimeBlocked: runtimeBlocked) { name in
+            if let stop = stops.last(where: { $0.names.contains(name) }) {
+                let extra = stop.rate >= DoseWords.medium ? ", time until the limit there: \(times(stop.rate))" : ""
+                return "read \(micro(stop.rate)), \(DoseWords.level(stop.rate))\(extra)"
+            }
+            if let rate = passed[name] {
+                let extra = rate >= DoseWords.high ? ", time until the limit there: \(times(rate))" : ""
+                return "only walked past, highest \(micro(rate)), \(DoseWords.level(rate))\(extra)"
+            }
             return "not read"
         }
+        if let near = state.containerNear {
+            facts.append("The container is by \(near)." + (state.containerShut ? " The source is inside, with the lid on." : ""))
+        }
+        if !state.empty.isEmpty { facts.append("Leona looked for the source here and it was not there: \(state.empty.joined(separator: ", ")).") }
+        let blockedList = Array(Set(blueprint.items.filter(\.blocked).map(\.name)).union(runtimeBlocked)).sorted()
+        if !blockedList.isEmpty { facts.append("No room to walk up to: \(blockedList.joined(separator: ", ")).") }
+        if state.meterDead { facts.append("Enrico's meter is dead. Its last reading may be wrong.") }
+        if let pathLine = describePath(state.path, places: places, readings: readings) { facts.append(pathLine) }
+        if let spoken = state.spokenTo { facts.append("The leader was last talking to \(spoken).") }
+        for habit in state.habits { facts.append("Remembered habit from earlier rounds: \(habit).") }
+        for round in state.recentRounds { facts.append("Earlier round: \(round).") }
         return facts
+    }
+
+    /// Backwards-compatible entry point (builds a one-off Blueprint).
+    static func lines(_ team: [Member], readings: [LeadSession.Reading], stops: [Stop] = [], places: [CrewPlace], walls: [Segment2D] = [], limit: Double) -> [String] {
+        var room = RoomLayout(); room.walls = walls
+        let bp = Blueprint(places: places, room: room)
+        return lines(blueprint: bp, state: RoundState(team: team, readings: readings, stops: stops, limit: limit))
     }
 
     /// The room in words: one line per thing, seen from the door. AI is bad at working with coordinates, so the distances and neighbors are worked out here
     static func map(_ places: [CrewPlace], from enrico: SIMD2<Float>?, walls: [Segment2D] = [], read: (String) -> String) -> [String] {
-        let things = places.filter { !["Door", "Container"].contains($0.kind) }
-        guard let door = places.first(where: { $0.kind == "Door" })?.spot, !things.isEmpty else { return [] }
-        let ahead = inward(from: door, things: things.map(\.spot), walls: walls), right = SIMD2(-ahead.y, ahead.x)
-        func meters(_ v: Float) -> String { String(format: "%.1f", v) }
-        let all = things.map { (deep: simd_dot($0.spot - door, ahead), side: simd_dot($0.spot - door, right)) }
-        var lines = ["MAP, seen from the door looking in, in meters. Left side goes to \(meters(max(0, -all.map(\.side).min()!))), right side to \(meters(max(0, all.map(\.side).max()!))), the far end is \(meters(max(0, all.map(\.deep).max()!))) in."]
-        for (t, at) in zip(things, all) {
-            let beside = things.filter { $0.name != t.name && simd_distance($0.spot, t.spot) < 2 }.sorted { simd_distance($0.spot, t.spot) < simd_distance($1.spot, t.spot) }.prefix(6).map(\.name)
-            lines.append("\(t.name): \(meters(abs(at.side))) \(at.side < 0 ? "left" : "right"), \(at.deep < 0 ? meters(-at.deep) + " behind the door" : meters(at.deep) + " in"), \(meters(simd_distance(t.spot, door))) from door"
-                + (enrico.map { ", \(meters(simd_distance(t.spot, $0))) from Enrico" } ?? "") + ", \(read(t.name)). Beside it: \(beside.isEmpty ? "nothing" : beside.joined(separator: ", "))")
+        var room = RoomLayout(); room.walls = walls
+        return Blueprint(places: places, room: room).mapLines(from: enrico, read: read)
+    }
+
+    /// Describe where the leader's drawn path goes, using nearby places and any known hot zone along it.
+    static func describePath(_ path: [SIMD2<Float>], places: [CrewPlace], readings: [LeadSession.Reading]) -> String? {
+        guard !path.isEmpty else { return nil }
+        var stops: [String] = []
+        for p in path {
+            if let label = closest(p, places)?.said, stops.last != label { stops.append(label) }
         }
-        return lines
+        let route: String
+        switch stops.count {
+        case 0: route = "The leader drew a path on the floor."
+        case 1: route = "The leader drew a path by \(stops[0])."
+        case 2: route = "The leader drew a path from \(stops[0]) to \(stops[1])."
+        default:
+            let mid = stops.dropFirst().dropLast().prefix(4).joined(separator: ", ")
+            route = "The leader drew a path from \(stops.first!), past \(mid), to \(stops.last!)."
+        }
+        let worst = readings.filter { r in distanceToPolyline(r.at, path) < 1.0 }.map(\.rate).max()
+        if let worst, worst >= DoseWords.medium {
+            return route + " Passes near a known \(DoseWords.level(worst)) reading (\(micro(worst)) µSv/h)."
+        }
+        return route
+    }
+
+    /// True if a solid wall lies strictly between `a` and `b` (ignoring the last 12 cm so wall-mounted items aren't flagged as behind their own wall).
+    static func wallBetween(_ room: RoomLayout, _ a: SIMD2<Float>, _ b: SIMD2<Float>) -> Bool {
+        guard !room.walls.isEmpty else { return false }
+        let d = simd_distance(a, b)
+        guard d > 0.25 else { return false }
+        let inset = (b - a) * (0.12 / d)
+        return room.wallsCrossed(from: a + inset, to: b - inset) > 0
+    }
+
+    /// Shortest distance from `p` to a polyline of segments (or single point).
+    private static func distanceToPolyline(_ p: SIMD2<Float>, _ path: [SIMD2<Float>]) -> Float {
+        guard let first = path.first else { return .infinity }
+        if path.count == 1 { return simd_distance(p, first) }
+        var best: Float = .infinity
+        for i in 0..<(path.count - 1) {
+            let a = path[i], b = path[i + 1], ab = b - a
+            let denom = simd_length_squared(ab)
+            let t = denom > 1e-6 ? min(1, max(0, simd_dot(p - a, ab) / denom)) : 0
+            best = min(best, simd_distance(p, a + ab * t))
+        }
+        return best
     }
 
     /// Which way you look when you walk in: straight out of the wall the door is in. Without walls, toward the middle of the things

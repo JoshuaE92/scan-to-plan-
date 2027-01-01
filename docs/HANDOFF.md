@@ -26,7 +26,12 @@ Work happens on the branch `lead-the-team`. It holds everything newest: Lead the
   - **Checked:** Mac tests and phone build; 12 new sentences live on a made-up test copy of the real room. Right with Qwen: corner, left side, all tables, all but one, the area, nearest to the door, closest to Enrico. Weak: "check stuff on your way back to the door", and re-checking sometimes skips what was read. GPT-OSS, the backup, is weaker with groups. Not played on the phone yet.
   - **Two numbers:** the briefing has a page on reading (finds the source) against dose (keeps people safe). Only a dose is said in microsieverts. Things read from one spot give one reading, not the same number twice.
   - **"Raised" is now "medium"** in the whole app (Joshua's choice): low, medium, high.
-  - **Not built, Antigravity's ideas:** where the walls are, where the drawn path goes, the rate where Leona and Richard stand, sizes of things, and memory between rounds (ask Joshua first). No database needed.
+- **After his next round (Dec 31, evening). Installed on his phone, he hasn't tried it yet:**
+  - **The chat scrolls** (`TalkLog` in `LeadPlayer.swift`): the whole round, also on the results page. It stays put while you read back. Not seen on a screen yet.
+  - **"Go to Cabinet 7 and check everything in the area" was still one stop.** Reproduced 0 of 8 right. The AI now first cuts what was said into parts and lists the places for each part (`heard` in `crew_talk.txt`), and one order can name several places. That sentence: 9 of 9 right (Qwen 3, GPT-OSS 120B 6). GPT-OSS 120B still sends Enrico everywhere for a misheard "container five"; Qwen got it right the one time it was tried.
+  - **No more "highest so far" after one reading, and Richard no longer offers to look around** (he has no meter).
+  - **More facts for the AI, and memory between rounds** (Antigravity; checked by a second AI and the lead): walls, big and small things, what can't be reached, where the drawn path goes, what each person still has to do. `TeamMemory` in `LeadSession.swift` keeps a small file per room on the phone: up to 6 rules he asks the team to remember, and one line for each of the last 3 rounds. Checked with Mac tests, not live.
+  - **Known, not fixed:** saved rounds (`LeadSession.folder`) of a finished version are filed under "versions_v1" for every room, so rooms can show each other's rounds.
 - **Going around makes sense now** (`CrewFloor.swift`): people stop on the near side of a thing, not behind the wall it stands against (a real bug; probably what Joshua saw, not proven). If the walk is still long, they say why: a wall, a thing in the way, or a gap that is too tight.
 
 ## What "Lead the team" is
