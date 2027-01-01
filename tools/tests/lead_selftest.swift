@@ -404,6 +404,13 @@ do {
     let single = TeamFacts.lines([], readings: [], stops: [.init(names: ["Sofa"], at: [0, 0], rate: 2.9)], places: places, limit: 50).joined(separator: " ")
     check("facts: one reading is never called the highest", single.contains("only reading so far") && !single.contains("HIGHEST"), single)
 
+    // "Closer to the wall" got the same spot measured twice (Joshua's round, Dec 31)
+    func spotFacts(_ at: SIMD2<Float>, _ names: [String]) -> String { TeamFacts.lines([.init(name: "Enrico", at: at, doing: "waiting", dose: 0, isOut: false)], readings: [], stops: [.init(names: names, at: [1.1, 0.2], rate: 52)], places: real, limit: 50).joined(separator: "\n") }
+    let same = spotFacts([1.1, 0.2], ["Cabinet 5"]), moved = spotFacts([0.5, -2.5], ["Cabinet 5"]), done = spotFacts([1.1, 0.2], ["Cabinet 4", "Cabinet 5", "Stool", "Table 3", "Storage unit"])
+    check("facts: his spot is measured already, and where he can go instead, closest first", same.contains("measuring here again gives the same number") && same.contains("hasn't stopped at yet: Table 3, Stool, Cabinet 4, Storage unit."), same)
+    check("facts: somewhere else, a new reading is worth it", !moved.contains("measuring here again") && moved.contains("hasn't stopped at yet: Cabinet 4,"), moved)
+    check("facts: everything read is said", done.contains("He has read every place he can get to."), done)
+
     // 3-layer snapshot: walls (including wall-mounted TV), live moved container, blocked places, segment hot-zone path, size tags, non-first Enrico, and per-line cross-round memory
     var walledRoom = RoomLayout()
     walledRoom.walls = [Segment2D(a: [2, -2], b: [2, 2]), Segment2D(a: [-2, 2], b: [2, 2])]

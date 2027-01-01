@@ -101,6 +101,7 @@ enum TeamFacts {
         var limit: Double
     }
 
+    static let sameSpot: Float = 0.3                        // closer than this he'd read the same number again, m
     private static let near: Float = 1.5                    // a reading this close to a thing is "near" it, m
 
     /// Full 3-layer snapshot formatter (Blueprint + Live RoundState + Cross-round Memory).
@@ -135,6 +136,14 @@ enum TeamFacts {
                 return "only walked past, highest \(micro(rate)), \(DoseWords.level(rate))\(extra)"
             }
             return "not read"
+        }
+        // Otherwise he offers "a bit closer to the wall", and can only measure the same spot again
+        if let at = enricoAt, !things.isEmpty, !state.meterDead {
+            facts.append("Enrico can only stop beside things on the MAP, never at a wall, a corner or a few steps over."
+                         + (stops.last.map { simd_distance($0.at, at) < sameSpot } == true ? " Where he stands now is measured already: measuring here again gives the same number." : ""))
+            let left = blueprint.items.filter { i in !i.blocked && !runtimeBlocked.contains(i.name) && !stops.contains { $0.names.contains(i.name) } }
+                .sorted { simd_distance($0.spot, at) < simd_distance($1.spot, at) }
+            facts.append(left.isEmpty ? "He has read every place he can get to." : "Closest to him that he hasn't stopped at yet: \(left.prefix(4).map(\.name).joined(separator: ", ")).")
         }
         if let near = state.containerNear {
             facts.append("The container is by \(near)." + (state.containerShut ? " The source is inside, with the lid on." : ""))

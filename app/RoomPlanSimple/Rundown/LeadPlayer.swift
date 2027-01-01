@@ -79,7 +79,7 @@ import simd
     private static let tongs: Float = 1.1                   // how far they reach, m
     private static let pickUp = 3.0                         // s
     private var empty: [String] = [], noWay: [String] = []  // where Leona found nothing, and what nobody could walk up to
-    private static let sameSpot: Float = 0.3                // closer than this he'd read the same number again, m
+    private static let sameSpot = TeamFacts.sameSpot        // closer than this he'd read the same number again, m
     private static let questionable = 500.0                 // µSv/h: Leona asks before she walks through this
 
     init?(scan folder: URL, objects: [ScannedObject], tags: [Tag], equipment: [EquipmentPlacement], floorY: Float, door from: SIMD2<Float>) {
@@ -600,7 +600,7 @@ import simd
     private func teamKnows() -> [String] {
         func doing(_ m: Teammate) -> String {
             if m.isGone { return "went home, can't help anymore" }
-            var what = m.steps.isEmpty ? "waiting" : m.steps.contains { if case .walk = $0 { return true }; return false } ? "on the way to \(m.place.map(said) ?? "the place they were sent")" : "busy"
+            var what = m.steps.isEmpty ? "waiting, finished with every earlier order" : m.steps.contains { if case .walk = $0 { return true }; return false } ? "on the way to \(m.place.map(said) ?? "the place they were sent")" : "busy"
             let measures = m.steps.flatMap { step -> [String] in if case .measure(let names) = step { return names }; return [] }
             if !measures.isEmpty {
                 what = "busy, still to measure in this order: \(measures.joined(separator: ", "))"
@@ -1146,7 +1146,7 @@ import simd
             guard session.meterDied == nil else { say(m, "I can't. My meter is dead."); return }
             session.readings.append(.init(t: clock, at: m.at, rate: here))
             let isSame = stops.last.map { simd_distance($0.at, m.at) < Self.sameSpot && abs($0.rate - here) <= here * 0.05 } ?? false
-            stops.append(.init(names: names, at: m.at, rate: here))
+            stops.append(.init(names: names.isEmpty && isSame ? stops.last?.names ?? [] : names, at: m.at, rate: here))     // still beside the same thing
             let whereText = names.isEmpty ? "Here" : "At \(ListFormatter.localizedString(byJoining: names.map(said)))"
             say(m, isSame ? "\(whereText) I'm in the same spot as before, so it's the same reading: \(perHour(here))." : "\(whereText), the meter reads \(perHour(here)). That's \(DoseWords.level(here)).")
         case .out:

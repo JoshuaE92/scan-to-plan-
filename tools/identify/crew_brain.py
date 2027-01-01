@@ -18,7 +18,7 @@ TIME = 9.0                                              # seconds for all tries 
 resting = {}                                            # model -> when its free limit is over
 CALL = "call: the leader says where the source is as the final answer (\"it's in the oven\"), not as a guess or a plan. Only this ends the round."
 QUIET = ("The leader said nothing now: a job just got done and it's quiet. No orders. One person speaks: what the new reading tells the team, in plain words, "
-         "and one useful next step as a question. Don't repeat the number. With a single reading there is nothing to compare yet: don't call it the highest, or the lowest. "
+         "and one useful next step as a question. If that step is another reading, name the place: one FACTS lists as not stopped at yet. Don't repeat the number. With a single reading there is nothing to compare yet: don't call it the highest, or the lowest. "
          "With more, compare it with the HIGHEST, and never call another place the highest. Don't ask for permission to do what the leader already asked for.")
 
 
