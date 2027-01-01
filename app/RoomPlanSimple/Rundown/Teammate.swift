@@ -14,7 +14,7 @@ import simd
 
 @MainActor final class Teammate {
     enum Role { case surveyor, extractor, hauler }
-    enum Step { case say(String), walk([SIMD2<Float>], String), measure, take(String), putDown, grabCart, leaveCart, out }
+    enum Step { case say(String), walk([SIMD2<Float>], String), measure(String?), take(String), putDown, grabCart, leaveCart, out }
 
     let name: String, role: Role, figure: PersonFigure
     var steps: [Step] = [], next = 1, busyUntil = 0.0

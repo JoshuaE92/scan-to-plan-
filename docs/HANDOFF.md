@@ -20,6 +20,7 @@ Work happens on the branch `lead-the-team`. It holds everything newest: Lead the
   - **Free limit:** about 8,000 tokens a minute and 100 requests a day per model, so a long evening of playing can run into it.
   - **To play with the AI:** in `tools/identify`, run `qwen_server.py` with the lab's Python (`~/Projects/scan-to-plan-lab/.venv/bin/python`), phone on the same Wi-Fi. Key: `GROQ_API_KEY` in `app/.env`, never committed. Words and object names go to Groq, no photos.
   - **Checked:** Mac tests; one round in the simulator (order, plan, answers, and the way back to plain words when the server was off). A plan with several stops only straight against the server. **Not yet:** on the phone, by voice.
+- **In step with the voice** (Antigravity, after a playtest Dec 31; `move()` and `speakUp()` in `LeadPlayer.swift`): Enrico waits for the voice before the next walk or reading, 12 seconds at most, and says which thing a reading belongs to. Not when leaving or carrying the source. Nobody speaks up while someone talks or Joshua is using the mic: 3 s of quiet for a comment on the plan, 25 s for a nudge. `crew_talk.txt`: only Enrico measures, and a broad sweep skips places already read. Checked: Mac tests and phone build, not heard on the phone yet.
 - **Going around makes sense now** (`CrewFloor.swift`): people stop on the near side of a thing, not behind the wall it stands against (a real bug; probably what Joshua saw, not proven). If the walk is still long, they say why: a wall, a thing in the way, or a gap that is too tight.
 
 ## What "Lead the team" is

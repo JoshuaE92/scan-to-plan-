@@ -499,14 +499,14 @@ import simd
 
     /// When it's been quiet for a while, someone speaks up. Each thing only once, and always about what's really going on
     private func speakUp() {
-        guard asked == nil, thinking == nil, crew.allSatisfy(\.steps.isEmpty) else { return }
+        guard asked == nil, thinking == nil, !box.isBusy, !Narrator.shared.isTalking, crew.allSatisfy(\.steps.isEmpty) else { return }
         // Something new was measured and you have a plan: someone says what it means for the plan. Then it's up to you
-        if let link = MacLink.saved, clock >= noAIUntil, !plan.isEmpty, readings > toldQuietly, clock - lastSpoke > 6, !box.isBusy, !Narrator.shared.isTalking {
+        if let link = MacLink.saved, clock >= noAIUntil, !plan.isEmpty, readings > toldQuietly, clock - lastSpoke > 3 {
             toldQuietly = readings
             think(link, "") {}
             return
         }
-        guard session.meterDied == nil || clock - lastSpoke > 20, clock - lastSpoke > 14 else { return }
+        guard clock - lastSpoke > 25 else { return }
         func once(_ key: String) -> Bool { alreadyAsked.insert(key).inserted }
         let top = known.max { $0.rate < $1.rate }, things = places.filter { !["Door", "Container"].contains($0.kind) }
         func closest(_ p: SIMD2<Float>) -> CrewPlace? { things.min { simd_distance($0.spot, p) < simd_distance($1.spot, p) } }
@@ -797,7 +797,7 @@ import simd
                     if back.last == "going to \(said(name))" { back.removeLast() }       // "go to the sink and measure it" is one thing
                     back.append("going to \(said(name)) to take a reading")
                 } else { back.append("measuring here") }
-                todo.append(.measure)
+                todo.append(.measure(name))
             case .call(let name):
                 if mission.goal != .bringOut { why(m, name, isAnswer: mission.goal == .find) } else { lastPlace = name; say(m, "Copy, \(said(name)). Tell Leona to get it when you're sure.") }
                 return
@@ -1045,6 +1045,7 @@ import simd
             if case .walk(let way, _)? = enrico.steps.first { if enrico.walk(way, dt * 0.6) { enrico.steps = [] } } else if demoReading { enrico.pose(moving: false) } else { enrico.stand(you, wave: hand(enrico)) }
         case .lead:
             clock += dt
+            if Narrator.shared.isTalking || box.isBusy { lastSpoke = clock }
             for m in crew where phase == .lead { move(m, now, dt, you) }
             guard phase == .lead else { return }
             if clock - (session.frames.last?.t ?? -1) >= LeadSession.every { session.frames.append(frameNow) }
@@ -1053,7 +1054,16 @@ import simd
     }
 
     private func move(_ m: Teammate, _ now: Double, _ dt: Double, _ you: SIMD3<Float>) {
-        let here = hidden.rate(at: m.at), isWaiting = now < m.busyUntil && m.reaching == nil
+        // Keep multi-stop readings and walks in step with the voice, unless someone is leaving or carrying the source
+        let isLeaving = m.overLimit || m.isGone || m.steps.contains { if case .out = $0 { return true }; return false }
+        let holdingForVoice: Bool = {
+            guard !muted, Narrator.shared.isTalking, !isLeaving, !m.isCarrying, let first = m.steps.first else { return false }
+            switch first {
+            case .measure, .walk: return m.busyUntil > 0 && now < m.busyUntil + 12      // never forever: a phone call can cut the voice off
+            default: return false
+            }
+        }()
+        let here = hidden.rate(at: m.at), isWaiting = (now < m.busyUntil || holdingForVoice) && m.reaching == nil
         let isWorking = !isWaiting && !m.steps.isEmpty || m.reaching != nil && !m.isCarrying
         // Work counts ten times faster than real time, so what you choose shows. While they wait for you, it's real time: thinking is fine
         if !m.isOut { m.dose += here * dt / 3600 * (isWorking ? 10 : 1) }
@@ -1067,15 +1077,17 @@ import simd
                 if let way = way(from: m.at, to: door), way.count > 1 { m.steps = [.walk(way, ""), .out] } else { m.steps = [.out] }
             }
         }
-        guard now >= m.busyUntil, let step = m.steps.first else { m.stand(you); return }
+        guard now >= m.busyUntil, !holdingForVoice, let step = m.steps.first else { m.stand(you); return }
         switch step {
         case .say(let text): m.steps.removeFirst(); say(m, text)
-        case .measure:
+        case .measure(let place):
             m.steps.removeFirst()
             readings += 1
+            m.busyUntil = now + 1.2
             guard session.meterDied == nil else { say(m, "I can't. My meter is dead."); return }
             session.readings.append(.init(t: clock, at: m.at, rate: here))
-            say(m, "\(sv(here)) an hour here. That's \(DoseWords.level(here)).")
+            let whereText = place.map { "At \(said($0)), " } ?? ""
+            say(m, "\(whereText)\(sv(here)) an hour. That's \(DoseWords.level(here)).")
         case .out:
             m.steps.removeFirst(); m.isOut = true
             say(m, "I'm out. I took \(sv(m.dose)).")
@@ -1104,6 +1116,7 @@ import simd
             say(m, "It's in the container. Lid's on.")
             if mission.goal == .bringOut { finish(found: true, "It's in the container.") }
         case .walk(let way, let to):
+            m.busyUntil = 0
             if let end = way.last { marker.isEnabled = true; marker.position = [end.x, 0, end.y] }
             let isThere = m.walk(way, dt)
             if m.isCarrying { hold(m) }
