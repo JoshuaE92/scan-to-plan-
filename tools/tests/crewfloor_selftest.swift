@@ -67,6 +67,26 @@ let tap = P(2.03, 4.07)
 check("a tap on open floor stays where you tapped", simd_distance(at(fm, fm.standing(by: tap, from: P(7, 1))!), tap) < 0.08)
 check("nothing within 1.5 m: no", fm.standing(by: P(20, 20)) == nil)
 
+// ---- Several stops: finish one side before walking around (Joshua's round, Dec 31: cabinet, across a tight gap, and back again)
+one.objects = [thing(4, 1.5, 1, 2.9), thing(4, 4.4, 1, 2.7)]                // a row with a 10 cm gap. The only way around is at the far end
+let fr = floor(one, from: P(3, 1))
+func walked(_ f: CrewFloor, _ stops: [P], from: P) -> Float {
+    var at = from, sum: Float = 0
+    for s in stops { let w = f.way(from: at, to: f.standing(by: s, from: at)!)!; sum += CrewFloor.long(w); at = w.last! }
+    return sum
+}
+let here = P(3, 1), sides = [P(3, 2), P(5, 2), P(3, 4), P(5, 4)]            // here, across, here, across
+let trip = fr.round(sides, from: here), sorted = trip.order.map { sides[$0] }
+check("several stops: this side first, then around once", trip.order == [0, 2, 3, 1], "\(trip.order)")
+check("that's a lot less walking", walked(fr, sorted, from: here) < walked(fr, sides, from: here) * 0.6, "\(walked(fr, sorted, from: here)) m, was \(walked(fr, sides, from: here)) m")
+check("the end is where they stand", simd_distance(trip.end, P(5, 2)) < 0.1)
+check("can't get to one: it comes last, nothing is lost", fr.round([P(20, 20), P(3, 4), P(3, 2)], from: here).order == [2, 1, 0])
+check("no stops, one stop", fr.round([], from: here).order.isEmpty && fr.round([P(3, 2)], from: here).order == [0])
+let many = (0..<14).map { P(1 + Float($0 % 2) * 6, 0.5 + Float($0 / 2) * 0.7) }, began = Date()
+check("14 stops: all of them, once", fr.round(many, from: here).order.sorted() == Array(0..<14))
+_ = fr.round(Array(many.prefix(9)), from: here)
+print("      14 and 9 stops took \(Int(Date().timeIntervalSince(began) * 1000)) ms")
+
 // ---- The diary
 let dir = FileManager.default.temporaryDirectory.appendingPathComponent("playlog-\(UUID().uuidString)")
 for k in 0..<33 { PlayLog(in: dir, at: Date(timeIntervalSince1970: Double(k) * 60)).add(0, "ROUND", "\(k)") }

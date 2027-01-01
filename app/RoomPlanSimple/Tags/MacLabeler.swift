@@ -39,7 +39,10 @@ struct TeamTalk: Encodable {
 
 /// What they do and say
 struct TeamReply: Decodable {
-    struct Order: Decodable { let who, `do`: String, place: String? }
+    struct Order: Decodable {
+        let who, `do`: String, place: String?
+        let group: Int?                 // the same number = any order will do, so our code picks the shortest walk. nil = the leader's order
+    }
     struct Say: Decodable { let who, text: String }
     let orders: [Order], say: [Say], plan: String
     let remember: String?               // optional short note saved for future rounds

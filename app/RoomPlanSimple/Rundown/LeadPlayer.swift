@@ -662,7 +662,7 @@ import simd
     private func carryOut(_ reply: TeamReply, _ words: String) {
         var lines: [(who: Teammate, text: String)] = reply.say.compactMap { s in crew.first { $0.name == s.who }.map { ($0, s.text) } }
         var each: [(who: Teammate, orders: [CrewOrder])] = []
-        for o in reply.orders {
+        for o in shortestWalk(reply.orders) {
             // Enrico has the meter: wherever you send him, you want to know what it reads
             let what = o.do == "go" && o.who == enrico.name && !["Door", "Container"].contains(o.place) ? "measure" : o.do
             guard let who = crew.first(where: { $0.name == o.who }), let orders = CrewWords.orders([(what, o.place)], places: places) else { continue }
@@ -681,6 +681,21 @@ import simd
             take(e.who, e.orders, line: mine.isEmpty ? nil : mine)
         }
         for l in lines where !l.who.isGone { spokenTo = l.who; say(l.who, l.text) }
+    }
+
+    /// "Everything over there": the AI says which places, our code which one first, because only it knows the gaps nobody fits through.
+    /// Places you named yourself stay in your order
+    private func shortestWalk(_ orders: [TeamReply.Order]) -> [TeamReply.Order] {
+        var left = orders[...], sorted: [TeamReply.Order] = [], at = Dictionary(uniqueKeysWithValues: crew.map { ($0.name, $0.at) })
+        while let first = left.first {
+            let same = first.group == nil ? left.prefix(1) : left.prefix { $0.group == first.group && $0.who == first.who }
+            left = left.dropFirst(same.count)
+            let spots = same.compactMap { o in places.first { $0.name == o.place }?.spot }
+            guard let from = at[first.who], spots.count == same.count else { sorted += same; continue }
+            let trip = ground.round(spots, from: from), stops = Array(same)
+            sorted += trip.order.map { stops[$0] }; at[first.who] = trip.end
+        }
+        return sorted
     }
 
     // MARK: Without AI: plain words

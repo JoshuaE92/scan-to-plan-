@@ -50,14 +50,14 @@ def to_reply(text, job):
     known, orders, say = {p.lower(): p for p in job["places"]}, [], []
     items = lambda name: [x for x in answer.get(name) or [] if isinstance(x, dict)] if isinstance(answer.get(name) or [], list) else []
     flat = []
-    for o in items("orders") if job["said"].strip() else []:        # one order can name several places. The app gets one for each
+    for k, o in enumerate(items("orders") if job["said"].strip() else []):       # one order can name several places. The app gets one for each, and picks the shortest walk in a group
         several = o.get("places") if isinstance(o.get("places"), list) else [o.get("place")]
-        flat += [{**o, "place": p} for p in several or [None]]
+        flat += [{**o, "place": p, "group": k if len(several) > 1 else None} for p in several or [None]]
     for o in flat:
         who, do, place = PEOPLE.get(str(o.get("who")).lower()), o.get("do"), o.get("place")
         place = None if place in (None, "", "null") else known.get(str(place).lower(), False)
         if not who or do not in DO or place is False or do in NEEDS_PLACE and not place: raise ValueError("an order that can't be carried out")
-        orders.append({"who": who, "do": do, "place": place if do in NEEDS_PLACE | {"measure", "take"} else None})
+        orders.append({"who": who, "do": do, "place": place if do in NEEDS_PLACE | {"measure", "take"} else None, **({"group": o["group"]} if o["group"] is not None else {})})
     for s in items("say"):
         who, words = PEOPLE.get(str(s.get("who")).lower()), s.get("text")
         if who and isinstance(words, str) and words.strip(): say.append({"who": who, "text": one_line(words, 300)})

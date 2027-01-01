@@ -3,6 +3,7 @@ Scan-to-Plan addition: where someone on your team stands, which way they walk, a
 
     standing(by:)    the floor next to a thing, on ITS side of the wall, and the side that's the shortest walk
     way(from:to:)    the shortest walk there
+    round(_:from:)   several stops: which one first, so they finish one side before they walk around to the other
     detour(of:)      nil when it's about direct. Otherwise what's in the way: a wall, a thing, or a gap that's too tight
 Pure geometry, tested on the Mac.
 */
@@ -35,14 +36,20 @@ struct CrewFloor {
     /// Floor they can walk to, right next to `spot`. Never behind a wall when there's floor on the same side.
     /// Several sides are about as close: the one that's the shortest walk from `from`. nil = they can't get within 1.5 m
     func standing(by spot: SIMD2<Float>, from: SIMD2<Float>? = nil) -> (col: Int, row: Int)? {
-        if let c = grid.cell(of: spot), reachable[c.row * grid.width + c.col] { return c }
+        shortest(sides(of: spot), within: 0.4, from: from)
+    }
+
+    /// All the floor that counts as next to `spot`, with how far from it
+    private func sides(of spot: SIMD2<Float>) -> [(i: Int, d: Float)] {
+        if let c = grid.cell(of: spot), reachable[c.row * grid.width + c.col] { return [(c.row * grid.width + c.col, 0)] }
         let near = reachable.indices.filter { reachable[$0] }.map { (i: $0, d: simd_distance(center($0), spot)) }.filter { $0.d < Self.reach }
         // The middle of a thin thing on a wall can lie right on the wall's line, so the last 10 cm don't count
         let sameSide = near.filter { n in
             let p = center(n.i)
             return room.wallsCrossed(from: p, to: spot + (p - spot) * min(0.1 / max(n.d, 0.1), 1)) == 0
         }
-        return shortest(sameSide.isEmpty ? near : sameSide, within: 0.4, from: from)
+        let good = sameSide.isEmpty ? near : sameSide, closest = good.map(\.d).min() ?? 0
+        return good.filter { $0.d <= closest + 0.4 }
     }
 
     /// Where Leona stands to pick something up: as far away as her tongs reach, with no wall in between
@@ -54,11 +61,51 @@ struct CrewFloor {
         return shortest(good, within: 0.05, from: from)
     }
 
+    /// Several stops in any order: the order with the least walking in total, by the ways they can really walk, not straight lines.
+    /// Gives the positions in `spots`, and where they end up. What they can't get to comes last. As short either way = the order it came in
+    func round(_ spots: [SIMD2<Float>], from: SIMD2<Float>) -> (order: [Int], end: SIMD2<Float>) {
+        struct Trip { var meters: Double, order: [Int], at: Int }
+        guard let start = grid.nearestFreeCell(to: from) else { return (Array(spots.indices), from) }
+        let sides = spots.map(sides(of:)), can = spots.indices.filter { !sides[$0].isEmpty }, cant = spots.indices.filter { sides[$0].isEmpty }
+        var walks: [Int: [Double]] = [:]                        // from a cell -> meters to everywhere. Many trips pass the same few cells
+        func longer(_ t: Trip, by k: Int) -> Trip? {
+            let meters = walks[t.at] ?? grid.walkingMeters(from: cell(t.at))
+            walks[t.at] = meters
+            guard let stop = nearest(sides[k], meters), meters[stop].isFinite else { return nil }
+            return Trip(meters: t.meters + meters[stop], order: t.order + [k], at: stop)
+        }
+        let here = Trip(meters: 0, order: [], at: start.row * grid.width + start.col)
+        var best: Trip? = here
+        if can.count <= 9 {
+            // Every set of stops done so far, and which was last: only the shortest trip for each goes on
+            var trips = [here]
+            for _ in can {
+                var next: [[Int]: Trip] = [:]
+                for t in trips { for k in can where !t.order.contains(k) {
+                    guard let n = longer(t, by: k) else { continue }
+                    let key = t.order.sorted() + [k]
+                    if let old = next[key], old.meters < n.meters + 0.01 && (old.meters < n.meters - 0.01 || old.order.lexicographicallyPrecedes(n.order)) { continue }
+                    next[key] = n
+                } }
+                trips = Array(next.values)
+            }
+            best = trips.min { abs($0.meters - $1.meters) > 0.01 ? $0.meters < $1.meters : $0.order.lexicographicallyPrecedes($1.order) }
+        } else {
+            // Too many to try them all: always the nearest one next
+            while let t = best, t.order.count < can.count { best = can.filter { !t.order.contains($0) }.compactMap { longer(t, by: $0) }.min { $0.meters < $1.meters } }
+        }
+        guard let best else { return (Array(spots.indices), from) }
+        return (best.order + cant, best.order.isEmpty ? from : center(best.at))
+    }
+
     private func shortest(_ all: [(i: Int, d: Float)], within slack: Float, from: SIMD2<Float>?) -> (col: Int, row: Int)? {
         guard let best = all.min(by: { $0.d < $1.d }) else { return nil }
         guard let from, let start = grid.nearestFreeCell(to: from) else { return cell(best.i) }
-        let meters = grid.walkingMeters(from: start)
-        return all.filter { $0.d <= best.d + slack }.min { (meters[$0.i] + Double($0.d), $0.i) < (meters[$1.i] + Double($1.d), $1.i) }.map { cell($0.i) }
+        return nearest(all.filter { $0.d <= best.d + slack }, grid.walkingMeters(from: start)).map(cell)
+    }
+
+    private func nearest(_ all: [(i: Int, d: Float)], _ meters: [Double]) -> Int? {
+        all.min { (meters[$0.i] + Double($0.d), $0.i) < (meters[$1.i] + Double($1.d), $1.i) }?.i
     }
 
     func way(from: SIMD2<Float>, to end: (col: Int, row: Int)) -> [SIMD2<Float>]? {
