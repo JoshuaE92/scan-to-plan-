@@ -18,7 +18,7 @@ TIME = 9.0                                              # seconds for all tries 
 resting = {}                                            # model -> when its free limit is over
 CALL = "call: the leader says where the source is as the final answer (\"it's in the oven\"), not as a guess or a plan. Only this ends the round."
 QUIET = ("The leader said nothing now: a job just got done and it's quiet. No orders. One person speaks: what the new reading means for the plan, "
-         "and offers the next step as a question. Don't repeat the number.")
+         "and offers the next step as a question. Don't repeat the number. Compare it with the HIGHEST so far; never call another place the highest.")
 
 
 def one_line(text, longest): return " ".join(str(text).split())[:longest]
@@ -35,7 +35,7 @@ def key():
 def instructions(job):
     quiet = not job["said"].strip()
     fill = {"goal": one_line(job["goal"], 120), "limit": one_line(job["limit"], 12), "places": ", ".join(one_line(p, 40) for p in job["places"][:80]),
-            "facts": "\n".join(one_line(f, 400) for f in job["facts"][:30]), "plan": one_line(job["plan"], 600) or "none yet",
+            "facts": "\n".join(one_line(f, 400) for f in job["facts"][:120]), "plan": one_line(job["plan"], 600) or "none yet",
             "talk": "\n".join(one_line(t, 300) for t in job["talk"][-16:]) or "(nothing yet)", "said": "(quiet)" if quiet else one_line(job["said"], 600),
             "quiet": QUIET if quiet else "", "call": CALL if job.get("mustCall") else ""}
     return re.sub(r"\{(goal|limit|places|facts|plan|talk|said|quiet|call)\}", lambda m: fill[m.group(1)], (HERE / "crew_talk.txt").read_text())
@@ -62,7 +62,7 @@ def to_reply(text, job):
 
 
 def ask_groq(model, prompt, seconds):
-    body = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_completion_tokens": 1200, "temperature": 0.4,
+    body = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_completion_tokens": 800, "temperature": 0.4,
             "response_format": {"type": "json_object"}, "reasoning_effort": "none" if "qwen" in model else "low"}
     request = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", json.dumps(body).encode(),
                                      {"Authorization": f"Bearer {key()}", "Content-Type": "application/json", "User-Agent": "python-client/1.0"})

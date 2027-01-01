@@ -157,8 +157,8 @@ extension String {
 }
 
 enum DoseWords {
-    static let raised = 50.0, high = 1000.0                 // µSv/h
-    static func level(_ rate: Double) -> String { rate > high ? "high" : rate > raised ? "raised" : "low" }
+    static let medium = 50.0, high = 1000.0                 // µSv/h
+    static func level(_ rate: Double) -> String { rate > high ? "high" : rate > medium ? "medium" : "low" }
     /// "1,000 µSv (100 mrem)"
     static func limit(_ microSv: Double) -> String { "\(whole(microSv)) µSv (\(whole(microSv / 10)) mrem)" }
     static func whole(_ v: Double) -> String {

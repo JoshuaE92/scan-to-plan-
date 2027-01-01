@@ -96,7 +96,7 @@ import UIKit
     func show(_ people: [Person], limit: Double, isTight: Bool = false) {
         isHidden = false
         if !big.isHidden { big.isHidden = true }
-        set(title, "Dose in µSv · SIMULATED", Self.quiet)
+        set(title, "Dose taken, in µSv · SIMULATED", Self.quiet)
         var danger = false
         for (r, p) in zip(rows, people) {
             let status = TeamStatus.dose(p.dose, of: limit), color = Self.color(status, else: .white)
@@ -110,7 +110,7 @@ import UIKit
             let meterColor = Self.color(p.meterStatus, else: .white), hidesMeter = isTight || p.meter == nil
             if isTight, let meter = p.meter { set(r.doing, meter, meterColor) } else { set(r.doing, p.doing, Self.quiet) }
             if r.meter.isHidden != hidesMeter { r.meter.isHidden = hidesMeter }
-            set(r.meter, p.meter.map { "Meter: " + $0 } ?? "", meterColor)
+            set(r.meter, p.meter.map { "Reading here: " + $0 } ?? "", meterColor)
             let spoken = "\(p.name), \(p.doing), dose \(r.dose.text ?? "") microsieverts" + (status == .danger ? ", close to the limit" : "") + (p.meter.map { ", meter \($0)" } ?? "")
             if r.accessibilityLabel != spoken { r.accessibilityLabel = spoken }
         }

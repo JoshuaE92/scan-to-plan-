@@ -18,7 +18,7 @@ final class HelpViewController: UITableViewController {
         ("What the words mean", [
             ("rays", "µSv and µSv/h", "Microsieverts: how much radiation dose a person gets. Per hour (µSv/h) is how fast. 10 µSv is 1 mrem."),
             ("person.badge.clock", "Limit", "The most one person may get in one job. The app starts with 1,000 µSv (100 mrem) as an example. Your team sets the real one."),
-            ("thermometer.medium", "Low, raised, high", "Raised is above 50 µSv/h and high is above 1,000 µSv/h, the levels DOE uses to mark areas. Low doesn't mean safe."),
+            ("thermometer.medium", "Low, medium, high", "Medium is above 50 µSv/h and high is above 1,000 µSv/h, the levels DOE uses to mark areas. Low doesn't mean safe."),
             ("square.stack.3d.up", "Floor colors", "They compare places in this room: red is its highest estimate, green its lowest. Green doesn't mean safe."),
         ]),
         ("Good to know", [

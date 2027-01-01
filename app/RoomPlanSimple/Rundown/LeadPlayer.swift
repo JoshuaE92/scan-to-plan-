@@ -60,6 +60,7 @@ import simd
     private var path: [SIMD2<Float>] = [], lastDot: SIMD2<Float>?
     private var readings = 0, wrongTries = 0, reasons: [(place: String, why: String)] = [], explained: Set<String> = []
     private var known: [LeadSession.Reading] { session.readings }
+    private var stops: [TeamFacts.Stop] = []                // where Enrico stopped to read the meter
     private var lastTick = CACurrentMediaTime(), waveFrom: Double?, waves: [String: Double] = [:], demoReading = false
     private static let mutedKey = "rundownMuted"            // the same switch as the Rundown's
     private var muted = UserDefaults.standard.bool(forKey: mutedKey), hasVoice = false, line = ""
@@ -75,6 +76,8 @@ import simd
     private static let near: Float = 1.2                    // naming the thing right next to it counts too, m
     private static let tongs: Float = 1.1                   // how far they reach, m
     private static let pickUp = 3.0                         // s
+    private var empty: [String] = [], noWay: [String] = []  // where Leona found nothing, and what nobody could walk up to
+    private static let sameSpot: Float = 0.3                // closer than this he'd read the same number again, m
     private static let questionable = 500.0                 // µSv/h: Leona asks before she walks through this
 
     init?(scan folder: URL, objects: [ScannedObject], tags: [Tag], equipment: [EquipmentPlacement], floorY: Float, door from: SIMD2<Float>) {
@@ -254,7 +257,7 @@ import simd
 
     private func brief(_ page: Int) {
         phase = .briefing
-        let titles = ["Your job", "This room", "Distance", "Walls", "Your team", "How to lead"]
+        let titles = ["Your job", "This room", "Distance", "Walls", "Two numbers", "Your team", "How to lead"]
         guard page < titles.count else { startLeading(); return }
         demoReading = false; ball.isEnabled = false; signs.isEnabled = page < 2 || page > 3
         hidden.isShut = true; waveFrom = nil; waves = [:]
@@ -320,6 +323,17 @@ import simd
                       show([words("Just as close, but the wall stops about \(stopped)% of it. So low can mean far away, or behind a wall."), PlanCard.button("Next", main: true, ask)])
                   }])
         case 4:
+            show([words("You'll hear two numbers. The reading is how strong the radiation is where Enrico stands, per hour. Use it to find the source: a higher reading usually means he's closer."),
+                  words("The dose is how much someone has taken so far. It's in the top right corner, next to the limit of \(DoseWords.whole(mission.limit)). Use it to keep them safe: it only goes up."),
+                  words("Think of a car. The reading is the speed, the dose is how far you've driven."),
+                  PlanCard.button("Next", main: true) { [weak self] in
+                      guard let self else { return }
+                      let example = 300.0
+                      show([words("Enrico sums up each reading in one word."),
+                            words("Low: up to \(DoseWords.whole(DoseWords.medium)) an hour. Medium: up to \(DoseWords.whole(DoseWords.high)). Don't stay longer than you need. High: above that. Get out fast."),
+                            words("For example, at \(DoseWords.whole(example)) an hour someone reaches your limit in \(TeamFacts.time(left: self.mission.limit, at: example)). While they walk or work, this exercise counts the dose ten times faster, so your choices show."), next])
+                  }])
+        case 5:
             waveFrom = CACurrentMediaTime()
             show([words("Enrico has the meter. He goes exactly where you say, the shortest way, even if it's a bad idea."),
                   words("Leona has the tongs. \(mission.goal == .find ? "She doesn't need them today." : "Only she can bring the source out.") She wants to know why."),
@@ -382,7 +396,7 @@ import simd
         box3D.lid.position = [0, 0.62, 0]
         for layer in [trail, reveal, pathLayer] { layer.children.removeAll() }
         plan = ""; noAIUntil = 0; toldQuietly = 0
-        path = []; lastDot = nil; readings = 0; wrongTries = 0; reasons = []; explained = []; asked = nil; lastPlace = nil; spokenTo = enrico
+        path = []; lastDot = nil; readings = 0; stops = []; empty = []; noWay = []; wrongTries = 0; reasons = []; explained = []; asked = nil; lastPlace = nil; spokenTo = enrico
         for m in crew { m.clear(); m.dose = 0; m.isOut = false; m.isCarrying = false; m.isPushing = false; m.isGone = false; m.overLimit = false; m.warned = false; m.place = nil; m.reaching = nil; m.figure.root.isEnabled = true }
         lineUp()
         diary = PlayLog()
@@ -579,14 +593,18 @@ import simd
         func doing(_ m: Teammate) -> String {
             if m.isGone { return "went home, can't help anymore" }
             var what = m.steps.isEmpty ? "waiting" : m.steps.contains { if case .walk = $0 { return true }; return false } ? "on the way to \(m.place.map(said) ?? "the place they were sent")" : "busy"
+            let list = m.steps.flatMap { step -> [String] in if case .measure(let names) = step { return names }; return [] }
+            if !list.isEmpty { what = "busy, still to measure in this order: \(list.joined(separator: ", "))" }
             if m.isCarrying { what += ", carrying the source in the tongs" }
             if m.isPushing { what += ", pushing the container" }
             if m.overLimit { what += ", over the limit and has to stay out" }
             return what
         }
-        var all = TeamFacts.lines(crew.map { .init(name: $0.name, at: $0.at, doing: doing($0), dose: $0.dose, isOut: $0.isOut) }, readings: known, places: places, limit: mission.limit)
+        var all = TeamFacts.lines(crew.map { .init(name: $0.name, at: $0.at, doing: doing($0), dose: $0.dose, isOut: $0.isOut) }, readings: known, stops: stops, places: places, walls: room.walls, limit: mission.limit)
         let beside = places.filter { $0.kind != "Container" }.min { simd_distance($0.spot, containerSpot) < simd_distance($1.spot, containerSpot) }
         all.append("The container is by \(beside?.said ?? "the door")." + (hidden.isShut ? " The source is inside, with the lid on." : ""))
+        if !empty.isEmpty { all.append("Leona looked for the source here and it was not there: \(empty.joined(separator: ", ")).") }
+        if !noWay.isEmpty { all.append("No room to walk up to: \(noWay.joined(separator: ", ")).") }
         if session.meterDied != nil { all.append("Enrico's meter is dead. Its last reading may be wrong.") }
         if !path.isEmpty { all.append("The leader drew a path on the floor.") }
         all.append("The leader was last talking to \(spokenTo.name).")
@@ -753,7 +771,7 @@ import simd
         /// false = they can't get there, and say so
         func walk(to name: String, reaching: Bool = false) -> Bool {
             guard let place = places.first(where: { $0.name == name }), let way = way(from: from, to: place.spot, reaching: reaching) else {
-                jot("NO WAY", "\(m.name) to \(name)"); say(m, "I can't get to \(said(name)) from here. There isn't enough space to walk up to it."); return false
+                jot("NO WAY", "\(m.name) to \(name)"); if !noWay.contains(name) { noWay.append(name) }; say(m, "I can't get to \(said(name)) from here. There isn't enough space to walk up to it."); return false
             }
             let detour = ground.detour(of: way)
             jot("ROUTE", "\(m.name) to \(name): " + routeText(way, detour))
@@ -793,11 +811,16 @@ import simd
             case .measure(let name):
                 guard m.role == .surveyor else { say(m, "I don't have a meter. Enrico does."); return }
                 if let name {
-                    guard walk(to: name) else { return }
+                    // Already standing by this one too: one reading counts for both, instead of saying the same number twice
+                    if case .measure(let names)? = todo.last, !names.isEmpty, let spot = places.first(where: { $0.name == name })?.spot, let on = way(from: from, to: spot), long(on) < Self.sameSpot {
+                        if !names.contains(name) { todo[todo.count - 1] = .measure(names + [name]); back.append("checking \(said(name))") }
+                        continue
+                    }
+                    guard walk(to: name) else { if orders.count > 1 { continue }; return }         // one he can't reach doesn't cancel the rest
                     if back.last == "going to \(said(name))" { back.removeLast() }       // "go to the sink and measure it" is one thing
                     back.append("going to \(said(name)) to take a reading")
                 } else { back.append("measuring here") }
-                todo.append(.measure(name))
+                todo.append(.measure(name.map { [$0] } ?? []))
             case .call(let name):
                 if mission.goal != .bringOut { why(m, name, isAnswer: mission.goal == .find) } else { lastPlace = name; say(m, "Copy, \(said(name)). Tell Leona to get it when you're sure.") }
                 return
@@ -906,7 +929,7 @@ import simd
 
     private func report(_ m: Teammate) -> String {
         let by = places.min { simd_distance($0.spot, m.at) < simd_distance($1.spot, m.at) }?.said ?? "the door", rate = hidden.rate(at: m.at)
-        return "I'm by \(by). " + (m.role != .surveyor ? "" : session.meterDied != nil ? "My meter is dead. " : "Meter says \(sv(rate)) an hour, that's \(DoseWords.level(rate)). ") + "I've taken \(sv(m.dose)) so far."
+        return "I'm by \(by). " + (m.role != .surveyor ? "" : session.meterDied != nil ? "My meter is dead. " : "The meter reads \(perHour(rate)), that's \(DoseWords.level(rate)). ") + "My dose so far is \(sv(m.dose))."
     }
 
     private func said(_ name: String) -> String { places.first { $0.name == name }?.said ?? name.lowercased() }
@@ -935,6 +958,9 @@ import simd
 
     private func sv(_ v: Double) -> String { "\(v < 10 ? String(format: "%.1f", v) : DoseWords.whole(v)) µSv" }
 
+    /// What the meter reads. Without the unit, so it can't be mixed up with a dose: only a dose is said in microsieverts
+    private func perHour(_ rate: Double) -> String { "\(rate < 10 ? String(format: "%.1f", rate) : DoseWords.whole(rate)) an hour" }
+
     private var statusHeldUntil = 0.0
 
     private func showStatus() {
@@ -952,7 +978,7 @@ import simd
             let time = phase == .review ? replay : clock, isDead = session.meterDied.map { $0 <= time } ?? false
             panel.show(crew.map { m in
                 let hasMeter = m.role == .surveyor && phase != .briefing && !m.isOut, rate = hidden.rate(at: m.at)
-                return .init(name: m.name, doing: doing(m), dose: m.dose, meter: !hasMeter ? nil : isDead ? "dead" : "\(DoseWords.whole(rate)) µSv/h",
+                return .init(name: m.name, doing: doing(m), dose: m.dose, meter: !hasMeter ? nil : isDead ? "dead" : "\(DoseWords.whole(rate)) µSv/h, \(DoseWords.level(rate))",
                              meterStatus: hasMeter && !isDead ? TeamStatus.meter(rate) : .fine)
             }, limit: phase == .briefing ? mission.limit : session.limit, isTight: isTyping)
         }
@@ -1080,14 +1106,16 @@ import simd
         guard now >= m.busyUntil, !holdingForVoice, let step = m.steps.first else { m.stand(you); return }
         switch step {
         case .say(let text): m.steps.removeFirst(); say(m, text)
-        case .measure(let place):
+        case .measure(let names):
             m.steps.removeFirst()
             readings += 1
             m.busyUntil = now + 1.2
             guard session.meterDied == nil else { say(m, "I can't. My meter is dead."); return }
             session.readings.append(.init(t: clock, at: m.at, rate: here))
-            let whereText = place.map { "At \(said($0)), " } ?? ""
-            say(m, "\(whereText)\(sv(here)) an hour. That's \(DoseWords.level(here)).")
+            let isSame = stops.last.map { simd_distance($0.at, m.at) < Self.sameSpot && abs($0.rate - here) <= here * 0.05 } ?? false
+            stops.append(.init(names: names, at: m.at, rate: here))
+            let whereText = names.isEmpty ? "Here" : "At \(ListFormatter.localizedString(byJoining: names.map(said)))"
+            say(m, isSame ? "\(whereText) I'm in the same spot as before, so it's the same reading: \(perHour(here))." : "\(whereText), the meter reads \(perHour(here)). That's \(DoseWords.level(here)).")
         case .out:
             m.steps.removeFirst(); m.isOut = true
             say(m, "I'm out. I took \(sv(m.dose)).")
@@ -1096,7 +1124,7 @@ import simd
             guard let spot = places.first(where: { $0.name == name })?.spot else { m.steps = []; return }
             if m.reaching == nil { m.facing = simd_normalize(spot - m.at + SIMD2(1e-4, 0)); m.reaching = [spot.x, 0.8, spot.y]; m.busyUntil = now + Self.pickUp; m.pose(moving: false); return }
             m.steps = []
-            guard isRight(name) else { m.reaching = nil; wrongTries += 1; note(.app, "Leona went to \(said(name)), and it wasn't there"); say(m, "Nothing in \(said(name)). It isn't here."); return }
+            guard isRight(name) else { m.reaching = nil; wrongTries += 1; empty.append(name); note(.app, "Leona went to \(said(name)), and it wasn't there"); say(m, "Nothing in \(said(name)). It isn't here."); return }
             m.isCarrying = true; ball.isEnabled = true
             say(m, name == answer ? "Got it. Bringing it out." : "It's in \(said(answer)), right next to it. Got it. Bringing it out.")
             if let way = way(from: m.at, to: containerSpot) { m.steps = [.walk(way, ""), .putDown]; m.next = 1 }
@@ -1123,7 +1151,7 @@ import simd
             if m.isPushing { containerSpot = m.at + m.facing * 0.65; box3D.root.position = [containerSpot.x, 0, containerSpot.y] }
             if m.role == .surveyor, session.meterDied == nil {
                 dot(here, m.at)
-                if here > DoseWords.high, !m.warned { m.warned = true; note(.app, "Enrico walked into high radiation, \(sv(here)) an hour"); say(m, "It's high here, \(sv(here)) an hour. Still going, like you said.") }
+                if here > DoseWords.high, !m.warned { m.warned = true; note(.app, "Enrico walked into high radiation, \(sv(here)) an hour"); say(m, "It's high here, the meter reads \(perHour(here)). Still going, like you said.") }
             }
             if isThere {
                 m.steps.removeFirst(); m.next = 1; marker.isEnabled = false

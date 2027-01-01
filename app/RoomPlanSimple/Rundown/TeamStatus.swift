@@ -2,7 +2,7 @@
 Scan-to-Plan addition: when the numbers in the corner of "Lead the team" turn yellow and red (the panel itself: TeamStatusPanel.swift).
 
 A person's dose is held against the limit the trainer picked. Red comes BEFORE the limit, while there's still time to bring them out.
-Enrico's meter has no limit, so it uses the app's own words: low, raised (yellow), high (red).
+Enrico's meter has no limit, so it uses the app's own words: low, medium (yellow), high (red).
 
 Pure Foundation, so the Mac can check it. SIMULATED
 */
@@ -23,5 +23,5 @@ enum TeamStatus: Equatable {
     }
 
     /// `rate` in µSv/h
-    static func meter(_ rate: Double) -> TeamStatus { rate > DoseWords.high ? .danger : rate > DoseWords.raised ? .careful : .fine }
+    static func meter(_ rate: Double) -> TeamStatus { rate > DoseWords.high ? .danger : rate > DoseWords.medium ? .careful : .fine }
 }

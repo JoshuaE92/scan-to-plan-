@@ -154,7 +154,7 @@ check("footprint: transform places corners (x, z)", fp[0] == SIMD2(10, 20) && fp
 
 // --- Fixed colors, and finding the source from the readings alone (Dec 27) --------------
 check("colors are fixed levels: 4 green, 30 yellow, 500 orange, 2000 red", [4, 30, 500, 2000].map(DoseBands.band) == [0, 1, 2, 3])
-check("colors and words change at the same place", [50.0, 50.1, 1000, 1000.1].map { ["low", "raised", "high"][max(DoseBands.band($0) - 1, 0)] == DoseWords.level($0) }.allSatisfy { $0 })
+check("colors and words change at the same place", [50.0, 50.1, 1000, 1000.1].map { ["low", "medium", "high"][max(DoseBands.band($0) - 1, 0)] == DoseWords.level($0) }.allSatisfy { $0 })
 let hall: [[SIMD2<Float>]] = [[SIMD2(0, 0), SIMD2(10, 0), SIMD2(10, 8), SIMD2(0, 8)]]
 func survey(_ sources: [RadiationSource]) -> [Reading] {
     let loop = (0...280).map { i -> PathPoint in                    // once around the hall, 1 m from the walls
@@ -388,7 +388,7 @@ do {
     check("readings: damaged rows are left out and counted", good.count == 2 && SurveyFiles.damagedReadings(in: csv) == 5, "\(good.count) good, \(SurveyFiles.damagedReadings(in: csv)) damaged")
     try? FileManager.default.removeItem(at: csv)
 }
-check("words for a dose rate and a limit", DoseWords.level(8.8) == "low" && DoseWords.level(51) == "raised" && DoseWords.level(1001) == "high" && DoseWords.limit(1000) == "1,000 µSv (100 mrem)" && DoseWords.whole(1234567) == "1,234,567" && DoseWords.whole(999.7) == "1,000")
+check("words for a dose rate and a limit", DoseWords.level(8.8) == "low" && DoseWords.level(51) == "medium" && DoseWords.level(1001) == "high" && DoseWords.limit(1000) == "1,000 µSv (100 mrem)" && DoseWords.whole(1234567) == "1,234,567" && DoseWords.whole(999.7) == "1,000")
 let rtmp2 = FileManager.default.temporaryDirectory.appendingPathComponent("route-\(UUID().uuidString).json")
 try SurveyFiles.writeJSON(rf, to: rtmp2)
 let rtext = try String(contentsOf: rtmp2, encoding: .utf8)

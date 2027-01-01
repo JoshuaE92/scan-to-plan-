@@ -22,7 +22,7 @@ import simd
 enum DoseBands {
     static let edges: [Double] = [5, 50, 1000]              // µSv/h
     static let rgb: [SIMD3<Double>] = [RadiationBands.rgb[0], RadiationBands.rgb[2], RadiationBands.rgb[3], RadiationBands.rgb[4]]
-    static let words = ["low", "a little raised", "radiation area", "high radiation area"]
+    static let words = ["low", "still low", "radiation area", "high radiation area"]
     static func band(_ rate: Double) -> Int { edges.firstIndex { rate <= $0 } ?? rgb.count - 1 }
 }
 

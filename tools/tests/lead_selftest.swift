@@ -68,7 +68,7 @@ check("used: stays in 0...1 across negative, partial, full and over-limit doses"
       near(TeamStatus.used(80, of: 50), 1))
 check("used: limit 0 gives 1", near(TeamStatus.used(0, of: 0), 1) && near(TeamStatus.used(10, of: 0), 1))
 
-// DOE 10 CFR 835.2 thresholds in DoseWords: > 50 uSv/h raised (careful), > 1000 uSv/h high (danger)
+// DOE 10 CFR 835.2 thresholds in DoseWords: > 50 uSv/h medium (careful), > 1000 uSv/h high (danger)
 check("meter: 0 and 50 uSv/h are fine", TeamStatus.meter(0) == .fine && TeamStatus.meter(50) == .fine)
 check("meter: just over 50 uSv/h is careful", TeamStatus.meter(50.01) == .careful)
 check("meter: 1000 uSv/h is careful", TeamStatus.meter(1000) == .careful)
@@ -381,10 +381,23 @@ do {
     let team = [TeamFacts.Member(name: "Enrico", at: [4.2, 0], doing: "waiting", dose: 20, isOut: false), TeamFacts.Member(name: "Leona", at: [0, 0], doing: "waiting", dose: 0, isOut: true)]
     let empty = TeamFacts.lines(team, readings: [], places: places, limit: 50).joined(separator: "\n")
     check("facts: who is where, and their dose", empty.contains("Enrico: by the sofa, waiting. Dose 20 of 50 µSv.") && empty.contains("Leona: out of the room"), empty)
-    check("facts: nothing measured yet is said", empty.contains("No readings yet.") && empty.contains("Next to each other: Sofa and Table 1."), empty)
+    check("facts: nothing measured yet is said", empty.contains("No readings yet.") && empty.contains("Beside it: Table 1"), empty)
     let read = TeamFacts.lines(team, readings: [.init(t: 0, at: [4, 0.5], rate: 300), .init(t: 1, at: [4, 0.2], rate: 1500)], places: places, limit: 50).joined(separator: "\n")
-    check("facts: the highest reading near a thing, with the time each has left", read.contains("Reading near the sofa: 1,500 µSv/h, high. Time until the limit when standing there: Enrico about a minute, Leona about 2 minutes."), read)
-    check("facts: only what's far from every reading is unmeasured", read.contains("Not measured yet: Oven."), read)
+    check("facts: the highest reading near a thing, with the time each has left", read.contains("only walked past, highest 1,500, high, time until the limit there: Enrico about a minute, Leona about 2 minutes."), read)
+    check("facts: only what's far from every reading is unmeasured", read.contains("from Enrico, not read. Beside it: nothing"), read)
+    let stops = [TeamFacts.Stop(names: ["Sofa", "Table 1"], at: [4, 0.5], rate: 322), TeamFacts.Stop(names: ["Oven"], at: [8, 8], rate: 159)]
+    let two = TeamFacts.lines(team, readings: [.init(t: 0, at: [4, 0.5], rate: 322), .init(t: 1, at: [8.5, 8.5], rate: 159)], stops: stops, places: places, limit: 50).joined(separator: "\n")
+    check("facts: the newest reading has its own time, the highest keeps its own place", two.contains("newest reading: 159 µSv/h at the oven, medium. Time until the limit when standing there: Enrico about 11 minutes") && two.contains("HIGHEST place he stopped at so far: the sofa and table 1, 322"), two)
+    check("facts: what he stopped for isn't called unmeasured or listed twice", !two.contains("not read") && !two.contains("walked past"), two)
+    // The map, in the real room of Dec 31. You come in looking along +x, so +z is on your right
+    let real = [("Door", nil, -3.8, -0.5), ("Cabinet", 4, 0.7, -3.2), ("Cabinet", 5, 1.7, 0.6), ("Stool", nil, 2.2, -0.5), ("Table", 3, 1.4, -0.2), ("Storage unit", nil, -4.1, -2.3), ("Container", nil, -3.8, -1.3)].map { CrewPlace(kind: $0.0, number: $0.1, spot: [Float($0.2), Float($0.3)]) }
+    let wall = [Segment2D(a: [-3.8, -4], b: [-3.8, 4]), Segment2D(a: [-3.8, 4], b: [3, 4])]
+    let map = TeamFacts.map(real, from: [1.1, 0.2], walls: wall) { $0 == "Stool" ? "read 159" : "not read" }.joined(separator: "\n")
+    check("map: how far in, which side, how far from the door and Enrico, what's beside it", map.contains("Cabinet 5: 1.1 right, 5.5 in, 5.6 from door, 0.7 from Enrico, not read. Beside it: Table 3, Stool"), map)
+    check("map: left of the door, and behind it", map.contains("Cabinet 4: 2.7 left, 4.5 in") && map.contains("Storage unit: 1.8 left, 0.3 behind the door"), map)
+    check("map: what was read is marked, door and container aren't things to measure", map.contains("from Enrico, read 159. Beside it") && !map.contains("\nContainer") && !map.contains("\nDoor"), map)
+    check("map: the size of the room", map.hasPrefix("MAP, seen from the door looking in, in meters. Left side goes to 2.7, right side to 1.1, the far end is 6.0 in."), map)
+    check("map: looks into the room from any wall, also without walls", TeamFacts.inward(from: [0, 0], things: [[1, -5]], walls: [Segment2D(a: [-2, 0], b: [2, 0])]) == [0, -1] && TeamFacts.inward(from: [0, 0], things: [[0, 3]], walls: []) == [0, 1])
     check("time: over the limit, seconds, hours", TeamFacts.time(left: 0, at: 10) == "none" && TeamFacts.time(left: 5, at: 1000) == "18 seconds" && TeamFacts.time(left: 50, at: 1) == "hours")
     check("AI order: the final answer", CrewWords.orders([("call", "sofa")], places: places) == [.call("Sofa")] && CrewWords.orders([("call", nil)], places: places) == nil)
 }
