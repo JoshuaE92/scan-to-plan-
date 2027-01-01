@@ -57,10 +57,11 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
     private var waiting: (text: String, who: Cast)?      // asked for before both were ready
     private var later: [(text: String, who: Cast)] = []  // they take turns
     private var team: [Cast: AVSpeechSynthesisVoice] = [:], who = Cast.poppy
+    private var isActive = false                         // between begin() and end()
     private var isPaused = false                         // someone is using the microphone
     private var current: AVSpeechUtterance?
     private var startedAt: Date?
-    private var isRetry = false
+    private var attempt = 0                              // 0 = normal, 1 = fresh speaker + same voice, 2 = default voice
     private var lastWord: Double?
 
     /// 0...1 while you hear it, nil when it's quiet. The voice doesn't tell how loud it is, so this follows the words: strong as one starts, then fading
@@ -89,7 +90,43 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
         return found
     }
 
-    override private init() { super.init() }
+    override private init() {
+        super.init()
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(wokeUp), name: UIApplication.didBecomeActiveNotification, object: nil)
+        nc.addObserver(self, selector: #selector(wokeUp), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        nc.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
+    }
+
+    @objc private func wokeUp() {
+        DispatchQueue.main.async {
+            guard self.isActive, !self.isPaused else { return }
+            // Locking the phone or a media reset can leave the audio session inactive and the old speaker wedged
+            self.sayAgainLater()
+            self.speaker?.stopSpeaking(at: .immediate)
+            self.use(AVSpeechSynthesizer())
+            self.begin()
+        }
+    }
+
+    /// The line that was cut off is said again at the next begin(): the Rundown only moves on when a sentence ends
+    private func sayAgainLater() {
+        if let cut = current, waiting == nil { waiting = (cut.speechString, who) }
+        current = nil; later = []; soundReady = false
+    }
+
+    @objc private func interrupted(_ note: Notification) {
+        let raw = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue
+        let type = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+        DispatchQueue.main.async {
+            if type == .began {
+                self.sayAgainLater()
+                self.speaker?.stopSpeaking(at: .immediate)
+            } else if type == .ended {
+                self.wokeUp()
+            }
+        }
+    }
 
     func prepare() {
         guard !engineReady, !preparing else { return }
@@ -125,14 +162,21 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
     /// Takes over the sound. .playback: you hear it even with the ring switch on silent. Other audio gets quieter meanwhile.
     func begin() {
         prepare()
+        isActive = true
         isPaused = false
         soundReady = false
+        let needsTeam = team.isEmpty, poppy = english
         work.async {
             do {
                 try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
                 try AVAudioSession.sharedInstance().setActive(true)
             } catch { self.log.error("Audio session: \(error.localizedDescription, privacy: .public)") }
-            DispatchQueue.main.async { self.soundReady = !self.isPaused; self.sayWaiting() }
+            let missingVoices = needsTeam ? Self.pickTeam(not: poppy) : nil
+            DispatchQueue.main.async {
+                if let missingVoices, self.team.isEmpty, !missingVoices.isEmpty { self.team = missingVoices }
+                self.soundReady = !self.isPaused
+                self.sayWaiting()
+            }
         }
     }
 
@@ -145,6 +189,7 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
 
     func end() {
         stop()
+        isActive = false
         isPaused = false
         onFinish = nil
         onFail = nil
@@ -180,7 +225,7 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
         guard engineReady, soundReady, let next = waiting else { return }
         waiting = nil
         who = next.who
-        speak(next.text, retry: false)
+        speak(next.text, attempt: 0)
     }
 
     func stop() {
@@ -190,16 +235,17 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
         speaker?.stopSpeaking(at: .immediate)
     }
 
-    private func speak(_ text: String, retry: Bool) {
+    private func speak(_ text: String, attempt: Int) {
         if speaker == nil { use(AVSpeechSynthesizer()) }
         let u = AVSpeechUtterance(string: text)
-        if !retry { u.voice = team[who] ?? english }
+        // Keep the teammate's voice on the first retry (a fresh speaker after lock/unlock usually fixes it); only drop to default as a last resort
+        if attempt < 2 { u.voice = team[who] ?? english }
         u.pitchMultiplier = who.pitch
         u.rate = AVSpeechUtteranceDefaultSpeechRate * who.speed
         current = u
         startedAt = nil
         lastWord = nil
-        isRetry = retry
+        self.attempt = attempt
         speaker?.speak(u)
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             // Then half a second more: if the app itself was busy, "it started" may be just behind this in line
@@ -211,11 +257,35 @@ final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func failed(_ u: AVSpeechUtterance, _ why: String) {
-        log.error("Speech \(why, privacy: .public). \(self.isRetry ? "Giving up on this sentence." : "Trying again.", privacy: .public)")
+        log.error("Speech \(why, privacy: .public). Attempt \(self.attempt + 1) failed.")
         current = nil
         speaker?.stopSpeaking(at: .immediate)
         use(AVSpeechSynthesizer())
-        if isRetry { later = []; onFail?() } else { speak(u.speechString, retry: true) }
+        if attempt >= 2 { later = []; onFail?() }
+        else if attempt == 0 {
+            // Re-activate the audio session once before retrying with the same cast voice
+            soundReady = false
+            waiting = (u.speechString, who)
+            work.async {
+                do {
+                    try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+                    try AVAudioSession.sharedInstance().setActive(true)
+                } catch { self.log.error("Audio session: \(error.localizedDescription, privacy: .public)") }
+                DispatchQueue.main.async {
+                    self.soundReady = !self.isPaused
+                    guard self.soundReady, let next = self.waiting else { return }
+                    self.waiting = nil; self.who = next.who
+                    self.speak(next.text, attempt: 1)
+                }
+            }
+        } else { speak(u.speechString, attempt: 2) }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async {
+            guard self.current === utterance else { return }
+            self.current = nil; self.later = []          // or the queue behind it looks like someone is still talking
+        }
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
